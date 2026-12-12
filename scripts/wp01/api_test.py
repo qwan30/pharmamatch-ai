@@ -22,6 +22,7 @@ CORE = "http://127.0.0.1:8181"
 run_id = uuid.uuid4().hex
 records = []
 responses = {}
+next_request = {}
 
 
 def token(name):
@@ -44,6 +45,13 @@ def token(name):
 def request(
     access, method, path, tenant=None, body=None, version=None, key=None, status=200
 ):
+    # The two barrier-synchronized creations must reach Core together.
+    if access and status is not None and not path.startswith("/internal/"):
+        actor = hashlib.sha256(access.encode()).digest()
+        delay = next_request.get(actor, 0) - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        next_request[actor] = time.monotonic() + 0.5
     headers = {
         "X-Request-Id": str(uuid.uuid4()),
         "Content-Type": "application/json",

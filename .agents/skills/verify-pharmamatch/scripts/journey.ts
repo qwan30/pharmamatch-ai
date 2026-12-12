@@ -93,9 +93,9 @@ export async function journey(out: string, locale: string, headed: boolean, step
     await p.locator("#password").fill(password)
     await p.locator("#kc-login").click()
     await p.waitForURL(site + "/select-organization")
-    await button(p, "Hanoi Pharmacy").click()
+    await button(p, user === "south" ? "Saigon Pharmacy" : "Hanoi Pharmacy").click()
     await p.waitForURL(site + "/settings")
-    await expect(p.getByRole("cell", { name: /HANOI/ })).toBeVisible()
+    await expect(p.getByRole("cell", { name: user === "south" ? /SAIGON/ : /HANOI/ })).toBeVisible()
     const cookie = (await context.cookies(site)).find((c) => c.name === "pm-service")
     assert(cookie?.httpOnly && cookie.sameSite === "Lax")
     return p
@@ -244,6 +244,7 @@ export async function journey(out: string, locale: string, headed: boolean, step
       await snap(admin, "audit")
     })
     await step("Configure an independent pharmacy, warehouse, member and policy", async () => {
+      const admin = await login("south")
       const slug = "verify-" + Date.now()
       const dialog = admin.getByRole("dialog")
       const field = (name: string) => dialog.locator('[name="' + name + '"]')

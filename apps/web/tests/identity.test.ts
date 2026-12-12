@@ -22,6 +22,7 @@ let base = "",
   access = "",
   refresh = "",
   revoked = false,
+  throttled = false,
   refused = false
 const visits: { path: string; match?: string; key?: string; requestId: string; trace: string }[] = []
 function token() {
@@ -123,6 +124,7 @@ const fixture = createServer(async (req, res) => {
     })
   if (url.pathname === "/api/v1/organizations/" + org + "/select") return send({ data: { id: org } })
   if (req.headers["x-organization-id"] !== org || refused) return send({}, 403)
+  if (throttled) return send({}, 429)
   if (url.pathname === "/api/v1/warehouses" && req.method === "GET")
     return send({ data: [warehouse], meta: { version: warehouse.version } })
   if (url.pathname === "/api/v1/warehouses/" + warehouse.id && req.method === "PATCH") {
@@ -234,6 +236,18 @@ it("checks PKCE, refresh, tenant selection, preconditions and membership revocat
   expect((await updated.json()).data.warehouses[0]).toMatchObject({ name: "West", version: 3 })
   expect(visits.find((v) => v.path.startsWith("PATCH"))).toMatchObject({ key, match: '"2"' })
   expect((await patch({ "idempotency-key": randomUUID() })).status).toBe(409)
+  throttled = true
+  try {
+    const limited = await patch()
+    expect(limited.status).toBe(429)
+    expect(await limited.json()).toMatchObject({
+      code: "RATE_LIMIT",
+      detail: [expect.stringContaining("Too many requests"), expect.stringContaining("Quá nhiều yêu cầu")],
+    })
+  } finally {
+    throttled = false
+  }
+  expect((await get(active)).data.warehouses[0].version).toBe(3)
   refused = true
   expect((await patch()).status).toBe(403)
   expect(visits.at(-1)?.path).toBe("PATCH /api/v1/warehouses/" + warehouse.id)

@@ -41,6 +41,7 @@ export const errors: Record<string, [string, string]> = {
   ],
   INVITE_INVALID: ["This code is invalid or expired for this workspace.", "Mã không hợp lệ hoặc đã hết hạn."],
   INVALID: ["Check your entries and try again.", "Kiểm tra dữ liệu và thử lại."],
+  RATE_LIMIT: ["Too many requests. Wait a moment and try again.", "Quá nhiều yêu cầu. Vui lòng đợi rồi thử lại."],
   TOO_LARGE: ["Upload a smaller file.", "Vui lòng tải tệp nhỏ hơn."],
   UNAVAILABLE: [
     "Workspace unavailable. Check the local demo or service configuration.",
