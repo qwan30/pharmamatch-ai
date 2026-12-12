@@ -1,6 +1,6 @@
 # PharmaMatch AI: Master Planning & CI/CD Suite (`docs/plan/`)
 
-> **Status (`measured`, 2026-12-12):** Planning & CI/CD bootstrap phase active. Zero application code (`apps/web`, `services/core`, `services/ai`, `db/migrations`) has been written yet by design; all GitHub Actions pipelines and deterministic plan/CI validators are live and verified on Day 0.
+> **Frontend update, 13 December 2026** | [The Next.js workspace](../../apps/web/README.md) runs locally with synthetic data. See the [frontend handoff](./12-frontend-handoff.md) for tested journeys and pending service integration. Hosted CI and full release verification remain open.
 > **Target Role Alignment:** Buymed (`thuocsi.vn`) Applied AI Engineer (Ho Chi Minh City).
 > **Engineering Standard:** Lauren Tan (`@poteto`) Poteto 5-Layer Pyramid + OpenClaw-inspired Smart Preflight CI/CD + `spec (5).md` Full-Release Specification + `design (2).md` BuyOps Visual Baseline.
 
@@ -29,7 +29,11 @@ Read in numerical order for a complete architecture-to-interview briefing, or ju
 | 05 | [05-verification-and-recheck-loop.md](./05-verification-and-recheck-loop.md) | Verification Agent, Reviewer | Two-tier closed re-check loop, TLA+/Statechart & Hypothesis/Go-fuzz invariants, M09 Golden Dataset Clopper-Pearson release gates |
 | 06 | [06-cicd-and-devops-blueprint.md](./06-cicd-and-devops-blueprint.md) | DevOps/CI Maintainer | OpenClaw-inspired GitHub Actions (`ci.yml`, `evaluation.yml`, `deploy.yml`, `verification-factory.yml`), smart `preflight.py`, GCP promotion |
 | 07 | [07-career-portfolio-execution-playbook.md](./07-career-portfolio-execution-playbook.md) | Candidate (Job Application) | Evidence-based CV templates, GitHub README blueprint, 8-step live demo script, 10 senior Applied AI interview deep-dives |
-| 08 | [08-verification-audit-report.md](./08-verification-audit-report.md) | Human Pilot, Auditor | Multi-pass execution log of `verify_plan_and_cicd.py`, independent adversarial review findings, fixes, and final pass evidence |
+| 08 | [08-verification-audit-report.md](./08-verification-audit-report.md) | Human Pilot, Auditor | Multi-pass execution log of `verify_plan_and_cicd.py`, independent adversarial reviews, Pass 4 remediation of [09-plan-review.md](./09-plan-review.md), and scoped local vs hosted evidence |
+| 09 | [09-plan-review.md](./09-plan-review.md) | Independent Reviewer | Pre-WP01 implementation readiness review (13 findings: 6 High, 6 Medium, 1 Low); excluded from authoritative traceability coverage counts |
+| 10 | [10-plan-recheck.md](./10-plan-recheck.md) | Reviewer | Second review and remaining release blockers |
+| 11 | [11-wp01-implementation-instructions.md](./11-wp01-implementation-instructions.md) | Foundation team | WP01 entry checks, service contracts and warehouse acceptance tests |
+| 12 | [12-frontend-handoff.md](./12-frontend-handoff.md) | Frontend and integration teams | Local UI walkthrough, verification results and next steps |
 
 ---
 
@@ -37,12 +41,13 @@ Read in numerical order for a complete architecture-to-interview briefing, or ju
 
 This repository already ships working Day-0 GitHub Actions pipelines and local validation scripts:
 
-- [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml): OpenClaw-inspired smart preflight, draft-aware PR cancellation, `main` parity-slot coalescing, progressive polyglot stripes (Go, Python, Next.js, Contracts, Integration, E2E/Eval Smoke), and single `ci-verdict` branch-protection aggregator.
-- [`.github/workflows/evaluation.yml`](../../.github/workflows/evaluation.yml): Manual and weekly scheduled M09 Golden Dataset evaluation and Clopper-Pearson 95% statistical release gate (`environment: ai-eval` gated for real providers; PR deterministic `MODEL_MODE=stub` smoke runs inside `ci.yml`).
-- [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml): Fail-closed `--strict-release` preflight, immutable `@sha256` multi-service image builds, CycloneDX SBOM, provenance attestation, Trivy scan, Workload Identity Federation GCP staging deploy, and manual-approval production-demo promotion.
-- [`.github/workflows/verification-factory.yml`](../../.github/workflows/verification-factory.yml): Scheduled Poteto Software Factory drift audit and `verify-pharmamatch` Feature Map runner.
-- [`scripts/ci/preflight.py`](../../scripts/ci/preflight.py): Diff-scope + manifest-presence lane router (fails closed on `--strict-release` until full stack exists).
-- [`scripts/ci/verify_plan_and_cicd.py`](../../scripts/ci/verify_plan_and_cicd.py): 7-gate deterministic validator checking workflow YAML security, preflight self-tests, plan completeness/Mermaid/links, full `M01..M10`/`INV-01..14`/`WP01..12`/`AT-01..40`/`ADR-0001..12` traceability, privacy/secret hygiene, and original file integrity.
+- [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml): OpenClaw-inspired smart preflight, draft-aware PR cancellation, `main` parity-slot coalescing, 40-char SHA-pinned actions (`aquasecurity/trivy-action` `v0.36.0`), progressive polyglot stripes (Go, Python, Next.js, Contracts, Integration, E2E/Eval Smoke), and single `ci-verdict` branch-protection aggregator.
+- [`.github/workflows/evaluation.yml`](../../.github/workflows/evaluation.yml): Manual and weekly scheduled M09 Golden Dataset evaluation and Clopper-Pearson 95% statistical release gate (`environment: ai-eval` gated for real providers; release-gating runs require `model_mode=real`, `split=test`, `eval_suite=all`; PR deterministic `MODEL_MODE=stub` smoke runs inside `ci.yml`).
+- [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml): Strict release-tag filter (`v*.*.*` + `!v*-*`), fail-closed `--strict-release` preflight, H5 real-model evaluation evidence gate, immutable `@sha256` 10-service image builds, CycloneDX SBOM, provenance attestation, Trivy scan, Workload Identity Federation GCP staging deploy producing a verified 10-service `staging-release-manifest.json`, and manual-approval production-demo promotion with service-by-service rendered image verification.
+- [`.github/workflows/verification-factory.yml`](../../.github/workflows/verification-factory.yml): Scheduled Poteto Software Factory drift audit and runnable phased `verify-pharmamatch` Feature Map runner (`--enabled` during `WP01`-`WP10`, `all` once all 8 journeys land).
+- [`scripts/ci/preflight.py`](../../scripts/ci/preflight.py): Diff-scope + runnable-manifest lane router (`has_eval_data` vs `has_eval_smoke` vs `has_eval_full`, phased `verify-pharmamatch`, fail-closed `activation_errors`, and fail-closed `--strict-release`).
+- [`scripts/ci/release_gate.py`](../../scripts/ci/release_gate.py): Deterministic H5 evaluation evidence validator, M2 calibrated-subset Clopper-Pearson gate, and H6 10-service staging manifest builder/validator + rendered K8s image verifier.
+- [`scripts/ci/verify_plan_and_cicd.py`](../../scripts/ci/verify_plan_and_cicd.py): 7-gate deterministic validator enforcing 40-char SHA action pinning, preflight & release-gate self-tests, plan completeness/Mermaid/links, authoritative mapping tables (excluding review/audit reports), privacy/secret hygiene, and byte-exact SHA256 integrity against [`scripts/ci/original-inputs.sha256`](../../scripts/ci/original-inputs.sha256).
 
 ---
 
@@ -51,7 +56,7 @@ This repository already ships working Day-0 GitHub Actions pipelines and local v
 Run locally at any time before committing or starting WP01:
 
 ```bash
-# 1. Inspect current preflight lane matrix (Day-0 plan mode)
+# 1. Inspect the current preflight lane matrix
 python scripts/ci/preflight.py
 
 # 2. Run the full 7-gate deterministic Plan + CI/CD verification suite

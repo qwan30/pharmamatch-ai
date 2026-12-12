@@ -4,20 +4,34 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 RELEASE_MANIFEST_SPECS: tuple[tuple[str, str], ...] = (
-    ("services/core/go.mod", "file"),
-    ("services/ai/pyproject.toml", "file"),
-    ("apps/web/package.json", "file"),
-    ("contracts/openapi/core.yaml", "file"),
-    ("db/migrations", "non_empty_dir"),
+    ("services/core/go.mod", "non_empty_file"),
+    ("services/ai/pyproject.toml", "non_empty_file"),
+    ("apps/web/package.json", "non_empty_file"),
+    ("contracts/openapi/core.yaml", "non_empty_file"),
+    ("db/migrations", "non_empty_sql_dir"),
 )
 
 DOCS_ONLY_EXACT = {"readme.md", "license", "license.md", "changelog.md"}
+
+MAKE_TARGET_RE = re.compile(r"^([A-Za-z0-9_.-]+)\s*:(?!=)", re.MULTILINE)
+
+EXPECTED_VERIFY_FEATURES: tuple[str, ...] = (
+    "01-auth-and-tenant-isolation.md",
+    "02-catalog-and-indexing.md",
+    "03-document-ingestion-ocr.md",
+    "04-entity-resolution-review.md",
+    "05-procurement-sourcing-approvals.md",
+    "06-receiving-lots-inventory.md",
+    "07-three-way-invoice-reconcile.md",
+    "08-procurement-copilot-and-ai-ops.md",
+)
 
 
 def _configure_stdio() -> None:
@@ -27,24 +41,60 @@ def _configure_stdio() -> None:
             reconfigure(encoding="utf-8", errors="replace")
 
 
-def _dir_has_files(path: Path) -> bool:
+def _is_non_empty_file(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size > 0
+
+
+def _dir_has_files(path: Path, suffix: str = "") -> bool:
     if not path.is_dir():
         return False
-    return any(
-        child.is_file() and not child.name.startswith(".")
-        for child in path.rglob("*")
-    )
+    for child in path.rglob("*"):
+        if not child.is_file() or child.name.startswith("."):
+            continue
+        if suffix and child.suffix.lower() != suffix.lower():
+            continue
+        if child.stat().st_size > 0:
+            return True
+    return False
 
 
-def _detect_manifests(repo_root: Path) -> dict[str, bool]:
-    has_contracts = (repo_root / "contracts" / "openapi" / "core.yaml").is_file()
-    has_migrations = _dir_has_files(repo_root / "db" / "migrations")
-    has_core_go = (repo_root / "services" / "core" / "go.mod").is_file()
-    has_ai_python = (repo_root / "services" / "ai" / "pyproject.toml").is_file()
-    has_web_node = (repo_root / "apps" / "web" / "package.json").is_file()
+def _has_any_non_empty_file(base_dir: Path, names: tuple[str, ...]) -> bool:
+    return any(_is_non_empty_file(base_dir / name) for name in names)
 
-    has_e2e = any(
-        (repo_root / candidate).is_file()
+
+def _parse_make_targets(repo_root: Path) -> set[str]:
+    makefile = repo_root / "Makefile"
+    if not _is_non_empty_file(makefile):
+        return set()
+    text = makefile.read_text(encoding="utf-8", errors="replace")
+    return set(MAKE_TARGET_RE.findall(text))
+
+
+def _check_verify_skill_package(pkg_path: Path) -> bool:
+    if not _is_non_empty_file(pkg_path):
+        return False
+    try:
+        data = json.loads(pkg_path.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    scripts = data.get("scripts") if isinstance(data, dict) else None
+    return isinstance(scripts, dict) and isinstance(scripts.get("verify"), str) and bool(scripts["verify"].strip())
+
+
+def _detect_manifests(repo_root: Path) -> tuple[dict[str, Any], list[str]]:
+    activation_errors: list[str] = []
+    make_targets = _parse_make_targets(repo_root)
+    compose_targets = {"up", "migrate", "seed", "down"}
+    has_compose_targets = compose_targets.issubset(make_targets)
+
+    has_contracts = _is_non_empty_file(repo_root / "contracts" / "openapi" / "core.yaml")
+    has_migrations = _dir_has_files(repo_root / "db" / "migrations", suffix=".sql")
+    has_core_go = _is_non_empty_file(repo_root / "services" / "core" / "go.mod")
+    has_ai_python = _is_non_empty_file(repo_root / "services" / "ai" / "pyproject.toml")
+    has_web_node = _is_non_empty_file(repo_root / "apps" / "web" / "package.json")
+
+    has_e2e_files = any(
+        _is_non_empty_file(repo_root / candidate)
         for candidate in (
             "tests/e2e/playwright.config.ts",
             "tests/e2e/playwright.config.js",
@@ -53,19 +103,78 @@ def _detect_manifests(repo_root: Path) -> dict[str, bool]:
         )
     ) or (
         (repo_root / "tests" / "e2e").is_dir()
-        and any((repo_root / "tests" / "e2e").rglob("*.spec.ts"))
+        and any(
+            p.is_file() and p.stat().st_size > 0
+            for p in (repo_root / "tests" / "e2e").rglob("*.spec.ts")
+        )
     )
+    e2e_required_targets = compose_targets | {"test-e2e"}
+    if has_e2e_files and not e2e_required_targets.issubset(make_targets):
+        missing_t = sorted(e2e_required_targets - make_targets)
+        activation_errors.append(
+            f"E2E tests present but Makefile missing required targets: {', '.join(missing_t)}"
+        )
+    has_e2e = has_e2e_files and has_web_node and e2e_required_targets.issubset(make_targets)
 
-    has_eval = (
-        (repo_root / "evaluation" / "scripts").is_dir()
-        and any((repo_root / "evaluation" / "scripts").glob("*.py"))
-    ) or (
-        (repo_root / "datasets" / "manifests").is_dir()
-        and _dir_has_files(repo_root / "datasets" / "manifests")
+    has_eval_data = _dir_has_files(repo_root / "datasets" / "manifests")
+    eval_cfg_dir = repo_root / "evaluation" / "configs"
+    smoke_cfg_present = _has_any_non_empty_file(
+        eval_cfg_dir, ("smoke.yaml", "smoke.yml", "smoke.json")
     )
+    release_cfg_present = _has_any_non_empty_file(
+        eval_cfg_dir, ("release.yaml", "release.yml", "release.json")
+    )
+    eval_scripts_present = _is_non_empty_file(repo_root / "evaluation/scripts/run_eval.py")
+    has_frozen_test = _is_non_empty_file(
+        repo_root / "datasets" / "manifests" / "frozen-test.sha256"
+    )
+    has_eval_target = "eval" in make_targets
+    has_dataset_target = "dataset" in make_targets
+
+    if smoke_cfg_present or release_cfg_present:
+        if not has_eval_data:
+            activation_errors.append(
+                "Evaluation config present but datasets/manifests has no files"
+            )
+        if not has_ai_python:
+            activation_errors.append(
+                "Evaluation config present but services/ai/pyproject.toml is missing"
+            )
+        if not eval_scripts_present:
+            activation_errors.append(
+                "Evaluation activated by evaluation/configs/* but evaluation/scripts/run_eval.py runner is missing"
+            )
+        if not has_eval_target:
+            activation_errors.append(
+                "Evaluation activated by evaluation/configs/* but Makefile 'eval' target is missing"
+            )
+    if release_cfg_present:
+        if not has_frozen_test:
+            activation_errors.append(
+                "Full evaluation activated by evaluation/configs/release.* but datasets/manifests/frozen-test.sha256 is missing"
+            )
+        if not has_dataset_target:
+            activation_errors.append(
+                "Full evaluation activated by evaluation/configs/release.* but Makefile 'dataset' target is missing"
+            )
+
+    has_eval_smoke = (
+        has_eval_data
+        and has_ai_python
+        and smoke_cfg_present
+        and eval_scripts_present
+        and has_eval_target
+    )
+    has_eval_full = (
+        has_eval_smoke
+        and release_cfg_present
+        and has_frozen_test
+        and has_dataset_target
+    )
+    has_eval = has_eval_smoke
 
     has_lockfiles = any(
-        (repo_root / lockfile).is_file()
+        _is_non_empty_file(repo_root / lockfile)
         for lockfile in (
             "services/core/go.sum",
             "services/ai/uv.lock",
@@ -75,34 +184,119 @@ def _detect_manifests(repo_root: Path) -> dict[str, bool]:
         )
     )
 
+    verify_dir = repo_root / ".agents" / "skills" / "verify-pharmamatch"
+    has_verify_skill_doc = _is_non_empty_file(verify_dir / "SKILL.md")
+    verify_pkg_path = verify_dir / "package.json"
+    verify_manifest_path = verify_dir / "manifest.json"
+    verify_script_path = verify_dir / "scripts" / "verify.ts"
+    verify_activated = any(p.is_file() for p in (verify_pkg_path, verify_manifest_path, verify_script_path))
+    verify_manifest_ok = False
+
+    verify_pkg_ok = _check_verify_skill_package(verify_pkg_path)
+    verify_script_ok = _is_non_empty_file(verify_script_path)
+    verify_full_ready = False
+    verify_scope = ""
+
+    if verify_activated:
+        if not has_verify_skill_doc:
+            activation_errors.append(
+                "verify-pharmamatch runner activated but SKILL.md is missing"
+            )
+        if not verify_pkg_ok:
+            activation_errors.append(
+                "verify-pharmamatch runner activated but package.json with scripts.verify is missing or invalid"
+            )
+        if not verify_script_ok:
+            activation_errors.append(
+                "verify-pharmamatch runner activated but scripts/verify.ts is missing"
+            )
+        if not has_compose_targets:
+            missing_t = sorted(compose_targets - make_targets)
+            activation_errors.append(
+                f"verify-pharmamatch runner activated but Makefile missing targets: {', '.join(missing_t)}"
+            )
+
+        cards = {card[3:-3]: card for card in EXPECTED_VERIFY_FEATURES}
+        try:
+            manifest = json.loads(verify_manifest_path.read_text(encoding="utf-8"))
+            enabled = manifest["enabled_features"]
+            scopes = manifest["scopes"]
+            full = manifest["full_ready"]
+            if not isinstance(enabled, list) or not enabled or type(full) is not bool:
+                raise ValueError("expected enabled_features array and full_ready boolean")
+            if not isinstance(scopes, dict) or set(enabled) != scopes.keys() or len(enabled) != len(scopes):
+                raise ValueError("one unique scope per enabled feature required")
+            for feature in enabled:
+                if feature not in cards or not _is_non_empty_file(verify_dir / "features" / cards[feature]):
+                    raise ValueError("unknown feature or missing card")
+                if not re.fullmatch(r"full|wp(?:0[1-9]|1[0-2])-[a-z0-9-]+", scopes[feature]):
+                    raise ValueError("invalid feature scope")
+            if full and (scopes.keys() != cards.keys() or set(scopes.values()) != {"full"}):
+                raise ValueError("full_ready requires all eight full scopes")
+            verify_manifest_ok = True
+            verify_full_ready = full
+        except (OSError, TypeError, ValueError, KeyError) as exc:
+            activation_errors.append(f"verify-pharmamatch manifest.json invalid: {exc}")
+
     has_verify_skill = (
-        repo_root / ".agents" / "skills" / "verify-pharmamatch" / "SKILL.md"
-    ).is_file()
+        verify_activated
+        and has_verify_skill_doc
+        and verify_pkg_ok
+        and verify_script_ok
+        and verify_manifest_ok
+        and has_compose_targets
+    )
+    if has_verify_skill:
+        verify_scope = "all" if verify_full_ready else "enabled"
 
-    has_fault_suite = _dir_has_files(repo_root / "tests" / "fault-injection")
+    has_fault_files = _dir_has_files(repo_root / "tests" / "fault-injection")
+    fault_required_targets = compose_targets | {"test-faults", "test-security"}
+    if has_fault_files and not fault_required_targets.issubset(make_targets):
+        missing_t = sorted(fault_required_targets - make_targets)
+        activation_errors.append(
+            f"Fault injection suite present but Makefile missing required targets: {', '.join(missing_t)}"
+        )
+    has_fault_suite = has_fault_files and fault_required_targets.issubset(make_targets)
 
-    return {
+    manifests: dict[str, Any] = {
         "has_contracts": has_contracts,
         "has_migrations": has_migrations,
         "has_core_go": has_core_go,
         "has_ai_python": has_ai_python,
         "has_web_node": has_web_node,
         "has_e2e": has_e2e,
+        "has_eval_data": has_eval_data,
+        "has_eval_smoke": has_eval_smoke,
+        "has_eval_full": has_eval_full,
         "has_eval": has_eval,
         "has_lockfiles": has_lockfiles,
+        "has_verify_skill_doc": has_verify_skill_doc,
         "has_verify_skill": has_verify_skill,
+        "verify_skill_full_ready": verify_full_ready,
+        "verify_skill_scope": verify_scope,
         "has_fault_suite": has_fault_suite,
     }
+    return manifests, activation_errors
 
 
-def _missing_release_manifests(repo_root: Path) -> list[str]:
+def _missing_release_manifests(repo_root: Path, manifests: dict[str, Any]) -> list[str]:
     missing: list[str] = []
     for rel_path, kind in RELEASE_MANIFEST_SPECS:
         target = repo_root / rel_path
-        if kind == "file" and not target.is_file():
+        if kind == "non_empty_file" and not _is_non_empty_file(target):
             missing.append(rel_path)
-        elif kind == "non_empty_dir" and not _dir_has_files(target):
-            missing.append(rel_path)
+        elif kind == "non_empty_sql_dir" and not _dir_has_files(target, suffix=".sql"):
+            missing.append(f"{rel_path}/*.sql")
+
+    for flag, label in (
+        ("has_lockfiles", "pinned dependency lockfiles (go.sum / uv.lock / pnpm-lock.yaml)"),
+        ("has_e2e", "runnable Playwright E2E harness + Makefile test-e2e"),
+        ("has_eval_full", "runnable full M09 evaluation harness + frozen-test.sha256"),
+        ("verify_skill_full_ready", "full 8-journey verify-pharmamatch harness"),
+        ("has_fault_suite", "runnable fault-injection suite + Makefile test-faults"),
+    ):
+        if not manifests.get(flag):
+            missing.append(label)
     return missing
 
 
@@ -261,8 +455,8 @@ def compute_preflight(
     repository: str = "",
     pr_head_repo: str = "",
 ) -> tuple[dict[str, Any], int]:
-    manifests = _detect_manifests(repo_root)
-    missing_release = _missing_release_manifests(repo_root)
+    manifests, activation_errors = _detect_manifests(repo_root)
+    missing_release = _missing_release_manifests(repo_root, manifests)
     changed_files, diff_available, diff_source = _detect_changed_files(
         repo_root=repo_root,
         event_name=event_name,
@@ -396,7 +590,7 @@ def compute_preflight(
         )
 
         run_eval_smoke = (
-            manifests["has_eval"]
+            manifests["has_eval_smoke"]
             and manifests["has_ai_python"]
             and (
                 full_scope
@@ -412,8 +606,8 @@ def compute_preflight(
             )
         )
 
-    strict_release_ok = len(missing_release) == 0
-    exit_code = 1 if (strict_release and not strict_release_ok) else 0
+    strict_release_ok = len(missing_release) == 0 and len(activation_errors) == 0
+    exit_code = 1 if (len(activation_errors) > 0 or (strict_release and not strict_release_ok)) else 0
 
     result: dict[str, Any] = {
         "event_name": event_name,
@@ -430,6 +624,7 @@ def compute_preflight(
         "strict_release": strict_release,
         "strict_release_ok": strict_release_ok,
         "missing_release_manifests": missing_release,
+        "activation_errors": activation_errors,
         **manifests,
         "run_plan_ci_gate": run_plan_ci_gate,
         "run_contracts": run_contracts,
@@ -458,9 +653,15 @@ def _write_github_output(output_path: Path, payload: dict[str, Any]) -> None:
         "has_ai_python",
         "has_web_node",
         "has_e2e",
+        "has_eval_data",
+        "has_eval_smoke",
+        "has_eval_full",
         "has_eval",
         "has_lockfiles",
+        "has_verify_skill_doc",
         "has_verify_skill",
+        "verify_skill_full_ready",
+        "verify_skill_scope",
         "has_fault_suite",
         "run_plan_ci_gate",
         "run_contracts",
@@ -510,7 +711,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--strict-release",
         action="store_true",
-        help="Fail closed if any required application release manifest is missing.",
+        help="Fail closed if any required application or verification release prerequisite is missing.",
     )
     parser.add_argument(
         "--github-output",
@@ -542,10 +743,14 @@ def main(argv: list[str] | None = None) -> int:
 
     print(json.dumps(payload, indent=2, ensure_ascii=False))
 
-    if exit_code != 0:
+    if payload["activation_errors"]:
+        for err in payload["activation_errors"]:
+            print(f"ERROR: broken CI runner activation: {err}", file=sys.stderr)
+
+    if exit_code != 0 and args.strict_release and payload["missing_release_manifests"]:
         missing_str = ", ".join(payload["missing_release_manifests"])
         print(
-            f"ERROR: --strict-release failed; missing required release manifests: {missing_str}",
+            f"ERROR: --strict-release failed; missing required release prerequisites: {missing_str}",
             file=sys.stderr,
         )
 

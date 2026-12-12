@@ -128,7 +128,7 @@ pharmamatch-ai/
 │   ├── k8s/{base,overlays}/
 │   └── observability/{collector,dashboards,alerts}/
 ├── scripts/
-│   ├── ci/{preflight.py,verify_plan_and_cicd.py} # Day-0 progressive CI router & 7-gate plan validator
+│   ├── ci/{preflight.py,release_gate.py,verify_plan_and_cicd.py,original-inputs.sha256} # Day-0 progressive CI router, H5/H6 release gate & 7-gate validator
 │   └── {bootstrap,seed,smoke,backup,restore}/
 ├── tests/{e2e,contract,load,fault-injection,security}/
 └── docs/{architecture,adr,runbooks,demo,api,plan}/
@@ -141,8 +141,8 @@ Illegal domain states are rejected at compile time or boundary parse time rather
 | Domain Type | Location | Structural Guarantee | Enforced Invariants & ADRs |
 |---|---|---|---|
 | `VndAmount` & `TaxBps` | `services/core/internal/platform/money/` | Branded `int64` minor-unit VND integer (`1` = 1 VND) with checked overflow (`Add`, `Sub`, `MulQty`), half-up integer tax rounding (`(net*bps + 5000)/10000`), and largest-remainder proportional line allocation. Serializes as JSON decimal string; forbids `float32`/`float64` across all monetary packages. | `INV-05`, `INV-06`, `ADR-0012` |
-| `TenantTx` | `services/core/internal/platform/db/` | Unexported transaction wrapper created exclusively by `WithTenantTx(ctx, pool, verifiedAuthCtx, fn)`. Executes `SET LOCAL ROLE pharmamatch_app` (`NO BYPASSRLS`) and `SET LOCAL app.current_tenant_id = $1` atomically on every transaction. Every tenant repository method signature requires `*TenantTx`, never `*pgxpool.Pool` or raw `pgx.Tx`. | `INV-10`, `ADR-0009` |
-| `FenceToken` & `LeaseClaim` | `services/core/internal/jobs/` | Branded `uint64` monotonic counter paired with `WorkerInstanceID` and `LeaseUntil`. Stage commit queries require `WHERE id = $1 AND fence_token = $2 AND lease_owner = $3 AND state = 'RUNNING' AND lease_until > now()`. Zero rows affected returns typed `ErrStaleFence` (`409` no-op). | `INV-04`, `ADR-0003` |
+| `TenantTx` | `services/core/internal/platform/db/` | Unexported transaction wrapper created exclusively by `WithTenantTx(ctx, pool, verifiedAuthCtx, fn)`. Executes `SET LOCAL ROLE pharmamatch_app` (`NO BYPASSRLS`) and `SELECT set_config('app.current_tenant_id', $1, true)` atomically inside the transaction, binding the tenant UUID strictly from verified membership (never `SET LOCAL ... = $1`, which fails in PostgreSQL with `42601`). Every tenant repository method signature requires `*TenantTx`, never `*pgxpool.Pool` or raw `pgx.Tx`. | `INV-10`, `ADR-0009` |
+| `FenceToken` & `LeaseClaim` | `services/core/internal/jobs/` | Branded `uint64` monotonic counter paired with `WorkerInstanceID` and `LeaseUntil`. Both lease renewal (`heartbeat`) and completion (`complete`) lock the job row first (`SELECT ... FROM jobs WHERE id = $1 FOR UPDATE`), then compare `lease_until > clock_timestamp()` (live database clock, never `now()`, which PostgreSQL freezes at transaction start) alongside `fence_token = $2 AND lease_owner = $3 AND state = 'RUNNING' AND run_id = $4 AND input_hash = $5`. Expired lease or mismatch returns typed `ErrStaleFence` (`409 STALE_FENCE`) with zero output, next-stage job, or outbox writes, even before the reconciler advances `fence_token`. | `INV-04`, `ADR-0003` |
 | `IdentityGateVerdict` & `AllGatesPassedProof` | `services/core/internal/platform/identity/` + `services/ai/pharmamatch/matching/` | Closed enum `PASS \| UNKNOWN \| CONFLICT \| NOT_APPLICABLE` evaluated across all 11 gates `G01`..`G11`. The `NewAutoMatchDecision` and `NewManualMatchDecision` constructors accept ONLY an unexported `AllGatesPassedProof` produced when every required gate is `PASS` (or explicitly `NOT_APPLICABLE` by category policy). A `CONFLICT` or `UNKNOWN` candidate cannot construct an accepted decision. | `INV-01`, `INV-02`, `INV-12`, `INV-14`, `ADR-0004`, `ADR-0007` |
 | `ActionProposal` | `services/core/internal/copilot/` | Immutable struct storing `TenantID`, `ActorID`, `ActionType` (`CREATE_PO_DRAFT`), `ArgsHash`, `ExpectedRevisions` (SKU + Offer revision IDs), `Nonce`, `ExpiresAt` (5 min TTL), `Version`, and closed state enum `PENDING_CONFIRMATION \| CONSUMED \| EXPIRED \| CANCELLED \| STALE`. Confirmation executes a single SQL transaction validating actor membership, current revisions, `If-Match` version, and idempotency key before creating a `DRAFT` PO only. | `INV-03`, `INV-11`, `INV-13`, `ADR-0008` |
 
@@ -158,6 +158,7 @@ func (a VndAmount) TaxHalfUp(bps TaxBps) (VndAmount, error)       // exact big.I
 
 // services/core/internal/platform/db/tenant_tx.go
 type TenantTx struct { tx pgx.Tx; tenantID TenantID; actorID ActorID }
+// Inside tx: SET LOCAL ROLE pharmamatch_app; SELECT set_config('app.current_tenant_id', $1, true)
 func WithTenantTx(ctx context.Context, pool *pgxpool.Pool, auth VerifiedAuth, fn func(*TenantTx) error) error
 
 // services/core/internal/platform/identity/gates.go
@@ -182,6 +183,7 @@ flowchart LR
     C -->|"POST /internal/v1/retrieval/search and copilot/turn"| AI
     AI -->|"Celery send_task"| RB[("Redis Broker")]
     RB --> WK["Celery Workers (scan, ocr, extract, match, index, general)"]
+    WK -->|"File Bytes Only (No Network / No Creds)"| SB["Isolated Scanner and Parser Sandbox"]
     AI --> Q[("Qdrant (Private Vector Projection)")]
     AI --> MG["Model Gateway (OpenAI / Gemini)"]
     WK --> Q
@@ -204,7 +206,7 @@ flowchart LR
 | `services/core` (`api`) | OIDC token + membership verification, `TenantTx` RLS persistence, canonical SKU/PO/Receipt/Invoice state machines, Go hard-gate verifier, idempotency, audit ledger, public & internal OpenAPI contracts. | Running OCR, dense embeddings, cross-encoder reranking, or generative LLM prompts. |
 | `services/core` (`dispatcher`) | SQL outbox polling (`FOR UPDATE SKIP LOCKED`), lease-expiry reconciliation, `PENDING` job redrive, simulated supplier dispatch scheduling. | Hand-crafting Celery JSON wire frames into Redis directly; invoking ML models. |
 | `services/ai` (`ai-api`) | Internal retrieval orchestration, bounded LangGraph copilot execution, Celery publish bridge (`/internal/v1/tasks/publish`), provider gateway routing and rate/circuit control. | Direct PostgreSQL business table reads/writes, bypassing Go authz, mutating procurement state without user confirmation. |
-| `services/ai` (`worker-scan`, `worker-ocr`, `worker-extract`, `worker-match`, `worker-index`, `worker-general`) | Isolated role-specific images: magic MIME/AV quarantine scan, Docling/PaddleOCR/openpyxl parsing, schema-constrained extraction fallback, normalization/retrieval/rerank/proposal scoring, Qdrant generation indexing, offline eval & exports. | Direct SQL writes, long-lived sleeping waits for human review, mutating canonical SKUs or approving POs. |
+| `services/ai` (`worker-scan`, `worker-ocr`, `worker-extract`, `worker-match`, `worker-index`, `worker-general`) | Isolated role-specific images: `worker-scan` holds only internal connections (Redis broker, signed Object Storage GET, Go Core `/internal/v1/jobs/*`) and hands quarantined file bytes to a separate network-isolated, credential-free scanner sandbox (magic MIME, AV, zip-bomb/expansion limits); `worker-ocr`, `worker-extract`, `worker-match`, `worker-index`, and `worker-general` run Docling/PaddleOCR/openpyxl parsing, schema-constrained extraction fallback, normalization/retrieval/rerank/proposal scoring, Qdrant generation indexing, and offline eval/exports. | Direct SQL writes, internet egress from `worker-scan`, mounting service credentials in the isolated scanner/parser sandbox, long-lived sleeping waits for human review, mutating canonical SKUs or approving POs. |
 
 ---
 

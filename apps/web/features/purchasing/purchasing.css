@@ -1,0 +1,274 @@
+.buy {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  container-type: inline-size;
+  align-content: start;
+}
+.buy-layout,
+.buy-source,
+.buy-metrics,
+.buy-line {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+.buy-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 28%);
+}
+.buy-source {
+  grid-template-columns: minmax(175px, 20%) minmax(0, 1fr) minmax(240px, 25%);
+}
+.buy-source aside,
+.buy-layout > aside {
+  position: sticky;
+  top: 12px;
+}
+.buy-metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.buy-metrics strong {
+  display: block;
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 600;
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.buy-line {
+  grid-template-columns: minmax(0, 1fr) 108px auto;
+  gap: 10px;
+  align-items: end;
+}
+.buy :is(select, input, textarea) {
+  max-width: 100%;
+  min-width: 0;
+}
+.buy .buy-qty {
+  width: 84px;
+}
+.buy :is(.stack, .panel, .between, .toolbar, .row, .field, aside, section) > * {
+  min-width: 0;
+}
+.buy .stack {
+  align-content: start;
+}
+.buy .btn.buy-choice {
+  justify-content: space-between;
+  display: flex;
+  flex-wrap: wrap;
+  white-space: normal;
+  height: auto;
+  padding-block: 10px;
+}
+.buy-back {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-self: start;
+  font-size: 13px;
+}
+.buy-sku {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.buy-offer {
+  border-top: 1px solid var(--border);
+  padding-top: 15px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.buy-summary {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.buy-summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+}
+.buy-summary > div:last-child {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  font-weight: 600;
+  font-size: 16px;
+}
+.buy-summary dd {
+  margin: 0;
+  white-space: nowrap;
+}
+.buy-summary dt,
+.buy-progress span {
+  color: var(--muted-foreground);
+}
+.buy-progress {
+  background: var(--muted);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.buy-progress strong {
+  color: var(--foreground);
+}
+.buy-history {
+  display: grid;
+  gap: 14px;
+  border-left: 1px solid var(--border);
+  margin-left: 6px;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.buy-history > div {
+  position: relative;
+}
+.buy-history > div::before {
+  content: "";
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  left: -23px;
+  top: 5px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.buy-issue {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.buy-issue svg {
+  flex-shrink: 0;
+}
+.buy-issue small {
+  display: block;
+  margin-top: 4px;
+}
+.buy :is(.btn, .link, summary) {
+  cursor: pointer;
+}
+.buy :is(p, h1, h2, h3, .notice, .panel, .link) {
+  overflow-wrap: anywhere;
+}
+.buy table :is(.numeric, td[data-label]) {
+  text-align: right;
+  white-space: nowrap;
+}
+.buy .buy-comparison th:not(:first-child) {
+  text-align: right;
+}
+@container (max-width:970px) {
+  .buy-source {
+    grid-template-columns: 1fr;
+  }
+  .buy-source aside {
+    position: static;
+  }
+  .buy-source aside:first-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .buy-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width:790px) {
+  .buy-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .buy-layout > aside {
+    position: static;
+  }
+  .buy .toolbar {
+    align-items: stretch;
+  }
+  .buy .toolbar > * {
+    max-width: 100%;
+  }
+  .buy .page-heading .row {
+    flex-wrap: wrap;
+  }
+}
+@container (max-width:600px) {
+  .buy .buy-comparison table,
+  .buy .buy-comparison tbody,
+  .buy .buy-comparison tr,
+  .buy .buy-comparison tbody th {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .buy .buy-comparison thead {
+    position: absolute;
+    clip-path: inset(50%);
+    height: 1px;
+    width: 1px;
+    overflow: hidden;
+  }
+  .buy .buy-comparison tbody td {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .buy .buy-comparison td::before {
+    content: attr(data-label);
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .buy .btn {
+    min-height: 44px;
+  }
+  .buy-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .buy-line > :first-child {
+    grid-column: 1/-1;
+  }
+  .buy .toolbar > :is(.search-control, select) {
+    width: 100%;
+  }
+  .buy-actions > .row {
+    display: grid;
+    width: 100%;
+  }
+  .buy-source aside:first-child .btn {
+    width: 100%;
+  }
+  .buy .buy-metrics .panel {
+    padding: 12px;
+  }
+  .buy .buy-metrics strong {
+    font-size: 21px;
+  }
+}
+@media print {
+  .buy .btn,
+  .buy-back {
+    display: none;
+  }
+  .buy-layout {
+    grid-template-columns: 1fr;
+  }
+  .buy-layout > aside {
+    position: static;
+  }
+  .buy-offer,
+  .buy-summary {
+    break-inside: avoid;
+  }
+}

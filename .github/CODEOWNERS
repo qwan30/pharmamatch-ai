@@ -1,3 +1,8 @@
+# Solo-maintainer ownership routing manifest.
+# GitHub prevents PR authors from approving their own PRs.
+# Do NOT enable "Require review from Code Owners" on main until a second eligible
+# reviewer or team is added to every governed path below (see docs/plan/06-cicd-and-devops-blueprint.md §6.1).
+
 * @qwan30
 
 /.github/ @qwan30

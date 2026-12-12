@@ -49,6 +49,8 @@ jobs:
     timeout-minutes: 10
     outputs:
       has_verify_skill: ${{ steps.route.outputs.has_verify_skill }}
+      verify_skill_full_ready: ${{ steps.route.outputs.verify_skill_full_ready }}
+      verify_skill_scope: ${{ steps.route.outputs.verify_skill_scope }}
       has_fault_suite: ${{ steps.route.outputs.has_fault_suite }}
       has_core_go: ${{ steps.route.outputs.has_core_go }}
       has_ai_python: ${{ steps.route.outputs.has_ai_python }}
@@ -57,10 +59,10 @@ jobs:
       validated_feature: ${{ steps.route.outputs.validated_feature }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
@@ -98,10 +100,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
@@ -113,7 +115,7 @@ jobs:
 
       - name: Upload Loop A evidence artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: factory-loop-a-report
           path: artifacts/ci/plan-verification-report.json
@@ -131,21 +133,29 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 9
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
+
+      - name: Install verify-pharmamatch dependencies and Playwright Chromium
+        working-directory: .agents/skills/verify-pharmamatch
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
 
       - name: Boot local verification stack and execute verify-pharmamatch
         env:
           TARGET_FEATURE: ${{ needs.factory-preflight.outputs.validated_feature }}
+          VERIFY_FULL_READY: ${{ needs.factory-preflight.outputs.verify_skill_full_ready }}
           MODEL_MODE: stub
         run: |
           set -euo pipefail
@@ -153,7 +163,11 @@ jobs:
           make migrate
           make seed
           if [ "${TARGET_FEATURE}" = "all" ]; then
-            pnpm --dir .agents/skills/verify-pharmamatch verify all
+            if [ "${VERIFY_FULL_READY}" = "true" ]; then
+              pnpm --dir .agents/skills/verify-pharmamatch verify all
+            else
+              pnpm --dir .agents/skills/verify-pharmamatch verify --enabled
+            fi
           else
             pnpm --dir .agents/skills/verify-pharmamatch verify "${TARGET_FEATURE}"
           fi
@@ -164,7 +178,7 @@ jobs:
 
       - name: Upload Feature Map evidence bundle
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: factory-loop-b-feature-evidence
           path: artifacts/verify/
@@ -183,20 +197,20 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: services/core/go.mod
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4
 
       - name: Boot local Compose stack for fault and security verification
         env:
@@ -221,7 +235,7 @@ jobs:
 
       - name: Upload fault and invariant evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: factory-loop-b-fault-evidence
           path: artifacts/verify/
@@ -246,6 +260,7 @@ jobs:
           LOOP_B_FEATURE_RESULT: ${{ needs.loop-b-feature-map-verify.result }}
           LOOP_B_FAULT_RESULT: ${{ needs.loop-b-fault-and-formal-check.result }}
           HAS_VERIFY_SKILL: ${{ needs.factory-preflight.outputs.has_verify_skill }}
+          VERIFY_FULL_READY: ${{ needs.factory-preflight.outputs.verify_skill_full_ready }}
           HAS_WEB_NODE: ${{ needs.factory-preflight.outputs.has_web_node }}
           HAS_FAULT_SUITE: ${{ needs.factory-preflight.outputs.has_fault_suite }}
           HAS_CORE_GO: ${{ needs.factory-preflight.outputs.has_core_go }}
@@ -273,7 +288,7 @@ jobs:
           {
             echo "### PharmaMatch AI Verification Factory Verdict"
             echo ""
-            echo "- Mode: \`${MODE_SELECTED:-n/a}\` | Feature: \`${FEATURE_SELECTED:-n/a}\`"
+            echo "- Mode: \`${MODE_SELECTED:-n/a}\` | Feature: \`${FEATURE_SELECTED:-n/a}\` | Full 8-journey ready: \`${VERIFY_FULL_READY:-false}\`"
             echo "- Preflight: \`${PREFLIGHT_RESULT}\`"
             echo "- Loop A (Plan & CI/CD): \`${LOOP_A_RESULT}\` (required)"
             echo "- Loop B (Feature Map): \`${LOOP_B_FEATURE_RESULT}\` (expected=\`${EXPECT_FEATURE}\`)"

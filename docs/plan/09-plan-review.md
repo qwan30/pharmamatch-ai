@@ -2,16 +2,17 @@
 
 12 December 2026 | Review of the plan before WP01 | [Previous audit](./08-verification-audit-report.md)
 
-**Revise the WP01 handoff before starting implementation.** Keep the full release scope. The first two changes are small and decisive. Give WP01 an acceptance test it can run without future features, and correct the tenant transaction example before it reaches the Go repositories.
+**Revise the WP01 handoff before starting implementation.** Keep the full release scope. Restore the required GitHub Actions check first. Then give WP01 an acceptance test it can run without future features, and correct the tenant transaction example before it reaches the Go repositories.
 
-The plan names all 40 acceptance scenarios. Its main weakness is when those scenarios become executable. The review found **11 issues** across execution, verification and release control. A green local plan check can coexist with missing evaluation evidence and a promotion that has never passed staging.
+The review found **13 issues** (6 high, 6 medium, 1 low). All 40 acceptance scenarios appear in the plan. The main gaps are when they can run and which failures actually stop a release.
 
 | Decision point | Resolve first | Evidence to request |
 |---|---|---|
-| Before WP01 sign-off | H1, H2, M4 | A runnable foundation test, transaction isolation results and a reproducible planning baseline |
-| Before committing the worker protocol | H3, M1 | Expired lease rejection and a successful isolated file scan |
-| Before tuning or publishing a benchmark | H4, M2, M3 | Frozen groups, results by decision path and tests of failed release conditions |
-| Before the first milestone tag or recording | H5, M5, L1 | A tag that cannot deploy, a verified release manifest for deployments and an accurate demo |
+| Before the first WP01 pull request | H1, M6 | A successful hosted security job and an eligible independent approver |
+| Before WP01 sign-off | H2, H3, M4 | A runnable foundation test, transaction isolation results and a reproducible planning baseline |
+| Before committing the worker protocol | H4, M1 | Expired lease rejection and a successful isolated file scan |
+| Before tuning or publishing a benchmark | H5, M2, M3 | Frozen groups, results by decision path and tests of failed release conditions |
+| Before the first milestone tag or recording | H6, M5, L1 | A tag that cannot deploy, a verified release manifest for deployments and an accurate demo |
 
 ## What holds up
 
@@ -21,9 +22,15 @@ The plan names all 40 acceptance scenarios. Its main weakness is when those scen
 
 ## High priority
 
-### H1. A package can require its own successors to pass
+### H1. Hosted CI failed before the security scan started
 
-[Roadmap §4](./03-work-packages-execution-roadmap.md#L718-L725) starts with “No Work Package or final release” and then requires all 12 packages. Even if the heading limits this to release, the individual prompts still create circular requirements. [WP01 must merge first](./03-work-packages-execution-roadmap.md#L69-L73). Its [exit command](./03-work-packages-execution-roadmap.md#L182-L191) runs a journey that opens records WP01 is forbidden to implement.
+On `f6946e0`, the [hosted plan validator](https://github.com/qwan30/pharmamatch-ai/actions/runs/48997494072/job/150706137772) passed all seven checks. The [security job](https://github.com/qwan30/pharmamatch-ai/actions/runs/48997494072/job/150706137828) failed during setup because GitHub could not resolve `aquasecurity/trivy-action@0.28.0`. The required [ci-verdict](https://github.com/qwan30/pharmamatch-ai/actions/runs/48997494072/job/150706234616) failed. This was an action resolution failure. The job produced no scan verdict.
+
+The [blueprint](./06-cicd-and-devops-blueprint.md#L9-L17) describes the action references as verified. Both [CI](../../.github/workflows/ci.yml#L209-L217) and [deployment](../../.github/workflows/deploy.yml#L198-L205) use this reference. The lockfile condition did not prevent setup failure. Resolve an [upstream release](https://github.com/aquasecurity/trivy-action/releases) to a reviewed full commit SHA in both workflows. Require a successful hosted run for the same revision before claiming green CI. Check the scanner itself on a fixture with a lockfile.
+
+### H2. A package can require its own successors to pass
+
+[Roadmap §4](./03-work-packages-execution-roadmap.md#L718-L725) starts with “No Work Package or final release” and then requires all 12 packages. Even if the heading limits this to release, the individual prompts still create circular requirements. [WP01 must merge first](./03-work-packages-execution-roadmap.md#L69-L73). Its [exit command](./03-work-packages-execution-roadmap.md#L182-L191) runs a journey that opens records [outside WP01’s scope](./03-work-packages-execution-roadmap.md#L154-L155).
 
 **Change the roadmap** to distinguish the package's own evidence from the first full integration run. Keep every incomplete scenario visible until that run passes.
 
@@ -35,19 +42,19 @@ The plan names all 40 acceptance scenarios. Its main weakness is when those scen
 
 The release check should fail if any required scenario is still pending. This preserves the [single full release](./00-master-executive-plan.md#L28-L29) and gives the first pull request a reachable finish line.
 
-### H2. The tenant context statement fails before a query can run
+### H3. The tenant context statement fails before a query can run
 
 [Architecture line 144](./02-poteto-agentic-architecture.md#L144) specifies `SET LOCAL app.current_tenant_id = $1`. Binding a tenant UUID produced `42601 syntax error at or near "$1"` in embedded PostgreSQL. The application would fail at transaction setup. I observed no data disclosure.
 
 Use `SELECT set_config('app.current_tenant_id', $1, true)` inside the transaction, with the tenant from verified membership. Keep the [existing fail-closed policy](./02-poteto-agentic-architecture.md#L228). With two rows and a non-owner role, one connection returned **0, 1, 0, 1, 0** visible rows for unset, A, after commit, B, after rollback. Each tenant saw only its own row. Repeat with the pinned PostgreSQL 16 service and pgx connection reuse in WP01. See [PostgreSQL transaction-local settings](https://www.postgresql.org/docs/16/functions-admin.html#FUNCTIONS-ADMIN-SET).
 
-### H3. A worker can write after its lease expires
+### H4. A worker can write after its lease expires
 
-The [commit predicate](./02-poteto-agentic-architecture.md#L145) uses `lease_until > now()`. PostgreSQL [fixes now() at transaction start](https://www.postgresql.org/docs/16/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT). I began a transaction, created a 100 ms lease, waited 230 ms and attempted the update before reassignment. With the same worker, state and token, `now()` updated one row and `clock_timestamp()` updated zero.
+The proposed [commit predicate](./02-poteto-agentic-architecture.md#L145) uses `lease_until > now()`. PostgreSQL [fixes now() at transaction start](https://www.postgresql.org/docs/16/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT). I began a transaction, created a 100 ms lease, waited 230 ms and attempted the update before reassignment. With the same worker, state and token, `now()` updated one row and `clock_timestamp()` updated zero.
 
 Lock the job first, then compare lease expiry with current database time alongside owner, run, input and fence checks. Apply the rule to renewal and completion. Extend [AT-32](../spec%20(5).md#L1115-L1118) to require a 409 and no output, next job or outbox write even when the reconciler has yet to advance the token. The [formal sketch](./05-verification-and-recheck-loop.md#L214-L218) checks success and token equality only. Record lease validity at the successful transition so that this case fails the model too.
 
-### H4. Disabling calibrated matching cannot clear unrelated failures
+### H5. Disabling calibrated matching cannot clear unrelated failures
 
 [Loop B, stage 7](./05-verification-and-recheck-loop.md#L69) allows “All 17 M09 metrics meet release targets” **or** calibrated auto stays off. Read literally, one unauthorized Copilot write with automation off satisfies that rule. [Metric 17](./05-verification-and-recheck-loop.md#L540-L548) explicitly blocks that release.
 
@@ -62,13 +69,13 @@ The [release specification](../spec%20(5).md#L1734-L1738) also calls for real-mo
 | Only calibrated precision evidence is insufficient, all other gates and exact matching pass | Permit verified exact matching and review, keep calibrated matching off and publish the gap |
 | Coverage below the advisory target | Investigate and report without relaxing identity checks |
 
-### H5. A portfolio tag can start deployment, and manual promotion loses the service mapping
+### H6. A portfolio tag can start deployment, and manual promotion loses the service mapping
 
 [Gate B](./07-career-portfolio-execution-playbook.md#L302-L305) recommends `v0.5.0-ai-core`. It matches the [deployment filter](../../.github/workflows/deploy.yml#L3-L23) `v*.*.*` under [GitHub's tag matching rules](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#filter-pattern-cheat-sheet). A push can reach the [production-demo job](../../.github/workflows/deploy.yml#L309-L317) after staging, subject to environment protections. Use a milestone tag such as `milestone/ai-core` and reserve deployment tags for approved release candidates.
 
 The [blueprint](./06-cicd-and-devops-blueprint.md#L116-L119) promises staging-verified images. A correctly shaped digest sets `skip_build=true` and permits skipped staging. I ran the [image substitution loop](../../.github/workflows/deploy.yml#L371-L379) with a recording stand-in for Kustomize. It produced **10 service references with 1 digest**. The input cannot identify ten separately built images or demonstrate that staging tested them.
 
-Promote a verified staging manifest containing the commit, each service's repository and digest, provenance, smoke result and H4 evidence. Reject missing, extra or substituted entries before migration. Compare the rendered production images with the staging manifest, service by service.
+Promote a verified staging manifest containing the commit, each service's repository and digest, provenance, smoke result and H5 evidence. Reject missing, extra or substituted entries before migration. Compare the rendered production images with the staging manifest, service by service.
 
 ## Medium priority
 
@@ -98,7 +105,11 @@ Also strengthen [IdempotencyHashStrictness](./05-verification-and-recheck-loop.m
 
 The [sequence diagram](./07-career-portfolio-execution-playbook.md#L169-L180) sends the Buyer straight to AI and combines confirmation and submission. Show the BFF and Core, end confirmation in `DRAFT`, then show a separate Buyer submit before independent approval. Verify a replay still leaves one draft and no submission as [AT-29 requires](../spec%20(5).md#L1900-L1902).
 
-The [last scene](./07-career-portfolio-execution-playbook.md#L156) allows 55 seconds for a worker kill, recovery and several other checks. The default lease lasts 90 seconds and reconciliation runs every 30 seconds. Start the failure earlier and return to its trace, or show a labeled previous run. Record the final benchmark scene after WP11. Gate C can show validation results with the split clearly labeled.
+The [last scene](./07-career-portfolio-execution-playbook.md#L156) allows 55 seconds for a worker kill, recovery and several other checks. The [default lease](../spec%20(5).md#L1116-L1118) lasts 90 seconds and reconciliation runs every 30 seconds. Start the failure earlier and return to its trace, or show a labeled previous run. Record the final benchmark scene after WP11. Gate C can show validation results with the split clearly labeled.
+
+### M6. The proposed approval rule needs a second eligible owner
+
+The [ownership file](../../.github/CODEOWNERS#L1-L21) assigns every path to one account. The [proposed main branch rules](./06-cicd-and-devops-blueprint.md#L168-L175) require a code owner review. When that account authors a pull request, [GitHub prevents self-approval](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/approving-a-pull-request-with-required-reviews). Before enforcing the rule, assign another eligible reviewer to each governed path or document a solo review policy. Verify an owner-authored test pull request can satisfy the rule. This is a configuration risk conditional on enabling the proposed rules.
 
 ## Low priority
 
@@ -108,7 +119,7 @@ The [master plan](./00-master-executive-plan.md#L11) presents the combined stack
 
 ## Verification record
 
-I reviewed all 10 original planning files, including the [index](./README.md#L9-L14), against the supplied specification, design, [reconstructed role description](../Buymed_Applied_AI_Engineer_JD.md#L3), four workflows and two CI scripts. Open Code Review's delegation preview excludes Markdown, so I reviewed the files directly. The ten-file snapshot has fingerprint `b85617007a551fb360857b72f814b1bfea312d2d08e36430ddf76cf15871eee3` (SHA-256 over concatenated binary SHA-256 digests in order 00 through 08, then README).
+I reviewed all 10 original planning files, including the [index](./README.md#L9-L14), against the supplied specification, design, [reconstructed role description](../Buymed_Applied_AI_Engineer_JD.md#L3), four workflows and two CI scripts. Open Code Review's delegation preview excludes Markdown, so I reviewed the files directly. The reviewed baseline is [commit f6946e0](https://github.com/qwan30/pharmamatch-ai/commit/f6946e0ad7d161419e3b726228bdc531da5471e8). The ten source plans are 00 through 08 and README. This report is excluded from the coverage counts.
 
 | Local check | Observed result |
 |---|---|
@@ -117,4 +128,4 @@ I reviewed all 10 original planning files, including the [index](./README.md#L9-
 | `python scripts/ci/preflight.py --strict-release` | Expected exit 1, missing the three service manifests, Core OpenAPI and migrations |
 | Gitleaks on the plan directory | No matches. OSV-Scanner found no package sources to assess. |
 
-The SQL probes used PGlite 0.3.14 with PostgreSQL 17.5. Docker was unavailable. Workflow probes ran selected shell steps in temporary copies with no registry or cluster calls. There was no Git commit or remote in this checkout. Hosted workflows, cloud protections, application behavior, formal models and AI quality remain unverified. I left the existing plans and implementation files unchanged.
+The SQL probes used PGlite 0.3.14 with PostgreSQL 17.5 because Docker was unavailable. Local workflow probes ran selected shell steps in temporary copies without contacting a registry or cluster. I inspected the [hosted CI run](https://github.com/qwan30/pharmamatch-ai/actions/runs/48997494072) separately. I did not run a deployment, evaluate live models or test an application. No application code existed at this revision.

@@ -1,0 +1,93 @@
+openapi: 3.1.0
+info:
+  title: PharmaMatch local workspace BFF
+  version: 1.0.0
+  description: Private synthetic demo only. Identity and tenant resolved by the authenticated server session.
+paths:
+  /api/workspace:
+    get:
+      operationId: workspace
+      responses:
+        '200':
+          description: Current actor and authorized synthetic workspace
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session, data]
+                properties:
+                  session:
+                    $ref: '#/components/schemas/Session'
+                  data:
+                    type: object
+                    additionalProperties: true
+        '401':
+          description: No valid session
+    post:
+      operationId: perform
+      parameters:
+        - {in: header, name: X-Tenant, required: true, schema: {type: string}}
+        - {in: header, name: X-CSRF-Token, required: true, schema: {type: string}}
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string}}
+        - {in: header, name: If-Match, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Action'
+      responses:
+        '200':
+          description: Server-confirmed workspace operation
+        '403':
+          description: Denied or membership revoked
+        '409':
+          description: Revision or idempotency conflict
+        '422':
+          description: Input failed validation
+        '428':
+          description: Missing precondition
+components:
+  schemas:
+    Role:
+      type: string
+      enum: [Approver, Buyer, Admin, Reviewer, Warehouse, Finance, Catalog, Auditor, Operator]
+    Member:
+      type: object
+      required: [id, name, roles, active]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        active: {type: boolean}
+        qualified: {type: boolean}
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+    Session:
+      type: object
+      required: [actor, orgs, tenant, profiles, csrf, demo]
+      properties:
+        actor:
+          $ref: '#/components/schemas/Member'
+        orgs:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: string}
+              name: {type: string}
+        tenant: {type: string}
+        profiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member'
+        csrf: {type: string}
+        demo: {type: boolean}
+    Action:
+      type: object
+      required: [action, payload]
+      properties:
+        action: {type: string}
+        payload: {}

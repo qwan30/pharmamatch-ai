@@ -1,14 +1,14 @@
 # 00: Master Executive Plan for PharmaMatch AI
 
 > **Project:** `pharmamatch-ai` (Intelligent Document Processing, Pharmaceutical Entity Resolution & Auditable B2B Procurement Platform)
-> **Phase:** Planning & CI/CD Foundation (no application code written yet; Day-0 CI/CD active)
+> **Phase:** Planning & CI/CD Foundation (no application code written yet; local 7-gate CI/CD validators pass, hosted green CI requires a passing GitHub Actions `ci-verdict` run on the pushed revision)
 > **Evidence Labels:** `measured` = observed directly from local files, live crawls, or command runs; `inferred` = architectural derivation; `target` = specification acceptance threshold not yet benchmarked on code.
 
 ---
 
 ## 1. Executive Thesis & Strategic Positioning
 
-Applying for the **Applied AI Engineer** role at **Buymed (`thuocsi.vn`)** requires proving far more than prompt wrapping or a basic RAG chatbot. Live job postings (`measured`, 2026-12-12) state that Buymed serves **35,000+ pharmacies, clinics, and hospitals** across Vietnam and Southeast Asia, operates on a **Golang backend + Next.js frontend + Python/FastAPI AI services + PostgreSQL/Redis/Qdrant + GCP/Kubernetes** stack, and evaluates candidates on *"3+ years of professional software development experience, including hands-on AI application development or substantial equivalent production project experience."*
+Applying for the **Applied AI Engineer** role at **Buymed (`thuocsi.vn`)** requires proving far more than prompt wrapping or a basic RAG chatbot. Live job postings (`measured`, 2026-12-12) state that Buymed serves **35,000+ pharmacies, clinics, and hospitals** across Vietnam and Southeast Asia, seeks Applied AI engineers to build **Python/FastAPI AI services** (OCR, document processing, product matching, LLM/RAG workflows) integrating with existing **Golang backends and Next.js frontends**, lists technologies such as **PostgreSQL, Redis, Qdrant, Kubernetes, and GCP** among examples of desirable experience, and evaluates candidates on *"3+ years of professional software development experience, including hands-on AI application development or substantial equivalent production project experience."* `PharmaMatch AI` selects PostgreSQL RLS, Redis/Celery, Qdrant, LangGraph, and GCP/GKE/Terraform as deliberate **project architecture choices** aligned with those role and desirable-experience signals rather than claiming them as verified internal Buymed infrastructure.
 
 `PharmaMatch AI` is engineered to satisfy that *"substantial equivalent production project experience"* bar by uniting four pillars:
 
@@ -22,7 +22,7 @@ Applying for the **Applied AI Engineer** role at **Buymed (`thuocsi.vn`)** requi
 ## 2. Hard Scope Lock & Non-Goals
 
 ### 2.1 Current Deliverable Scope (Now)
-- **In Scope Now (`measured`):** Buymed intelligence synthesis, complete 10-document planning & verification suite in `docs/plan/`, OpenClaw-inspired `.github/workflows/` + `.github/dependabot.yml` + `.github/CODEOWNERS`, runnable `scripts/ci/preflight.py` and `scripts/ci/verify_plan_and_cicd.py`, and multi-pass audit verification.
+- **In Scope Now (`measured`):** Buymed intelligence synthesis, complete planning & verification suite in `docs/plan/`, SHA-pinned OpenClaw-inspired `.github/workflows/` + `.github/dependabot.yml` + `.github/CODEOWNERS`, runnable `scripts/ci/{preflight.py,release_gate.py,verify_plan_and_cicd.py,original-inputs.sha256}`, and multi-pass audit verification.
 - **Explicitly Deferred Until Next Execution Phase:** Application code (`apps/web`, `services/core`, `services/ai`, `contracts/`, `db/migrations/`, `datasets/`, `infra/terraform/`).
 
 ### 2.2 Full-Release Product Scope Lock (`WP01`-`WP12`, No MVP Corner-Cutting)
@@ -124,7 +124,7 @@ All 12 ADRs mandated by `spec (5).md` §23.2 are locked into the execution roadm
 | `ADR-0006` | Deterministic spreadsheet/native PDF parser first, Docling + PaddleOCR fallback in isolated worker images, multimodal crop last resort. | `WP04` |
 | `ADR-0007` | Statistical calibration/abstention policy: one-sided Clopper-Pearson 95% lower bound >= 99.5%, fail-closed `CALIBRATED_AUTO_ENABLED=false`. | `WP05`, `WP11` |
 | `ADR-0008` | Single bounded LangGraph workflow (max 3 planning steps, 6 tools, 45s deadline) + Go action proposals vs autonomous multi-agent chat swarm. | `WP09` |
-| `ADR-0009` | OIDC Authorization Code + PKCE, PostgreSQL `FORCE ROW LEVEL SECURITY` (`SET LOCAL`), tenant-scoped Qdrant/MinIO/Redis keys. | `WP01` |
+| `ADR-0009` | OIDC Authorization Code + PKCE, PostgreSQL `FORCE ROW LEVEL SECURITY` (`SELECT set_config('app.current_tenant_id', $1, true)`), tenant-scoped Qdrant/MinIO/Redis keys. | `WP01` |
 | `ADR-0010` | GCP GKE default for perpetual Celery/dispatcher workers + cost-capped single-node/Cloud Run demo alternative + verified backup/restore. | `WP12` |
 | `ADR-0011` | Pluggable `ModelGateway` (OpenAI primary, Gemini fallback, deterministic `stub` for CI/fork PRs), PII redaction, atomic token budget cap. | `WP04`, `WP09` |
 | `ADR-0012` | Integer VND arithmetic, half-up tax rounding, largest-remainder proportional invoice allocation, `SimulationSupplierAdapter` dispatch boundary. | `WP07`, `WP08` |
@@ -133,10 +133,11 @@ All 12 ADRs mandated by `spec (5).md` §23.2 are locked into the execution roadm
 
 ## 7. Master Definition of Done
 
-### 7.1 Planning & CI/CD Phase DoD (Verified Today)
-- [x] Git repo initialized with `.gitignore` and all 4 original user docs preserved intact.
-- [x] All 10 plan documents in `docs/plan/` authored, cross-linked, privacy-clean, and traceable to `M01..M10/X01`, `INV-01..14`, `WP01..12`, `AT-01..40`, `ADR-0001..12`, `Layer 01..05`, and all Buymed JD competencies.
-- [x] All 4 GitHub Actions workflows + `dependabot.yml` + `CODEOWNERS` + `preflight.py` + `verify_plan_and_cicd.py` pass local multi-pass deterministic and independent adversarial audits with `0` errors.
+### 7.1 Planning & CI/CD Phase DoD (Scoped Local vs Hosted Gates)
+- [x] Git repo initialized with `.gitignore` and all 4 original user docs preserved intact (verified by byte-exact SHA256 in `scripts/ci/original-inputs.sha256`).
+- [x] All 10 authoritative plan documents in `docs/plan/` authored, cross-linked, privacy-clean, and traceable via authoritative mapping tables (`M01..M10/X01`, `INV-01..14`, `WP01..12`, `AT-01..40`, `ADR-0001..12`, `Layer 01..05`, and all Buymed JD competencies, excluding review/audit reports from coverage counts).
+- [x] All 4 GitHub Actions workflows (full 40-char commit SHA pinning) + `dependabot.yml` + `CODEOWNERS` + `preflight.py` + `release_gate.py` + `verify_plan_and_cicd.py` pass local multi-pass deterministic validation (`0` errors).
+- [ ] Hosted GitHub Actions `ci-verdict` (including `secret-and-sca-scan` with SHA-pinned `aquasecurity/trivy-action`) passes on the exact pushed revision before opening the first `WP01` pull request (`H1`).
 
 ### 7.2 Full-Release Implementation Phase DoD (`target`, post-WP12)
 - Every work package `WP01`-`WP12` implemented end-to-end with real PostgreSQL RLS, Qdrant, Redis/Celery, MinIO, OIDC, Next.js BuyOps UI, and OTel/Langfuse instrumentation.

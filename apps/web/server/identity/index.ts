@@ -1,0 +1,62 @@
+import type { NextRequest } from "next/server"
+import type { Action } from "@/lib/model"
+import { check, DomainError } from "@/lib/permissions"
+import { json, failure } from "@/server/transport"
+import { settings } from "./config"
+import { view, selectOrg, writeWarehouse } from "./core"
+import { lookup, refresh, invalidate, persist, revoke, clearCookie } from "./session"
+export { configured } from "./config"
+
+const guest = {
+  session: { demo: false, actor: null, tenant: "", csrf: "", profiles: [], orgs: [] },
+  data: null,
+}
+async function serve(req: NextRequest, input?: Action) {
+  const cfg = settings(req)
+  const session = lookup(req, cfg)
+  if (!session) return input ? failure(new DomainError("SESSION", 401)) : json(guest)
+  if (input) {
+    check(
+      req.headers.get("origin") === cfg.origin &&
+        req.headers.get("x-csrf-token") === session.csrf &&
+        req.headers.get("x-tenant") === session.tenant,
+      "FORBIDDEN",
+      403,
+    )
+  }
+  if (session.busy) throw new DomainError("STALE", 409)
+  session.busy = true
+  try {
+    if (input?.action === "logout") {
+      invalidate(req, cfg)
+      await revoke(cfg, session)
+      return clearCookie(json({ ...guest, result: {} }), cfg)
+    }
+    await refresh(cfg, session)
+    if (!input) return json(await view(cfg, session))
+    const key = req.headers.get("idempotency-key")
+    check(key && /^[a-zA-Z0-9._:-]{1,128}$/.test(key), "PRECONDITION", 428)
+    if (input.action === "select") {
+      const changed = await selectOrg(cfg, session, input.payload, key)
+      const response = json({ ...(await view(cfg, changed)), result: { id: changed.tenant } })
+      return persist(req, response, cfg, { ...changed, busy: false })
+    }
+    check(input.action === "settings.warehouse", "FORBIDDEN", 403)
+    const id = await writeWarehouse(cfg, session, input.payload, key)
+    return json({ ...(await view(cfg, session)), result: { id } })
+  } catch (error) {
+    if (error instanceof DomainError && error.code === "SESSION") {
+      invalidate(req, cfg)
+      return clearCookie(input ? failure(error) : json(guest), cfg)
+    }
+    throw error
+  } finally {
+    session.busy = false
+  }
+}
+export function serviceView(req: NextRequest): Promise<Response> {
+  return serve(req).catch(failure)
+}
+export function serviceAction(req: NextRequest, input: Action): Promise<Response> {
+  return serve(req, input).catch(failure)
+}

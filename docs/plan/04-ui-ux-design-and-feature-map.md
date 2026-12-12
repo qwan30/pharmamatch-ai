@@ -413,6 +413,8 @@ Canonical skill files live under `.agents/skills/verify-pharmamatch/` (tracked i
 ```text
 .agents/skills/verify-pharmamatch/
 ├── SKILL.md                                     # Agent instructions, prerequisites, CLI contract, anti-gaming rules
+├── package.json                                 # Runnable CLI entrypoint (`scripts.verify`)
+├── manifest.json                                # Progressive activation manifest (`enabled_features`, `full_ready`)
 ├── features/                                    # 8 user-centric journey specs (1 file per core journey)
 │   ├── 01-auth-and-tenant-isolation.md          # AT-01, AT-36, AT-40
 │   ├── 02-catalog-and-indexing.md               # AT-02, AT-03, AT-11, AT-34
@@ -446,9 +448,9 @@ flowchart LR
 ```
 
 **`scripts/verify.ts` CLI Contract (`target`):**
-- Command: `pnpm verify <feature-slug>` or `pnpm verify all` (aliases exposed in root `package.json` and `Makefile`).
-- Flags: `--headed` (debug UI visually), `--locale vi|en` (default runs `vi`, `pnpm verify all` runs both), `--keep-artifacts` (default `true`), `--fail-fast`.
-- Exit Codes: `0` (all UI steps, HTTP assertions, SQL invariants, console-error zero-check, and axe-core checks passed), `1` (functional/invariant failure), `2` (infrastructure not healthy), `3` (accessibility or visual overflow regression).
+- Command: `pnpm verify <feature-slug> [--scope <wp-slice|full>]`, `pnpm verify --enabled` (runs all journeys currently enabled in `manifest.json` during `WP01`-`WP10`), or `pnpm verify all` (requires `full_ready: true`, `0` pending scenarios across all 8 journeys for final release).
+- Flags: `--scope <wp-slice|full>` (default from the named entry in `manifest.json` under `scopes`, shared with `--enabled`. When an intermediate WP slice such as `wp01-foundation`, `wp07-procurement`, `wp09-copilot`, or `wp10-exports` runs, deferred future-WP assertions are emitted explicitly as `pending_wp` in `test-results.json` and fail strict release mode if still pending), `--headed` (debug UI visually), `--locale vi|en` (default runs `vi`, `pnpm verify all` runs both), `--keep-artifacts` (default `true`), `--fail-fast`.
+- Exit Codes: `0` (all in-scope UI steps, HTTP assertions, SQL invariants, console-error zero-check, and axe-core checks passed), `1` (functional/invariant failure or pending scenarios under `--strict-release`), `2` (infrastructure not healthy), `3` (accessibility or visual overflow regression).
 - **Mandatory Standard Artifact Bundle** written to `artifacts/verify/<feature>/`:
   - `before.png`, `after.png`, plus named state screenshots (`conflict-blocked.png`, `proposal-card.png`, etc.).
   - `api-response.json` (captured sanitized HTTP status codes, headers including `ETag`/`X-Request-Id`, and response envelopes).
@@ -475,27 +477,32 @@ flowchart LR
 ### 4.3 Full Feature Map Cards (All 8 User Journeys)
 
 #### Feature 01: `auth-and-tenant-isolation` (`AT-01`, `AT-36`, `AT-40`, `INV-10`)
-- **Entry Point:** `/login`, `/select-organization`, `/dashboard` | APIs: `GET /api/v1/me`, `POST /api/v1/organizations/:id/select`, `PATCH /api/v1/members/:id`, `GET /api/v1/events`.
-- **Preconditions:** Local Keycloak OIDC seeded with two isolated tenants (`Tenant A`, `Tenant B`), multi-org Buyer account (active in both), Admin account in `Tenant A`, and known resource UUIDs (`docB_id`, `skuB_id`, `poB_id`) belonging strictly to `Tenant B`.
+- **Phased Execution Timing (`H2`):**
+  - `WP01` (`--scope wp01-foundation`): Tests WP01-owned tables and routes only (`organizations`, `members`, `warehouses`, `approval_policies`, `audit_events`, OIDC session/tenant switch, membership revocation on warehouse/org mutations, `AT-39` idempotency conflict, and PostgreSQL 16 `pgx` connection-reuse RLS check `0, 1, 0, 1, 0` via `SELECT set_config('app.current_tenant_id', $1, true)`). Deferred document/catalog/PO/review/copilot checks are reported as `pending_wp`.
+  - `WP02`-`WP08`: Adds cross-tenant negative resource assertions incrementally as Catalog, Documents, Review, POs, Receipts, Inventory, and Invoices land.
+  - `WP09` & `WP10` (`--scope full`): Runs the complete cross-module revocation journey (step 5 below with open Copilot proposal and claimed review task) after `WP09` and repeats the full journey with mobile/SSE/back-button checks (`AT-40`) in `WP10`.
+- **Entry Point:** `/login`, `/select-organization`, `/dashboard` | APIs: `GET /api/v1/me`, `POST /api/v1/organizations/:id/select`, `GET/POST /api/v1/warehouses`, `PATCH /api/v1/members/:id`, `GET /api/v1/events`.
+- **Preconditions** | Use separate sessions for the multi-org Buyer, A manager with `org.manage`, second A administrator with `member.manage`, and B administrator. Begin with one warehouse per tenant. Isolate creation races from this fixture.
 - **User Flow:**
   1. Authenticate via OIDC PKCE at `/login`; select `Tenant A` at `/select-organization`; confirm TopBar displays `Tenant A` context and `SIMULATION` badge.
-  2. Navigate directly to `/documents/{docB_id}`, `/catalog/{skuB_id}`, and call `GET /api/v1/purchase-orders/{poB_id}` with active `Tenant A` session cookie.
-  3. Switch active tenant to `Tenant B` via TopBar Tenant Switcher; inspect DOM immediately after switch and hit browser Back button.
-  4. Simulate SSE drop on `/documents` and verify `Last-Event-ID` reconnect / bounded polling fallback; resize viewport to `375px` and open off-canvas nav drawer.
-  5. While Buyer holds an open Copilot draft proposal and claimed review task in `Tenant A`, Admin revokes Buyer's membership via `PATCH /api/v1/members/:id`; Buyer attempts to confirm proposal and resolve task.
+  2. As A manager, list `GET /api/v1/warehouses`, edit A successfully with a quoted `If-Match`, then PATCH B and an unknown UUID with valid keys and versions. Compare the two 404 responses and verify B is unchanged from B. Test Buyer denial separately. Defer B document, SKU and PO reads until their owning packages.
+  3. As the multi-org Buyer, switch active tenant from A to `Tenant B` via TopBar Tenant Switcher; inspect DOM immediately after switch and hit browser Back button.
+  4. In WP10, simulate SSE drop and verify `Last-Event-ID` reconnect / bounded polling fallback; resize viewport to `375px` and open off-canvas nav drawer.
+  5. In WP01, select A as manager, prove a successful edit, then revoke the manager through a different A administrator via `PATCH /api/v1/members/:id`. Retry with current version and fresh key. Require 403, cleared session and cache, unchanged warehouse and both revocation and denial audit events. In WP09 and WP10 repeat with an open Copilot proposal and a claimed review task.
 - **Expected Behavior:**
   - All cross-tenant UI/API/Qdrant/MinIO requests return `404` or `403` with zero existence leakage (`AT-01`).
   - Tenant switch clears TanStack Query cache, aborts active SSE/fetches, and renders zero `Tenant A` flash frames on `Tenant B` or browser Back (`AT-40`).
-  - Revoked membership immediately blocks proposal confirmation and review mutation with `403` and invalidates session (`AT-36`).
+  - Revoked membership immediately blocks critical mutations (and open proposal confirmation / review resolution once landed) with `403` and invalidates session (`AT-36`).
 - **Invariants Checked:**
-  - PostgreSQL RLS `SET LOCAL` fail-closed check (direct query under app role without tenant context returns `0` rows).
+  - PostgreSQL transaction-local RLS fail-closed check via `SELECT set_config('app.current_tenant_id', $1, true)` under non-owner app role (`0, 1, 0, 1, 0` visible rows across unset, Tenant A, after commit, Tenant B, after rollback on a reused `pgx` connection).
   - `Cache-Control: no-store` present on all `/api/v1/*` private responses.
   - `audit_events` logs membership revocation and denied cross-tenant access (`INV-10`).
 - **Failure / Edge Cases:** Tampered `tenant_id` field injected in POST body is ignored in favor of session context; stale signed URL from `Tenant A` cannot read `Tenant B` object prefix; mobile `375px` drawer traps focus and closes on `Escape`.
-- **Exact Verification Command:** `pnpm verify auth-and-tenant-isolation`
+- **Exact Verification Command:** `pnpm verify auth-and-tenant-isolation --scope wp01-foundation` (`WP01`) | `pnpm verify auth-and-tenant-isolation` (`WP09`/`WP10` full closeout)
 - **Artifact Bundle:** `artifacts/verify/auth-and-tenant-isolation/{before.png,tenant-switch-after.png,mobile-375.png,api-response.json,db-invariants.json,test-results.json}`
 
 #### Feature 02: `catalog-and-indexing` (`AT-02`, `AT-03`, `AT-11`, `AT-34`, `INV-01`, `INV-02`, `INV-04`)
+- WP02 uses `wp02-catalog` for CRUD and imports. Add indexing in WP05 and PO history in WP07 before closing the full journey.
 - **Entry Point:** `/catalog`, `/catalog/new`, `/catalog/:id`, `/catalog/imports/:id` | APIs: `POST /api/v1/catalog/skus`, `POST /api/v1/catalog/imports`, `/finalize`, `/commit`, `GET /api/v1/catalog/index`, `POST /api/v1/catalog/index/rebuild`.
 - **Preconditions:** Catalog Manager authenticated in `Tenant A`; seeded ingredients/manufacturers; mixed bulk XLSX fixture containing valid rows, duplicate verified GTIN rows, and missing-strength invalid rows; Qdrant healthy initially.
 - **User Flow:**
@@ -516,6 +523,7 @@ flowchart LR
 - **Artifact Bundle:** `artifacts/verify/catalog-and-indexing/{before.png,import-preview.png,index-degraded.png,after.png,api-response.json,db-invariants.json,test-results.json}`
 
 #### Feature 03: `document-ingestion-ocr` (`AT-04`, `AT-05`, `AT-06`, `AT-31`, `INV-04`, `INV-10`)
+- WP04 uses `wp04-extraction` through validation. Add normalization and matching in WP05.
 - **Entry Point:** `/documents`, `/documents/:id`, `/operations/jobs` | APIs: `POST /api/v1/documents`, `POST /api/v1/documents/:id/finalize`, `GET /api/v1/documents/:id`, `/rows`, `/original`, `GET /api/v1/jobs`.
 - **Preconditions:** Buyer authenticated in `Tenant A`; synthetic fixtures staged: (a) messy XLSX with repeated headers, VI money (`95.000đ`), blank qty, and formula cells (`=SUM(...)`), (b) native PDF invoice, (c) scanned/mixed PDF, (d) rotated photo purchase list, (e) invalid MIME / zip-bomb / malformed PDF / duplicate file.
 - **User Flow:**
@@ -538,6 +546,7 @@ flowchart LR
 - **Artifact Bundle:** `artifacts/verify/document-ingestion-ocr/{before.png,quarantine-reject.png,doc-detail-after.png,jobs-recovery.png,api-response.json,db-invariants.json,test-results.json}`
 
 #### Feature 04: `entity-resolution-review` (`AT-07`..`AT-14`, `INV-01`, `INV-02`, `INV-14`)
+- WP06 uses `wp06-review` for review and quotes. Add purchase draft invalidation in WP07.
 - **Entry Point:** `/documents/:id/review`, `/review`, `/review/:id` | APIs: `GET /api/v1/review-tasks`, `POST /api/v1/review-tasks/:id/{claim,release,resolve,escalate}`, `PATCH /api/v1/documents/:id/rows/:rowId`, `POST /rematch`.
 - **Preconditions:** Canonical 4-row demo quote (`spec (5).md` §22.2) ingested in `Tenant A`:
   - Row 1: `PANA EXAMPLE EXTRA 500/65 H100` (`SUP-A-0101` verified mapping -> `SYN-PM-0101`) -> `AUTO_MATCHED`.
@@ -564,6 +573,7 @@ flowchart LR
 - **Artifact Bundle:** `artifacts/verify/entity-resolution-review/{before.png,conflict-blocked.png,stale-cas-409.png,after-ready.png,api-response.json,db-invariants.json,test-results.json}`
 
 #### Feature 05: `procurement-sourcing-approvals` (`AT-15`..`AT-20`, `INV-05`, `INV-06`, `INV-07`, `INV-13`)
+- **Phased Execution Timing (`H2`):** `AT-15` executes incrementally as owning modules land: `apply-offers` + wrong-type rejection in `WP06`, `apply-purchase-list` + sourcing/PO/approvals (`--scope wp07-procurement`) in `WP07`, and `apply-invoice` + zero-duplicate replay across all 3 apply routes closing `AT-15` and full Journey 5 in `WP08`.
 - **Entry Point:** `/documents/:id`, `/purchase-requests/:id/sourcing`, `/purchase-orders/:id`, `/approvals` | APIs: `POST /documents/:id/apply-{offers,purchase-list,invoice}`, `POST /purchase-requests/:id/sourcing/{preview,commit}`, `POST /purchase-orders/:id/{submit,approve,reject,revise,dispatch}`.
 - **Preconditions:** Ready quote, purchase list, and invoice documents in `Tenant A`; offers including valid, expired, MOQ-exceeded, and unknown-availability rows; `Buyer`, `Approver 1`, and `Approver 2` accounts; policy threshold `20,000,000 ₫` requiring 2 distinct approvers.
 - **User Flow:**
@@ -628,6 +638,10 @@ flowchart LR
 - **Artifact Bundle:** `artifacts/verify/three-way-invoice-reconcile/{invoice-mismatch-blocked.png,invoice-3way-matched.png,po-closed-after.png,api-response.json,db-invariants.json,test-results.json}`
 
 #### Feature 08: `procurement-copilot-and-ai-ops` (`AT-28`..`AT-30`, `AT-33`, `AT-35`, `AT-38`, `AT-39`, `INV-03`, `INV-11`, `INV-12`)
+- **Phased Execution Timing (`H2`):**
+  - `WP09` (`--scope wp09-copilot`): Runs Steps 1-5 below (Copilot grounding, proposal safety, double-confirm/stale/expired/idempotency `AT-28`, `AT-29`, `AT-39`, prompt injection `AT-30`, provider failure/budget cap `AT-33`). Steps 6 (`AT-35` exports) and 7 (`AT-38` real versioned eval) are recorded as `pending_wp`.
+  - `WP10` (`--scope wp10-exports`): Adds Step 6 (CSV/XLSX formula-escaping export `AT-35`).
+  - `WP11` (`--scope full`): Runs the entire Journey 8 including Step 7 once exports AND a real versioned M09 evaluation result exist, signing off `AT-38` and marking `manifest.json` `full_ready: true`.
 - **Entry Point:** `/copilot`, `/operations/evaluations`, `/reports`, `/audit` | APIs: `POST /api/v1/copilot/threads/:id/messages`, `POST /api/v1/copilot/proposals/:id/confirm`, `GET /api/v1/eval-runs/:id`, `POST /api/v1/exports`.
 - **Preconditions:** `Buyer` and `Admin` authenticated in `Tenant A`; seeded catalog/inventory/offers (`SYN-PM-0101` at `95,000 ₫`); deterministic test model mode (or opt-in real provider with budget cap); frozen eval smoke suite configured; CSV formula-injection payload (`=CMD|' /C calc'!A0`) seeded in an exportable note field.
 - **User Flow:**
@@ -647,7 +661,7 @@ flowchart LR
   - Exported CSV/XLSX escapes leading `=`, `+`, `-`, `@` characters in text cells while preserving typed numeric VND columns (`AT-35`).
   - `ai_usage_events` tracks failed/retried calls without undercounting (`AT-33`).
 - **Failure / Edge Cases:** SSE stream disconnect cancels generation while keeping valid proposal readable on reconnect; unauthorized user trying to confirm another user's `proposal_id` receives `403`/`404`; eval UI marks red danger gate banner when any release gate fails.
-- **Exact Verification Command:** `pnpm verify procurement-copilot-and-ai-ops`
+- **Exact Verification Command:** `pnpm verify procurement-copilot-and-ai-ops --scope wp09-copilot` (`WP09`) | `--scope wp10-exports` (`WP10`) | `pnpm verify procurement-copilot-and-ai-ops` (`WP11` full closeout)
 - **Artifact Bundle:** `artifacts/verify/procurement-copilot-and-ai-ops/{copilot-grounded.png,proposal-card.png,injection-blocked.png,eval-gates.png,export-sanitized.csv,api-response.json,db-invariants.json,test-results.json}`
 
 ---

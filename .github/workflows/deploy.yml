@@ -4,6 +4,7 @@ name: Build, Attest & Deploy
   push:
     tags:
       - "v*.*.*"
+      - "!v*-*"
   workflow_dispatch:
     inputs:
       target_env:
@@ -13,12 +14,16 @@ name: Build, Attest & Deploy
         options:
           - staging
           - production-demo
-      image_digest:
-        description: Optional existing sha256 image digest when promoting
+      eval_run_id:
+        description: Optional successful evaluation.yml workflow run ID for this commit (auto-resolved if empty)
+        type: string
+        default: ""
+      staging_run_id:
+        description: Optional successful deploy.yml staging run ID when promoting directly to production-demo
         type: string
         default: ""
       skip_cloud_apply:
-        description: Validate build and Terraform plan without mutating cluster
+        description: Validate release evidence, build, and Terraform plan without mutating cluster
         type: boolean
         default: false
 
@@ -34,49 +39,109 @@ concurrency:
 
 jobs:
   release-readiness-gate:
-    name: Strict Release Manifest & Security Gate
+    name: Strict Release Manifest, AI Eval & Security Gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      target_env: ${{ steps.validate.outputs.target_env }}
-      skip_cloud_apply: ${{ steps.validate.outputs.skip_cloud_apply }}
-      validated_digest: ${{ steps.validate.outputs.validated_digest }}
-      skip_build: ${{ steps.validate.outputs.skip_build }}
+      target_env: ${{ steps.resolve.outputs.target_env }}
+      skip_cloud_apply: ${{ steps.resolve.outputs.skip_cloud_apply }}
+      resolved_eval_run_id: ${{ steps.resolve.outputs.resolved_eval_run_id }}
+      resolved_staging_run_id: ${{ steps.resolve.outputs.resolved_staging_run_id }}
+      skip_build: ${{ steps.resolve.outputs.skip_build }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
       - name: Install PyYAML
         run: python -m pip install --no-cache-dir "PyYAML==6.0.2"
 
-      - name: Fail-closed release readiness and input validation
-        id: validate
+      - name: Validate release tag, inputs, and resolve immutable evidence run IDs
+        id: resolve
         env:
           RAW_TARGET_ENV: ${{ inputs.target_env || 'staging' }}
-          RAW_DIGEST: ${{ inputs.image_digest || '' }}
+          RAW_EVAL_RUN_ID: ${{ inputs.eval_run_id || '' }}
+          RAW_STAGING_RUN_ID: ${{ inputs.staging_run_id || '' }}
           RAW_SKIP_APPLY: ${{ inputs.skip_cloud_apply && 'true' || 'false' }}
           EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
+          if [ "${EVENT_NAME}" = "push" ]; then
+            if ! [[ "${REF_NAME}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "Ref '${REF_NAME}' is not an approved release tag (expected vMAJOR.MINOR.PATCH; use milestone/* for portfolio milestones)" >&2
+              exit 1
+            fi
+          fi
+
           case "${RAW_TARGET_ENV}" in
             staging|production-demo) ;;
             *) echo "Invalid target_env" >&2; exit 1 ;;
           esac
-          if [ -n "${RAW_DIGEST}" ] && ! [[ "${RAW_DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "Invalid image_digest format: expected sha256:<64 hex chars>" >&2
+
+          if [ -n "${RAW_EVAL_RUN_ID}" ] && ! [[ "${RAW_EVAL_RUN_ID}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid eval_run_id: expected positive integer GitHub Actions run ID" >&2
+            exit 1
+          fi
+          if [ -n "${RAW_STAGING_RUN_ID}" ] && ! [[ "${RAW_STAGING_RUN_ID}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid staging_run_id: expected positive integer GitHub Actions run ID" >&2
             exit 1
           fi
 
           SKIP_BUILD="false"
-          if [ "${RAW_TARGET_ENV}" = "production-demo" ] && [ -n "${RAW_DIGEST}" ]; then
+          if [ "${RAW_TARGET_ENV}" = "production-demo" ] && [ -n "${RAW_STAGING_RUN_ID}" ]; then
             SKIP_BUILD="true"
           fi
 
+          RESOLVED_EVAL_RUN_ID="${RAW_EVAL_RUN_ID}"
+          if [ "${SKIP_BUILD}" = "false" ] && [ -z "${RESOLVED_EVAL_RUN_ID}" ]; then
+            RESOLVED_EVAL_RUN_ID="$(python scripts/ci/release_gate.py resolve-eval-run --commit-sha "${COMMIT_SHA}")"
+          fi
+
+          {
+            echo "target_env=${RAW_TARGET_ENV}"
+            echo "skip_cloud_apply=${RAW_SKIP_APPLY}"
+            echo "resolved_eval_run_id=${RESOLVED_EVAL_RUN_ID}"
+            echo "resolved_staging_run_id=${RAW_STAGING_RUN_ID}"
+            echo "skip_build=${SKIP_BUILD}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Download immutable real-model evaluation evidence artifact
+        if: steps.resolve.outputs.skip_build != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: eval-real-artifacts
+          run-id: ${{ steps.resolve.outputs.resolved_eval_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts/eval
+
+      - name: Download immutable 10-service staging release manifest artifact
+        if: steps.resolve.outputs.skip_build == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: staging-release-manifest
+          run-id: ${{ steps.resolve.outputs.resolved_staging_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts/release
+
+      - name: Enforce strict release preflight, 7-gate validator, and H5/H6 evidence gates
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          SKIP_BUILD: ${{ steps.resolve.outputs.skip_build }}
+        run: |
+          set -euo pipefail
           python scripts/ci/preflight.py \
             --repo-root "." \
             --event-name "${EVENT_NAME}" \
@@ -84,12 +149,15 @@ jobs:
 
           python scripts/ci/verify_plan_and_cicd.py --repo-root "."
 
-          {
-            echo "target_env=${RAW_TARGET_ENV}"
-            echo "skip_cloud_apply=${RAW_SKIP_APPLY}"
-            echo "validated_digest=${RAW_DIGEST}"
-            echo "skip_build=${SKIP_BUILD}"
-          } >> "${GITHUB_OUTPUT}"
+          if [ "${SKIP_BUILD}" = "true" ]; then
+            python scripts/ci/release_gate.py validate-manifest \
+              --manifest artifacts/release/staging-release-manifest.json \
+              --expected-commit "${COMMIT_SHA}"
+          else
+            python scripts/ci/release_gate.py validate-eval \
+              --eval-manifest artifacts/eval/release-evidence.json \
+              --expected-commit "${COMMIT_SHA}"
+          fi
 
   build-and-attest-images:
     name: Build, Scan & Attest Immutable Images
@@ -138,7 +206,7 @@ jobs:
             dockerfile: infra/docker/worker-general.Dockerfile
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Resolve image target and registry host
         id: image_meta
@@ -167,7 +235,7 @@ jobs:
       - name: Authenticate to GCP via Workload Identity Federation
         id: gcp_auth
         if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_BUILD_SERVICE_ACCOUNT }}
@@ -175,18 +243,18 @@ jobs:
 
       - name: Log in to Artifact Registry
         if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ steps.image_meta.outputs.registry_host }}
           username: oauth2accesstoken
           password: ${{ steps.gcp_auth.outputs.access_token }}
 
       - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Build and push immutable container image with SBOM
         id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ${{ matrix.service.context }}
           file: ${{ matrix.service.dockerfile }}
@@ -197,7 +265,7 @@ jobs:
 
       - name: Scan built image for HIGH and CRITICAL vulnerabilities
         if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ steps.image_meta.outputs.image_name }}@${{ steps.build.outputs.digest }}
           severity: CRITICAL,HIGH
@@ -206,7 +274,7 @@ jobs:
 
       - name: Attest SLSA build provenance
         if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-name: ${{ steps.image_meta.outputs.image_name }}
           subject-digest: ${{ steps.build.outputs.digest }}
@@ -228,14 +296,14 @@ jobs:
           fi
 
       - name: Upload image digest manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-digest-${{ matrix.service.name }}
           path: artifacts/release/${{ matrix.service.name }}.digest
           retention-days: 30
 
   deploy-staging:
-    name: Deploy Staging (Expand-Contract Migration & Smoke)
+    name: Deploy Staging (Expand-Contract Migration, Smoke & Verified Manifest)
     needs: [release-readiness-gate, build-and-attest-images]
     if: needs.release-readiness-gate.outputs.skip_build != 'true'
     environment: staging
@@ -243,41 +311,60 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: python -m pip install --no-cache-dir "PyYAML==6.0.2"
 
       - name: Download immutable release digests
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: release-digest-*
           path: artifacts/release
           merge-multiple: true
 
+      - name: Download verified real-model evaluation evidence artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: eval-real-artifacts
+          run-id: ${{ needs.release-readiness-gate.outputs.resolved_eval_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts/eval
+
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: "1.9.8"
 
       - name: Authenticate to GCP staging via Workload Identity Federation
         if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
       - name: Fetch GKE staging cluster credentials
         if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
-        uses: google-github-actions/get-gke-credentials@v2
+        uses: google-github-actions/get-gke-credentials@64bc7249bbcf78056bb92f14d3cedc2da193946c # v2
         with:
           cluster_name: ${{ vars.GKE_CLUSTER_NAME }}
           location: ${{ vars.GCP_REGION }}
 
-      - name: Validate Terraform, inject digests, run advisory-locked migration, rollout and smoke
+      - name: Validate Terraform, inject digests, migrate, rollout, smoke, and emit verified staging manifest
         env:
           APP_ENV: staging
           SKIP_CLOUD_APPLY: ${{ needs.release-readiness-gate.outputs.skip_cloud_apply }}
+          COMMIT_SHA: ${{ github.sha }}
+          REGISTRY_REPO: ${{ vars.GCP_ARTIFACT_REGISTRY }}
         run: |
           set -euo pipefail
           ls -la artifacts/release
@@ -306,8 +393,28 @@ jobs:
 
           make smoke
 
+          python scripts/ci/release_gate.py build-manifest \
+            --digest-dir artifacts/release \
+            --commit-sha "${COMMIT_SHA}" \
+            --eval-manifest artifacts/eval/release-evidence.json \
+            --smoke-passed \
+            --output artifacts/release/staging-release-manifest.json
+
+          python scripts/ci/release_gate.py validate-manifest \
+            --manifest artifacts/release/staging-release-manifest.json \
+            --expected-commit "${COMMIT_SHA}" \
+            --expected-registry "${REGISTRY_REPO}"
+
+      - name: Upload verified 10-service staging release manifest
+        if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: staging-release-manifest
+          path: artifacts/release/staging-release-manifest.json
+          retention-days: 30
+
   promote-production-demo:
-    name: Promote Immutable Digests to Production-Demo
+    name: Promote Verified Staging Manifest to Production-Demo
     needs: [release-readiness-gate, deploy-staging]
     if: >-
       always()
@@ -319,45 +426,61 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Download verified staging digests
-        if: needs.release-readiness-gate.outputs.skip_build != 'true'
-        uses: actions/download-artifact@v4
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
-          pattern: release-digest-*
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: python -m pip install --no-cache-dir "PyYAML==6.0.2"
+
+      - name: Download verified staging release manifest from current run
+        if: needs.release-readiness-gate.outputs.skip_build != 'true' && needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: staging-release-manifest
           path: artifacts/release
-          merge-multiple: true
+
+      - name: Download verified staging release manifest from prior staging run
+        if: needs.release-readiness-gate.outputs.skip_build == 'true' && needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: staging-release-manifest
+          run-id: ${{ needs.release-readiness-gate.outputs.resolved_staging_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts/release
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: "1.9.8"
 
       - name: Authenticate to GCP production-demo via Workload Identity Federation
         if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
       - name: Fetch GKE production-demo cluster credentials
         if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
-        uses: google-github-actions/get-gke-credentials@v2
+        uses: google-github-actions/get-gke-credentials@64bc7249bbcf78056bb92f14d3cedc2da193946c # v2
         with:
           cluster_name: ${{ vars.GKE_CLUSTER_NAME }}
           location: ${{ vars.GCP_REGION }}
 
-      - name: Promote verified immutable digests without rebuild and verify health
+      - name: Verify staging manifest, compare rendered production images service-by-service, migrate and deploy
         env:
           APP_ENV: production
           DEMO_MODE: "true"
           SKIP_CLOUD_APPLY: ${{ needs.release-readiness-gate.outputs.skip_cloud_apply }}
-          SKIP_BUILD: ${{ needs.release-readiness-gate.outputs.skip_build }}
-          VALIDATED_DIGEST: ${{ needs.release-readiness-gate.outputs.validated_digest }}
+          COMMIT_SHA: ${{ github.sha }}
           REGISTRY_REPO: ${{ vars.GCP_ARTIFACT_REGISTRY }}
         run: |
           set -euo pipefail
@@ -368,20 +491,32 @@ jobs:
             exit 0
           fi
 
-          if [ "${SKIP_BUILD}" = "true" ]; then
-            for svc in web core-api core-dispatcher ai-api worker-scan worker-ocr worker-extract worker-match worker-index worker-general; do
-              (cd infra/k8s/overlays/production-demo && kustomize edit set image "${svc}=${REGISTRY_REPO}/${svc}@${VALIDATED_DIGEST}")
-            done
-          else
-            for digest_file in artifacts/release/*.digest; do
-              entry="$(cat "${digest_file}")"
-              (cd infra/k8s/overlays/production-demo && kustomize edit set image "${entry}")
-            done
-          fi
+          MANIFEST_FILE="artifacts/release/staging-release-manifest.json"
+
+          python scripts/ci/release_gate.py validate-manifest \
+            --manifest "${MANIFEST_FILE}" \
+            --expected-commit "${COMMIT_SHA}" \
+            --expected-registry "${REGISTRY_REPO}"
+
+          while IFS= read -r entry; do
+            (cd infra/k8s/overlays/production-demo && kustomize edit set image "${entry}")
+          done < <(
+            python scripts/ci/release_gate.py emit-kustomize-args \
+              --manifest "${MANIFEST_FILE}" \
+              --expected-commit "${COMMIT_SHA}" \
+              --expected-registry "${REGISTRY_REPO}"
+          )
+
+          mkdir -p artifacts/release
+          kustomize build infra/k8s/overlays/production-demo > artifacts/release/production-demo-rendered.yaml
+
+          python scripts/ci/release_gate.py verify-rendered \
+            --manifest "${MANIFEST_FILE}" \
+            --rendered-yaml artifacts/release/production-demo-rendered.yaml
 
           kubectl apply -k infra/k8s/overlays/production-demo/migration-job
           kubectl wait --for=condition=complete job/pharmamatch-migrate --timeout=300s
-          kubectl apply -k infra/k8s/overlays/production-demo
+          kubectl apply -f artifacts/release/production-demo-rendered.yaml
 
           for deploy_name in web core-api core-dispatcher ai-api worker-scan worker-ocr worker-extract worker-match worker-index worker-general; do
             kubectl rollout status "deployment/${deploy_name}" --timeout=300s
@@ -391,5 +526,5 @@ jobs:
           {
             echo "### Production-Demo Promotion Complete"
             echo ""
-            echo "Verified immutable digests promoted without rebuild across all 10 runtime services."
+            echo "Verified 10-service staging manifest matched rendered production images service-by-service with H5 AI evaluation evidence."
           } >> "${GITHUB_STEP_SUMMARY}"

@@ -37,6 +37,10 @@ name: AI Evaluation & Calibration Gate
         options:
           - stub
           - real
+      release_candidate:
+        description: Require release-grade evidence (real mode, frozen test split, full suite, H5 validator)
+        type: boolean
+        default: false
       max_token_budget:
         description: Hard token cap for real-provider evaluation runs
         type: string
@@ -63,7 +67,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      has_eval: ${{ steps.check.outputs.has_eval }}
+      has_eval_data: ${{ steps.check.outputs.has_eval_data }}
+      has_eval_smoke: ${{ steps.check.outputs.has_eval_smoke }}
+      has_eval_full: ${{ steps.check.outputs.has_eval_full }}
+      required_eval_ready: ${{ steps.check.outputs.required_eval_ready }}
+      release_eligible: ${{ steps.check.outputs.release_eligible }}
       validated_suite: ${{ steps.check.outputs.validated_suite }}
       validated_split: ${{ steps.check.outputs.validated_split }}
       validated_config: ${{ steps.check.outputs.validated_config }}
@@ -71,10 +79,10 @@ jobs:
       validated_budget: ${{ steps.check.outputs.validated_budget }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
@@ -85,6 +93,7 @@ jobs:
           RAW_SPLIT: ${{ inputs.split || 'validation' }}
           RAW_CONFIG: ${{ inputs.config || 'baseline-exact' }}
           RAW_MODEL_MODE: ${{ inputs.model_mode || 'stub' }}
+          RAW_RELEASE_CANDIDATE: ${{ inputs.release_candidate && 'true' || 'false' }}
           RAW_BUDGET: ${{ inputs.max_token_budget || '100000' }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
@@ -110,12 +119,36 @@ jobs:
             *) echo "Invalid model_mode" >&2; exit 1 ;;
           esac
 
+          RELEASE_ELIGIBLE="false"
+          if [ "${RAW_RELEASE_CANDIDATE}" = "true" ] || [ "${RAW_CONFIG}" = "release" ]; then
+            if [ "${RAW_MODEL_MODE}" != "real" ] || [ "${RAW_SPLIT}" != "test" ] || [ "${RAW_SUITE}" != "all" ]; then
+              echo "Release-gating evaluation requires model_mode=real, split=test, and eval_suite=all (smoke/stub/validation runs cannot certify releases)" >&2
+              exit 1
+            fi
+            RELEASE_ELIGIBLE="true"
+          elif [ "${RAW_MODEL_MODE}" = "real" ] && [ "${RAW_SPLIT}" = "test" ] && [ "${RAW_SUITE}" = "all" ]; then
+            RELEASE_ELIGIBLE="true"
+          fi
+
+          PREFLIGHT_OUT="$(mktemp)"
           python scripts/ci/preflight.py \
             --repo-root "." \
             --event-name "${EVENT_NAME}" \
-            --github-output "${GITHUB_OUTPUT}"
+            --github-output "${PREFLIGHT_OUT}"
+
+          cat "${PREFLIGHT_OUT}" >> "${GITHUB_OUTPUT}"
+          HAS_SMOKE="$(grep '^has_eval_smoke=' "${PREFLIGHT_OUT}" | tail -n1 | cut -d= -f2)"
+          HAS_FULL="$(grep '^has_eval_full=' "${PREFLIGHT_OUT}" | tail -n1 | cut -d= -f2)"
+
+          if [ "${RAW_SUITE}" = "smoke" ] && [ "${RAW_SPLIT}" = "validation" ] && [ "${RELEASE_ELIGIBLE}" = "false" ]; then
+            REQUIRED_EVAL_READY="${HAS_SMOKE:-false}"
+          else
+            REQUIRED_EVAL_READY="${HAS_FULL:-false}"
+          fi
 
           {
+            echo "required_eval_ready=${REQUIRED_EVAL_READY}"
+            echo "release_eligible=${RELEASE_ELIGIBLE}"
             echo "validated_suite=${RAW_SUITE}"
             echo "validated_split=${RAW_SPLIT}"
             echo "validated_config=${RAW_CONFIG}"
@@ -124,22 +157,22 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
 
   offline-deterministic-eval:
-    name: Offline Deterministic Golden Eval (Stub)
+    name: Offline Deterministic Golden Eval (Stub - Non-Release)
     needs: [eval-preflight]
-    if: needs.eval-preflight.outputs.has_eval == 'true' && needs.eval-preflight.outputs.validated_model_mode == 'stub'
+    if: needs.eval-preflight.outputs.required_eval_ready == 'true' && needs.eval-preflight.outputs.validated_model_mode == 'stub'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4
 
       - name: Execute deterministic evaluation suite
         env:
@@ -147,14 +180,17 @@ jobs:
           EVAL_SUITE: ${{ needs.eval-preflight.outputs.validated_suite }}
           SPLIT: ${{ needs.eval-preflight.outputs.validated_split }}
           CONFIG: ${{ needs.eval-preflight.outputs.validated_config }}
+          HAS_EVAL_FULL: ${{ needs.eval-preflight.outputs.has_eval_full }}
         run: |
           set -euo pipefail
-          make dataset
+          if [ "${EVAL_SUITE}" != "smoke" ] || [ "${SPLIT}" = "test" ] || [ "${HAS_EVAL_FULL}" = "true" ]; then
+            make dataset
+          fi
           make eval EVAL_SUITE="${EVAL_SUITE}" SPLIT="${SPLIT}" CONFIG="${CONFIG}"
 
       - name: Upload deterministic evaluation artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: eval-stub-artifacts
           path: artifacts/eval/
@@ -162,23 +198,26 @@ jobs:
           retention-days: 30
 
   real-provider-eval-gate:
-    name: Real Provider Evaluation & Clopper-Pearson Gate
+    name: Real Provider Evaluation & Release Evidence Gate
     needs: [eval-preflight]
-    if: needs.eval-preflight.outputs.has_eval == 'true' && needs.eval-preflight.outputs.validated_model_mode == 'real'
+    if: needs.eval-preflight.outputs.required_eval_ready == 'true' && needs.eval-preflight.outputs.validated_model_mode == 'real'
     environment: ai-eval
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
+      - name: Install PyYAML
+        run: python -m pip install --no-cache-dir "PyYAML==6.0.2"
+
       - name: Setup uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4
 
       - name: Execute budgeted real-model evaluation and statistical release gate
         env:
@@ -186,6 +225,9 @@ jobs:
           EVAL_SUITE: ${{ needs.eval-preflight.outputs.validated_suite }}
           SPLIT: ${{ needs.eval-preflight.outputs.validated_split }}
           CONFIG: ${{ needs.eval-preflight.outputs.validated_config }}
+          HAS_EVAL_FULL: ${{ needs.eval-preflight.outputs.has_eval_full }}
+          RELEASE_ELIGIBLE: ${{ needs.eval-preflight.outputs.release_eligible }}
+          COMMIT_SHA: ${{ github.sha }}
           AI_DAILY_TOKEN_LIMIT: ${{ needs.eval-preflight.outputs.validated_budget }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -194,12 +236,19 @@ jobs:
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
         run: |
           set -euo pipefail
-          make dataset
+          if [ "${EVAL_SUITE}" != "smoke" ] || [ "${SPLIT}" = "test" ] || [ "${HAS_EVAL_FULL}" = "true" ]; then
+            make dataset
+          fi
           make eval EVAL_SUITE="${EVAL_SUITE}" SPLIT="${SPLIT}" CONFIG="${CONFIG}"
+          if [ "${RELEASE_ELIGIBLE}" = "true" ]; then
+            python scripts/ci/release_gate.py validate-eval \
+              --eval-manifest artifacts/eval/release-evidence.json \
+              --expected-commit "${COMMIT_SHA}"
+          fi
 
       - name: Upload versioned real-provider evaluation artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: eval-real-artifacts
           path: artifacts/eval/
@@ -216,7 +265,11 @@ jobs:
       - name: Publish evaluation gate summary
         env:
           PREFLIGHT_RESULT: ${{ needs.eval-preflight.result }}
-          HAS_EVAL: ${{ needs.eval-preflight.outputs.has_eval }}
+          HAS_EVAL_DATA: ${{ needs.eval-preflight.outputs.has_eval_data }}
+          HAS_EVAL_SMOKE: ${{ needs.eval-preflight.outputs.has_eval_smoke }}
+          HAS_EVAL_FULL: ${{ needs.eval-preflight.outputs.has_eval_full }}
+          REQUIRED_EVAL_READY: ${{ needs.eval-preflight.outputs.required_eval_ready }}
+          RELEASE_ELIGIBLE: ${{ needs.eval-preflight.outputs.release_eligible }}
           VALIDATED_MODEL_MODE: ${{ needs.eval-preflight.outputs.validated_model_mode }}
           STUB_RESULT: ${{ needs.offline-deterministic-eval.result }}
           REAL_RESULT: ${{ needs.real-provider-eval-gate.result }}
@@ -229,7 +282,8 @@ jobs:
             echo "### PharmaMatch AI Evaluation Verdict"
             echo ""
             echo "- Suite: \`${EVAL_SUITE:-n/a}\` | Split: \`${SPLIT:-n/a}\` | Config: \`${CONFIG:-n/a}\` | Mode: \`${VALIDATED_MODEL_MODE:-n/a}\`"
-            echo "- Evaluation harness present: \`${HAS_EVAL:-false}\`"
+            echo "- Release-gating eligible: \`${RELEASE_ELIGIBLE:-false}\`"
+            echo "- Readiness: data=\`${HAS_EVAL_DATA:-false}\` | smoke=\`${HAS_EVAL_SMOKE:-false}\` | full=\`${HAS_EVAL_FULL:-false}\` | required_ready=\`${REQUIRED_EVAL_READY:-false}\`"
             echo "- Preflight: \`${PREFLIGHT_RESULT}\` | Stub eval: \`${STUB_RESULT}\` | Real eval: \`${REAL_RESULT}\`"
           } >> "${GITHUB_STEP_SUMMARY}"
 
@@ -237,8 +291,12 @@ jobs:
             exit 1
           fi
 
-          if [ "${HAS_EVAL}" != "true" ]; then
-            echo "Evaluation harness not yet materialized (activates in WP11); no metrics fabricated." >> "${GITHUB_STEP_SUMMARY}"
+          if [ "${REQUIRED_EVAL_READY}" != "true" ]; then
+            if [ "${RELEASE_ELIGIBLE}" = "true" ]; then
+              echo "FAIL: release-gating evaluation requested before full evaluation harness is runnable" >&2
+              exit 1
+            fi
+            echo "Required evaluation runner not yet materialized (activates when smoke/full runner ships); no metrics fabricated." >> "${GITHUB_STEP_SUMMARY}"
             exit 0
           fi
 

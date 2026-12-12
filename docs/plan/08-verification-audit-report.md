@@ -1,8 +1,8 @@
 # 08: Multi-Pass Verification & Independent Audit Report
 
-> **Audit Scope:** All 10 plan documents in `docs/plan/`, all 4 GitHub Actions workflows in `.github/workflows/`, `.github/dependabot.yml`, `.github/CODEOWNERS`, and CI scripts in `scripts/ci/`.
+> **Audit Scope:** All 10 authoritative plan documents (`README.md`, `00`-`08`) in `docs/plan/`, all 4 GitHub Actions workflows in `.github/workflows/`, `.github/dependabot.yml`, `.github/CODEOWNERS`, and CI scripts in `scripts/ci/` (`preflight.py`, `release_gate.py`, `verify_plan_and_cicd.py`, `original-inputs.sha256`). [09-plan-review.md](./09-plan-review.md) is preserved intact as the pre-WP01 readiness review and excluded from Gate 4 traceability coverage counts.
 > **Verification Protocol:** Loop A from [05-verification-and-recheck-loop.md](./05-verification-and-recheck-loop.md) (`Deterministic 7-Gate Validator -> Clean-Context Adversarial Review -> Remediation -> Final Convergence Re-Check`).
-> **Evidence Label:** All timings, counts, exit codes, and outputs below are `measured` on local host `d:\projects\buymed-project` on 2026-12-12.
+> **Evidence Label & Scope Boundary:** All timings, counts, exit codes, and outputs below are `measured` locally on `d:\projects\buymed-project` on 2026-12-12. Local validation proves script/schema/plan invariants locally and does NOT substitute for a passing hosted GitHub Actions run on the exact pushed commit.
 
 ---
 
@@ -62,25 +62,74 @@ An independent clean-context `research` subagent (zero write overlap with author
 
 ---
 
-## 4. Pass 3: Final Convergence Verification Evidence (`measured`)
+## 4. Pass 3: Historical Local Baseline & Scope Limits (`measured` on `f6946e0`)
 
-After all 21 Pass 2 remediations landed across all owners, Pass 3 executed the upgraded deterministic validator (`verify_plan_and_cicd.py`), `preflight.py` (normal + fail-closed `--strict-release`), and cross-repository drift assertions:
+Pass 3 established a local `7/7 PASS` on commit `f6946e0` before the pre-WP01 readiness review ([09-plan-review.md](./09-plan-review.md)). That review subsequently surfaced three important limits of the Pass 3 checks that are now closed in Pass 4 below:
 
-- **Command 1:** `python scripts/ci/verify_plan_and_cicd.py --repo-root d:\projects\buymed-project`
-  - **Exit Code:** `0` (`PASS`, `7/7` checks passed, `0` errors)
-  - **Artifact:** `artifacts/ci/plan-verification-report.json`
-  - **Checks Passed:**
-    1. `Workflow YAML & Security Gate`: `PASS` (`4/4` workflows + `dependabot.yml`, quoted `"on":`, least-privilege `permissions`, `concurrency`, `timeout-minutes`, acyclic `needs:` DAG, `0` untrusted `run:` interpolations).
-    2. `Preflight Self-Test`: `PASS` (normal exit `0`, `--strict-release` fail-closed exit `1`, fork PR `fork`/`readonly`/`false`, deleted-fork empty `PR_HEAD_REPO` fail-closed `fork`, same-repo PR `trusted`, `converted_to_draft` short-circuit, `--github-output` emission).
-    3. `Plan Completeness, Mermaid & Relative Links`: `PASS` (`10/10` plan docs present, `19/19` Mermaid blocks valid with `0` HTML tags and `0` unquoted parens, `100%` relative markdown links resolved).
-    4. `Full Traceability Matrix`: `PASS` (`11/11` modules `M01`-`M10`+`X01`, `14/14` invariants `INV-01`..`INV-14`, `12/12` WPs `WP01`-`WP12`, `12/12` ADRs `ADR-0001`..`ADR-0012`, `40/40` acceptance tests `AT-01`..`AT-40`, `5/5` Poteto layers, `verify-pharmamatch`, `18/18` JD stack keywords).
-    5. `Privacy, Brand & Secret Hygiene Gate`: `PASS` (`0` private literals, `0` secret leaks across `docs/plan/**`, `.github/**`, `scripts/**`, and root files).
-    6. `Original User Files Integrity`: `PASS` (`docs/spec (5).md` 195,816 B, `docs/design (2).md` 60,600 B, `docs/Buymed_Applied_AI_Engineer_JD.md` 6,495 B, BuyOps `.jpg` 142,235 B all untouched).
-    7. `Anti-Slop Script & Workflow Hygiene`: `PASS` (`0` banned workaround comments, `0` em-dashes `U+2014`, `0` en-dashes `U+2013` across all `docs/plan/*.md`).
+1. **Hosted CI Failure (`H1`):** Local YAML validation on `f6946e0` did not resolve third-party action tags against GitHub; hosted CI run `48997494072` failed during `secret-and-sca-scan` setup because `aquasecurity/trivy-action@0.28.0` could not be resolved.
+2. **Gate 4 Loose Corpus Matching (`M4`):** Pass 3 Gate 4 matched tokens across all Markdown in `docs/plan/`, so deleting an authoritative `AT-15` table row in `03-work-packages-execution-roadmap.md` still passed Gate 4.
+3. **Gate 6 Size-Only Check (`M4`):** Pass 3 Gate 6 only checked `st_size > 0`, so replacing `docs/spec (5).md` with one byte still passed Gate 6.
 
 ---
 
-## 5. Final Sign-Off Verdict
+## 5. Pass 4: Remediation of Pre-WP01 Readiness Review ([09-plan-review.md](./09-plan-review.md))
 
-- **Loop A Status:** **CONVERGED (`PASS`, 0 unresolved findings across 3 passes)**.
-- **Scope Boundary Confirmed:** Zero application source directories (`apps/`, `services/`, `db/`) created; planning suite and Day-0 CI/CD foundation are ready to commit and begin `WP01` under [03-work-packages-execution-roadmap.md](./03-work-packages-execution-roadmap.md).
+All **13 findings** (`6 High`, `6 Medium`, `1 Low`) recorded in [09-plan-review.md](./09-plan-review.md) were remediated across `.github/`, `scripts/ci/`, and `docs/plan/` while leaving [09-plan-review.md](./09-plan-review.md) intact as the review record:
+
+| ID | Priority | Remediation Applied (`measured`) | Local Verification Proof |
+|---|---|---|---|
+| `H1` | **High** | Resolved all 17 third-party actions across all 4 workflows via live `git ls-remote` to full 40-char commit SHAs, including `aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0` (verified clean post-March-2026 commit and `action.yaml` inputs). Upgraded Gate 1 to require 40-char SHA pinning on every external `uses:`. Updated `06`, `00`, `README`, `08` to require a passing hosted `ci-verdict` run on the pushed revision before claiming green CI. | Gate 1 `PASS`; negative mutation Probe 3 (reverting Trivy to `@0.28.0`) exits `1` (`FAIL`). Hosted `ci-verdict` pending push. |
+| `H2` | **High** | Separated Per-Work-Package Merge Gates from the Final Full-Release Gate in `03` §4 and `04` §4. Scoped `WP01` to `--scope wp01-foundation` (warehouses, membership revocation, idempotency, `pgx` RLS pool reuse); phased `AT-15` across `WP06` (`apply-offers` + wrong-type rejection), `WP07` (`apply-purchase-list`), and `WP08` (`apply-invoice` + zero-duplicate replay); scoped `WP09` to `--scope wp09-copilot`, `WP10` to `--scope wp10-exports`, and `WP11` to full Journey 8 + `AT-38`. Final release fails if any scenario remains pending. | Cross-checked across `03`, `04`, `05`; Gate 3 & Gate 4 `PASS`. |
+| `H3` | **High** | Replaced `SET LOCAL app.current_tenant_id = $1` with `SELECT set_config('app.current_tenant_id', $1, true)` across `00`, `01`, `02`, `03`, `04`, `07`, preserving `SET LOCAL ROLE pharmamatch_app` (`NO BYPASSRLS`) and the fail-closed RLS policy. Added mandatory `WP01` PostgreSQL 16 + `pgx` single-connection `0, 1, 0, 1, 0` reuse test. | Zero remaining `SET LOCAL app.current_tenant_id` hits across all plans (`measured`). |
+| `H4` | **High** | Replaced `lease_until > now()` with lock-first (`SELECT ... FOR UPDATE`) + `lease_until > clock_timestamp()` on both `heartbeat` and `complete` in `02` and `03` (`WP03`), extending `AT-32` to require `409 STALE_FENCE` and zero outputs/next jobs/outbox writes even before reconciler token advancement. Strengthened `JobOutboxLeaseFencing.tla` `NoStaleFenceCommit` in `05` to record lease validity and commit clock at transition. | Zero remaining `lease_until > now()` hits (`measured`). |
+| `H5` | **High** | Added `scripts/ci/release_gate.py` enforcing the 4-case release verdict matrix tied to candidate `commit_sha`, `model_versions`, `policy_version`, `index_generation`, and `dataset_sha256` (mandatory Metrics `1-8`, `10-11`, `14-17` never waived by `CALIBRATED_AUTO_ENABLED=false`). Hardened `evaluation.yml` (`release_candidate` guard rejecting stub/smoke/validation for release), wired `release_gate.py resolve-eval-run` + `actions/download-artifact` + `validate-eval` into `deploy.yml`, tightened `preflight.py --strict-release` so 5 placeholder files fail closed, and fixed `05` Loop B Stage 7 and §4.3. | `release_gate.py self-test` `PASS` (12/12); Gate 2 `strict_release_five_placeholders_blocked` `PASS`. |
+| `H6` | **High** | Changed Gate B milestone tag in `07` from `v0.5.0-ai-core` to `milestone/ai-core`. Added `!v*-*` exclusion to `deploy.yml` `push.tags` and strict `^v(0\|[1-9][0-9]*)\.(0\|[1-9][0-9]*)\.(0\|[1-9][0-9]*)$` check in `release-readiness-gate` + Gate 1 enforcement. Replaced single `image_digest` promotion with verified 10-service `staging-release-manifest.json` (`build-manifest`, `validate-manifest`, `emit-kustomize-args`, and service-by-service `verify-rendered` Kustomize comparison before migration/apply). | Gate 1 `PASS`; Probe 4 tag regex `PASS`; `release_gate.py self-test` H6 10-service, single-digest rejection, and rendered YAML mismatch tests `PASS`. |
+| `M1` | **Medium** | Clarified process network boundaries across `02`, `03` (`WP03`), and `05`: `worker-scan` holds only internal connections (Redis broker, signed Object Storage GET, Go Core `/internal/v1/jobs/*`) and passes file bytes to a separate network-isolated, credential-free scanner sandbox. Added WP03 tests for valid upload completion and rejected fixtures with `0` parser/model invocations. | Cross-checked across `02`, `03`, `05`; Gate 3 `PASS`. |
+| `M2` | **Medium** | Updated `05` §4.1-4.3, `03` (`WP11`), and `scripts/ci/release_gate.py` to report Metric 9 separately by decision path (`VERIFIED_IDENTIFIER` vs `CALIBRATED_AUTO`) so exact matches never dilute calibrated Clopper-Pearson LCB (`590` exact + `10` calibrated blocked when enabled). Replaced combined-pair split checks with independent disjointness checks on `product_family_id`, `supplier_id`, and `layout_template_id` separately, plus a required failing leakage fixture and frozen sampling unit. | `release_gate.py self-test` (`clopper_pearson_exact_bounds`, `m2_pooled_590_exact_10_calibrated_blocked_when_enabled`, `family_leakage`) `PASS`. |
+| `M3` | **Medium** | Upgraded `scripts/ci/preflight.py`, `ci.yml`, `evaluation.yml`, `verification-factory.yml`, `03`, `04`, and `06` to distinguish `has_eval_data`, `has_eval_smoke`, and `has_eval_full`, plus `has_verify_skill_doc`, runnable `has_verify_skill`, and `verify_skill_full_ready` (`--enabled` vs `all`), failing closed (`exit 1`, `activation_errors`) when an activated runner is deleted. | Gate 2 M3 subprocess suite (`data_only`, `smoke_runnable`, `full_ready`, `deleted_runner_fail_closed`, `verify_doc_only`, `verify_partial_wp01`, `verify_deleted_fail_closed`) `PASS`. |
+| `M4` | **Medium** | Upgraded Gate 4 to validate authoritative mapping tables directly in `00`-`05` while excluding review/audit reports (`08`, `09`). Added trusted `scripts/ci/original-inputs.sha256` and upgraded Gate 6 to verify byte-exact SHA256 digests. Strengthened `CopilotActionProposal.tla` `IdempotencyHashStrictness` in `05` to model incoming vs stored hashes requiring `409` and unchanged `consumedDraftIds`. Narrowed claims in this audit report. | Negative Probe 1 (deleting `AT-15` row in `03`) fails Gate 4 (`exit 1`); Negative Probe 2 (1-byte `spec (5).md`) fails Gate 6 with exact SHA256 mismatch (`exit 1`). |
+| `M5` | **Medium** | Updated `07` §3.2, §3.3 `sequenceDiagram`, and §5: added `Next.js Web BFF` between actors and Go Core (no direct `Buyer -> AI`), separated Copilot draft confirmation (ending in `DRAFT`, replay leaves 1 `DRAFT` and no submission per `AT-29`) from separate Buyer submit before independent approval, moved background worker-kill fault start to Step 2 (or labeled prior CI run) to match 90s default lease + 30s reconciler timing, and moved final frozen-test demo recording to Gate D after `WP11` (Gate C dry-run labels `validation` split). | Zero `Buyer->>AI:` arrows remain; Gate 3 Mermaid check `PASS`. |
+| `M6` | **Medium** | Documented Solo Maintainer Mode vs Team / Multi-Maintainer Mode in `06` §5.3 & §6.1 and `.github/CODEOWNERS` header so `main` rulesets never deadlock `@qwan30` via GitHub's self-approval ban; required adding a second eligible reviewer per path and passing an owner-authored test PR before enabling Code Owner enforcement. | Checked `.github/CODEOWNERS` and `06` §5.3/§6.1. |
+| `L1` | **Low** | Updated `00`, `01`, and `07` to separate Buymed JD role/integration requirements (Python/FastAPI AI services integrating with Golang and Next.js) from project architecture choices aligned with desirable JD experience (PostgreSQL RLS, Qdrant, Redis/Celery, Kubernetes, GCP), and restructured `07` §2.1 README blueprint to lead with one measured OCR-to-review example, its failure cases, and the baseline comparison. | Cross-checked across `00`, `01`, `07`. |
+
+### 5.1 Pass 4b: Independent Clean-Context Adversarial Audit & Final Fixes (`measured`)
+
+After Pass 4a landed, a clean-context `research` subagent (`Independent Plan & CI Auditor`) audited all 13 findings directly against `.github/`, `scripts/ci/`, `.gitignore`, and `docs/plan/` (including live `git ls-remote` of all 17 action SHAs and `bash -n` on all 43 workflow `run:` blocks). It confirmed `10/13 PASS` immediately and surfaced **6 concrete residual bugs**, all fixed before final convergence:
+
+1. **HIGH (`deploy.yml` cross-run artifact flow):** Replaced gitignored checkout paths (`eval_manifest_path`/`staging_manifest_path`, which cannot embed their own `github.sha`) with immutable GitHub Actions run-ID artifact downloads (`eval_run_id` auto-resolved or explicit, `staging_run_id` for direct `production-demo` promotion, via `actions/download-artifact` `run-id:` + `github-token:` with `actions: read`).
+2. **HIGH (`release_gate.py` null service bypass):** `validate_staging_manifest()` now rejects `null` or non-object service entries instead of skipping them, with regression test added to `self-test`.
+3. **MEDIUM (`evaluation.yml` smoke `make dataset`):** Gated `make dataset` on non-smoke / `test` split / `has_eval_full == 'true'` so smoke-only runs do not fail when only `has_eval_smoke` is active.
+4. **MEDIUM (`release_gate.py` `bool`/finite guards):** Guarded `isinstance(val, bool)` on `split_disjointness` integer overlap axes and added `math.isfinite` + non-negative/range checks on `calibration_ece`, `group_bootstrap_95_lcb`, `eligible_coverage`, and mandatory metrics, with regression tests added to `self-test`.
+5. **MEDIUM (`verification-factory.yml` runner setup):** Added `pnpm install --frozen-lockfile` and `pnpm exec playwright install --with-deps chromium` inside `.agents/skills/verify-pharmamatch` before running `verify`.
+6. **LOW (`03` & `06` prose sync):** Aligned `03` WP07 CLI command to `--scope wp07-procurement` and updated remaining `@v4` prose references in `06` to SHA-pinned descriptions.
+
+### 5.2 Pass 4 Final Local Verification Summary (`measured`)
+
+| Local Check | Command | Observed Result | What It Establishes (and Does Not Establish) |
+|---|---|---|---|
+| 7-gate deterministic validator | `python scripts/ci/verify_plan_and_cicd.py --repo-root .` | `Overall: PASS (7/7 passed, 0 errors, exit 0)` | Proves local YAML security/40-char SHA pinning, preflight & release-gate self-tests, Mermaid/links, authoritative traceability (excluding `08`/`09`), privacy/secrets, byte-exact SHA256 of original 4 inputs, and anti-slop/dash hygiene. Does NOT substitute for hosted GitHub Actions execution. |
+| Preflight normal & strict | `python scripts/ci/preflight.py` / `--strict-release` | Normal `exit 0` (`run_plan_ci_gate=true`, `activation_errors=[]`); `--strict-release` `exit 1` (10 missing app/harness prerequisites) | Proves fail-closed release gating and zero premature smoke/verify activation on Day 0. |
+| H5/M2/H6 release gate suite | `python scripts/ci/release_gate.py self-test` | `PASS` (`12/12` cases, `exit 0`) | Proves Clopper-Pearson bounds (`598`/`947`/`1258`/`10`), all 4 H5 verdict cases, M2 calibrated-subset isolation & bool/finite checks, `resolve-eval-run` commit matching, and H6 10-service manifest (including null-entry block) + rendered YAML verification. |
+| Workflow bash syntax check | `bash -n` across all 45 `run:` blocks in `.github/workflows/*.yml` | `BASH_SYNTAX_OK blocks=45` (`exit 0`) | Proves zero shell syntax errors across all 4 workflows. |
+| Negative mutation probes | Isolated temp-copy probes (Probes 1-4) | `ALL_NEGATIVE_PROBES_PASSED` (`exit 0`) | Proves Gate 4 fails when `AT-15` row is removed from `03`, Gate 6 fails when `docs/spec (5).md` is replaced with 1 byte, Gate 1 fails when Trivy reverts to `@0.28.0`, and H6 tag regex blocks `milestone/ai-core` and `v0.5.0-ai-core`. |
+| Secret & SCA scanners | `gitleaks detect --source .` / `osv-scanner scan source -r .` | Gitleaks `exit 0` (`7` commits, `0` leaks); OSV-Scanner reports no package sources (Day 0) | Proves zero committed secrets in git history; dependency scanning activates in `WP01` when lockfiles land. |
+
+---
+
+## 6. Final Sign-Off Verdict
+
+- **Local Loop A Status:** **PASS (`7/7` upgraded gates, `0` errors; all 13 findings from [09-plan-review.md](./09-plan-review.md) remediated locally)**.
+- **Hosted CI Gate Remaining Before First WP01 PR (`H1`, `M6`):** Push this revised commit to `qwan30/pharmamatch-ai` and confirm hosted GitHub Actions `ci-verdict` (including `secret-and-sca-scan` with SHA-pinned `aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25`) passes on the exact same commit SHA, and apply the Solo Maintainer branch ruleset (or add a second eligible reviewer to `.github/CODEOWNERS` before enabling Code Owner approval).
+- **Scope Boundary Confirmed:** Zero application source directories (`apps/`, `services/`, `db/`) created; all 4 original user inputs match `scripts/ci/original-inputs.sha256` byte-for-byte.
+
+## WP01 baseline recheck, 13 December 2026
+
+The historical verdict above predates the [second review](./10-plan-recheck.md) and [frontend](./12-frontend-handoff.md). The current local baseline includes the uncommitted frontend over `f6946e0`. Hosted validation is pending. The [old main run](https://github.com/qwan30/pharmamatch-ai/actions/runs/48997494072) failed.
+
+- R1 and R2 now separate the authorized manager from the Buyer, compare foreign and unknown writes, and defer dependent steps by scope. The WP03 lease model uses a strict comparison at completion.
+- R3 and R8 have regression coverage in `py -3.12 scripts/ci/test_foundation.py`. All five new checks failed before the changes and passed after them. The Windows checkout uses LF attributes for original Markdown and binary attributes for the image.
+- Release remains blocked on R4 (AI owner must reject candidate drift and impossible metrics), R5 (evaluation owner must derive independent sample counts), R6 (CI owner must prove the producing run, artifact digest, all lockfiles and zero pending checks at the tested SHA) and R7 (release owner must verify all rendered staging images before applying them). Keep model calibration and deployment disabled.
+
+See `artifacts/wp01/` for the local validator transcript, revision and review evidence. A passing plan check alone cannot authorize the WP01 merge.
+
+An independent reviewer approved local foundation work over `f6946e0` on 13 December. The reviewer reproduced 7/7 validator gates, 5/5 foundation tests, 12 release self-tests and the named versus enabled scope check. Fresh Windows clones under both autocrlf modes kept all four hashes. Strict release stopped with eight missing prerequisites. Hosted CI, native Linux checkout and the integrated journey still needed separate evidence at that review.
