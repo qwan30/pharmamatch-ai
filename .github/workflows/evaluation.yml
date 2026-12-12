@@ -1,0 +1,266 @@
+name: AI Evaluation & Calibration Gate
+
+"on":
+  workflow_dispatch:
+    inputs:
+      eval_suite:
+        description: Evaluation suite to execute
+        type: choice
+        default: all
+        options:
+          - smoke
+          - matching
+          - ocr
+          - copilot
+          - all
+      split:
+        description: Dataset split (keep test frozen for release gating only)
+        type: choice
+        default: validation
+        options:
+          - validation
+          - test
+      config:
+        description: Evaluation pipeline configuration
+        type: choice
+        default: hybrid-rerank-gates
+        options:
+          - baseline-exact
+          - hybrid-rerank-gates
+          - calibrated-policy
+          - copilot-primary
+          - release
+      model_mode:
+        description: Stub deterministic mode or real external provider mode
+        type: choice
+        default: stub
+        options:
+          - stub
+          - real
+      max_token_budget:
+        description: Hard token cap for real-provider evaluation runs
+        type: string
+        default: "100000"
+  schedule:
+    - cron: "41 3 * * 0"
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  APP_ENV: test
+  DEMO_MODE: "true"
+  CALIBRATED_AUTO_ENABLED: "false"
+
+concurrency:
+  group: eval-${{ github.event_name }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  eval-preflight:
+    name: Evaluation Input & Manifest Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      has_eval: ${{ steps.check.outputs.has_eval }}
+      validated_suite: ${{ steps.check.outputs.validated_suite }}
+      validated_split: ${{ steps.check.outputs.validated_split }}
+      validated_config: ${{ steps.check.outputs.validated_config }}
+      validated_model_mode: ${{ steps.check.outputs.validated_model_mode }}
+      validated_budget: ${{ steps.check.outputs.validated_budget }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate evaluation parameters and workspace readiness
+        id: check
+        env:
+          RAW_SUITE: ${{ inputs.eval_suite || 'smoke' }}
+          RAW_SPLIT: ${{ inputs.split || 'validation' }}
+          RAW_CONFIG: ${{ inputs.config || 'baseline-exact' }}
+          RAW_MODEL_MODE: ${{ inputs.model_mode || 'stub' }}
+          RAW_BUDGET: ${{ inputs.max_token_budget || '100000' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "${RAW_BUDGET}" =~ ^[0-9]+$ ]] || [ "${RAW_BUDGET}" -lt 1000 ] || [ "${RAW_BUDGET}" -gt 500000 ]; then
+            echo "Invalid max_token_budget: must be an integer between 1000 and 500000" >&2
+            exit 1
+          fi
+          case "${RAW_SUITE}" in
+            smoke|matching|ocr|copilot|all) ;;
+            *) echo "Invalid eval_suite" >&2; exit 1 ;;
+          esac
+          case "${RAW_SPLIT}" in
+            validation|test) ;;
+            *) echo "Invalid split" >&2; exit 1 ;;
+          esac
+          case "${RAW_CONFIG}" in
+            baseline-exact|hybrid-rerank-gates|calibrated-policy|copilot-primary|release) ;;
+            *) echo "Invalid config" >&2; exit 1 ;;
+          esac
+          case "${RAW_MODEL_MODE}" in
+            stub|real) ;;
+            *) echo "Invalid model_mode" >&2; exit 1 ;;
+          esac
+
+          python scripts/ci/preflight.py \
+            --repo-root "." \
+            --event-name "${EVENT_NAME}" \
+            --github-output "${GITHUB_OUTPUT}"
+
+          {
+            echo "validated_suite=${RAW_SUITE}"
+            echo "validated_split=${RAW_SPLIT}"
+            echo "validated_config=${RAW_CONFIG}"
+            echo "validated_model_mode=${RAW_MODEL_MODE}"
+            echo "validated_budget=${RAW_BUDGET}"
+          } >> "${GITHUB_OUTPUT}"
+
+  offline-deterministic-eval:
+    name: Offline Deterministic Golden Eval (Stub)
+    needs: [eval-preflight]
+    if: needs.eval-preflight.outputs.has_eval == 'true' && needs.eval-preflight.outputs.validated_model_mode == 'stub'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Execute deterministic evaluation suite
+        env:
+          MODEL_MODE: stub
+          EVAL_SUITE: ${{ needs.eval-preflight.outputs.validated_suite }}
+          SPLIT: ${{ needs.eval-preflight.outputs.validated_split }}
+          CONFIG: ${{ needs.eval-preflight.outputs.validated_config }}
+        run: |
+          set -euo pipefail
+          make dataset
+          make eval EVAL_SUITE="${EVAL_SUITE}" SPLIT="${SPLIT}" CONFIG="${CONFIG}"
+
+      - name: Upload deterministic evaluation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-stub-artifacts
+          path: artifacts/eval/
+          if-no-files-found: warn
+          retention-days: 30
+
+  real-provider-eval-gate:
+    name: Real Provider Evaluation & Clopper-Pearson Gate
+    needs: [eval-preflight]
+    if: needs.eval-preflight.outputs.has_eval == 'true' && needs.eval-preflight.outputs.validated_model_mode == 'real'
+    environment: ai-eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Execute budgeted real-model evaluation and statistical release gate
+        env:
+          MODEL_MODE: real
+          EVAL_SUITE: ${{ needs.eval-preflight.outputs.validated_suite }}
+          SPLIT: ${{ needs.eval-preflight.outputs.validated_split }}
+          CONFIG: ${{ needs.eval-preflight.outputs.validated_config }}
+          AI_DAILY_TOKEN_LIMIT: ${{ needs.eval-preflight.outputs.validated_budget }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LANGFUSE_HOST: ${{ vars.LANGFUSE_HOST }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          make dataset
+          make eval EVAL_SUITE="${EVAL_SUITE}" SPLIT="${SPLIT}" CONFIG="${CONFIG}"
+
+      - name: Upload versioned real-provider evaluation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-real-artifacts
+          path: artifacts/eval/
+          if-no-files-found: warn
+          retention-days: 90
+
+  eval-summary:
+    name: Evaluation Gate Verdict
+    needs: [eval-preflight, offline-deterministic-eval, real-provider-eval-gate]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish evaluation gate summary
+        env:
+          PREFLIGHT_RESULT: ${{ needs.eval-preflight.result }}
+          HAS_EVAL: ${{ needs.eval-preflight.outputs.has_eval }}
+          VALIDATED_MODEL_MODE: ${{ needs.eval-preflight.outputs.validated_model_mode }}
+          STUB_RESULT: ${{ needs.offline-deterministic-eval.result }}
+          REAL_RESULT: ${{ needs.real-provider-eval-gate.result }}
+          EVAL_SUITE: ${{ needs.eval-preflight.outputs.validated_suite }}
+          SPLIT: ${{ needs.eval-preflight.outputs.validated_split }}
+          CONFIG: ${{ needs.eval-preflight.outputs.validated_config }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### PharmaMatch AI Evaluation Verdict"
+            echo ""
+            echo "- Suite: \`${EVAL_SUITE:-n/a}\` | Split: \`${SPLIT:-n/a}\` | Config: \`${CONFIG:-n/a}\` | Mode: \`${VALIDATED_MODEL_MODE:-n/a}\`"
+            echo "- Evaluation harness present: \`${HAS_EVAL:-false}\`"
+            echo "- Preflight: \`${PREFLIGHT_RESULT}\` | Stub eval: \`${STUB_RESULT}\` | Real eval: \`${REAL_RESULT}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          if [ "${PREFLIGHT_RESULT}" != "success" ]; then
+            exit 1
+          fi
+
+          if [ "${HAS_EVAL}" != "true" ]; then
+            echo "Evaluation harness not yet materialized (activates in WP11); no metrics fabricated." >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          if [ "${VALIDATED_MODEL_MODE}" = "stub" ]; then
+            if [ "${STUB_RESULT}" != "success" ]; then
+              echo "FAIL: offline-deterministic-eval expected success but got '${STUB_RESULT}'" >&2
+              exit 1
+            fi
+            if [ "${REAL_RESULT}" != "skipped" ] && [ "${REAL_RESULT}" != "success" ]; then
+              echo "FAIL: real-provider-eval-gate ended with '${REAL_RESULT}'" >&2
+              exit 1
+            fi
+          elif [ "${VALIDATED_MODEL_MODE}" = "real" ]; then
+            if [ "${REAL_RESULT}" != "success" ]; then
+              echo "FAIL: real-provider-eval-gate expected success but got '${REAL_RESULT}'" >&2
+              exit 1
+            fi
+            if [ "${STUB_RESULT}" != "skipped" ] && [ "${STUB_RESULT}" != "success" ]; then
+              echo "FAIL: offline-deterministic-eval ended with '${STUB_RESULT}'" >&2
+              exit 1
+            fi
+          else
+            echo "FAIL: unrecognized validated_model_mode '${VALIDATED_MODEL_MODE}'" >&2
+            exit 1
+          fi

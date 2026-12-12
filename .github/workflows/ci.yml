@@ -1,0 +1,659 @@
+name: CI
+
+"on":
+  push:
+    branches:
+      - main
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+      - converted_to_draft
+  workflow_dispatch:
+    inputs:
+      validation_tier:
+        description: Preflight scope mode
+        type: choice
+        default: auto
+        options:
+          - auto
+          - full
+      strict_release:
+        description: Fail closed if required app manifests are missing
+        type: boolean
+        default: false
+      target_ref:
+        description: Optional validated git ref to inspect
+        type: string
+        default: ""
+  schedule:
+    - cron: "23 2 * * *"
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  APP_ENV: test
+  DEMO_MODE: "true"
+  MODEL_MODE: stub
+
+concurrency:
+  group: >-
+    ci-${{
+      github.event_name == 'pull_request'
+        && format(
+          'pr-{0}-{1}',
+          github.event.pull_request.number,
+          (github.event.pull_request.draft && github.event.action != 'converted_to_draft') && 'draft' || 'active'
+        )
+      || (
+        github.event_name == 'push' && github.ref == 'refs/heads/main'
+          && format(
+            'main-{0}',
+            (
+              endsWith(format('{0}', github.run_number), '0')
+              || endsWith(format('{0}', github.run_number), '2')
+              || endsWith(format('{0}', github.run_number), '4')
+              || endsWith(format('{0}', github.run_number), '6')
+              || endsWith(format('{0}', github.run_number), '8')
+            ) && 'a' || 'b'
+          )
+        || format('{0}-{1}', github.event_name, github.run_id)
+      )
+    }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  preflight:
+    name: Preflight Router & Trust Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      checkout_ref: ${{ steps.validate_ref.outputs.checkout_ref }}
+      short_circuit_reason: ${{ steps.route.outputs.short_circuit_reason }}
+      docs_only: ${{ steps.route.outputs.docs_only }}
+      candidate_trust: ${{ steps.route.outputs.candidate_trust }}
+      cache_mode: ${{ steps.route.outputs.cache_mode }}
+      cache_write_allowed: ${{ steps.route.outputs.cache_write_allowed }}
+      has_lockfiles: ${{ steps.route.outputs.has_lockfiles }}
+      has_core_go: ${{ steps.route.outputs.has_core_go }}
+      has_ai_python: ${{ steps.route.outputs.has_ai_python }}
+      run_plan_ci_gate: ${{ steps.route.outputs.run_plan_ci_gate }}
+      run_contracts: ${{ steps.route.outputs.run_contracts }}
+      run_core_go: ${{ steps.route.outputs.run_core_go }}
+      run_ai_python: ${{ steps.route.outputs.run_ai_python }}
+      run_web_node: ${{ steps.route.outputs.run_web_node }}
+      run_integration: ${{ steps.route.outputs.run_integration }}
+      run_e2e: ${{ steps.route.outputs.run_e2e }}
+      run_eval_smoke: ${{ steps.route.outputs.run_eval_smoke }}
+    steps:
+      - name: Validate target ref before checkout
+        id: validate_ref
+        env:
+          TARGET_REF: ${{ inputs.target_ref || '' }}
+          DEFAULT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "${TARGET_REF}" ] && ! [[ "${TARGET_REF}" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "Invalid target_ref input format" >&2
+            exit 1
+          fi
+          CHECKOUT_REF="${TARGET_REF:-${DEFAULT_SHA}}"
+          echo "checkout_ref=${CHECKOUT_REF}" >> "${GITHUB_OUTPUT}"
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.validate_ref.outputs.checkout_ref }}
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compute progressive preflight matrix
+        id: route
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || steps.validate_ref.outputs.checkout_ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          VALIDATION_TIER: ${{ inputs.validation_tier || 'auto' }}
+          STRICT_RELEASE: ${{ inputs.strict_release && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ "${VALIDATION_TIER}" = "full" ]; then
+            EXTRA_ARGS+=(--force-full)
+          fi
+          if [ "${STRICT_RELEASE}" = "true" ]; then
+            EXTRA_ARGS+=(--strict-release)
+          fi
+          python scripts/ci/preflight.py \
+            --repo-root "." \
+            --event-name "${EVENT_NAME}" \
+            --event-action "${EVENT_ACTION}" \
+            --base-ref "${BASE_SHA}" \
+            --head-ref "${HEAD_SHA}" \
+            --github-output "${GITHUB_OUTPUT}" \
+            "${EXTRA_ARGS[@]}"
+
+  plan-and-workflow-gate:
+    name: Plan, Traceability & Workflow Security Gate
+    needs: [preflight]
+    if: needs.preflight.outputs.run_plan_ci_gate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.checkout_ref }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: python -m pip install --no-cache-dir "PyYAML==6.0.2"
+
+      - name: Run deterministic 7-gate validator
+        run: python scripts/ci/verify_plan_and_cicd.py --repo-root "."
+
+      - name: Upload verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-verification-report
+          path: artifacts/ci/plan-verification-report.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  secret-and-sca-scan:
+    name: Secret & Dependency Security Scan
+    needs: [preflight]
+    if: needs.preflight.outputs.short_circuit_reason != 'converted_to_draft'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.checkout_ref }}
+          fetch-depth: 0
+
+      - name: Scan git history and workspace with Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Scan dependency lockfiles with OSV-Scanner
+        if: needs.preflight.outputs.has_lockfiles == 'true'
+        run: |
+          set -euo pipefail
+          docker run --rm -v "${PWD}:/src:ro" ghcr.io/google/osv-scanner:v1.9.2 --recursive /src
+
+      - name: Scan dependency lockfiles with Trivy
+        if: needs.preflight.outputs.has_lockfiles == 'true'
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: "."
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+
+  contracts-and-parity:
+    name: OpenAPI Drift & Go/Python Identity Parity
+    needs: [preflight]
+    if: needs.preflight.outputs.run_contracts == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.checkout_ref }}
+
+      - name: Setup Go
+        if: needs.preflight.outputs.has_core_go == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: services/core/go.mod
+          cache: ${{ needs.preflight.outputs.cache_write_allowed == 'true' }}
+          cache-dependency-path: services/core/go.sum
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup uv
+        if: needs.preflight.outputs.has_ai_python == 'true'
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: ${{ needs.preflight.outputs.cache_write_allowed == 'true' }}
+
+      - name: Validate OpenAPI contracts and generated client drift
+        run: |
+          set -euo pipefail
+          make generate
+          git diff --exit-code contracts/generated
+
+      - name: Run Go and Python shared identity-rule parity suite
+        if: needs.preflight.outputs.has_core_go == 'true' && needs.preflight.outputs.has_ai_python == 'true'
+        run: |
+          set -euo pipefail
+          make test-contract
+
+  core-go:
+    name: Core Backend (Go Lint, Money Guard, Race Tests)
+    needs: [preflight]
+    if: needs.preflight.outputs.run_core_go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.checkout_ref }}
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: services/core/go.mod
+          cache: ${{ needs.preflight.outputs.cache_write_allowed == 'true' }}
+          cache-dependency-path: services/core/go.sum
+
+      - name: Enforce formatting and static analysis
+        working-directory: services/core
+        run: |
+          set -euo pipefail
+          UNFORMATTED="$(gofmt -l .)"
+          if [ -n "${UNFORMATTED}" ]; then
+            echo "Unformatted Go files:" >&2
+            echo "${UNFORMATTED}" >&2
+            exit 1
+          fi
+          go vet ./...
+
+      - name: Run Go unit and race tests
+        working-directory: services/core
+        run: go test -race -count=1 ./...
+
+  ai-python:
+    name: AI Service (Ruff, Pyright, AST Boundary, Pytest)
+    needs: [preflight]
+    if: needs.preflight.outputs.run_ai_python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.checkout_ref }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: ${{ needs.preflight.outputs.cache_write_allowed == 'true' }}
+
+      - name: Sync AI dependencies and run static checks
+        working-directory: services/ai
+        run: |
+          set -euo pipefail
+          uv sync --frozen --dev
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run pyright
+
+      - name: Run Python unit and property tests in stub mode
+        working-directory: services/ai
+        env:
+          MODEL_MODE: stub
+        run: uv run pytest -q
+
+  web-node:
+    name: Web Frontend (Lint, Token Guard, Typecheck, Build)
+    needs: [preflight]
+    if: needs.preflight.outputs.run_web_node == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.checkout_ref }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies and verify frontend build
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+          pnpm build
+
+  integration-stack:
+    name: Real Infrastructure Integration (Postgres RLS, Redis, Qdrant, MinIO)
+    needs: [preflight, contracts-and-parity, core-go, ai-python]
+    if: >-
+      always()
+      && needs.preflight.result == 'success'
+      && needs.preflight.outputs.run_integration == 'true'
+      && !contains(fromJSON('["failure","cancelled"]'), needs.contracts-and-parity.result)
+      && !contains(fromJSON('["failure","cancelled"]'), needs.core-go.result)
+      && !contains(fromJSON('["failure","cancelled"]'), needs.ai-python.result)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.6-alpine
+        env:
+          POSTGRES_USER: pharmamatch
+          POSTGRES_PASSWORD: pharmamatch_ci_only
+          POSTGRES_DB: pharmamatch_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pharmamatch -d pharmamatch_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis-broker:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      qdrant:
+        image: qdrant/qdrant:v1.13.4
+        ports:
+          - 6333:6333
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.checkout_ref }}
+
+      - name: Setup Go
+        if: needs.preflight.outputs.has_core_go == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: services/core/go.mod
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup uv
+        if: needs.preflight.outputs.has_ai_python == 'true'
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: ${{ needs.preflight.outputs.cache_write_allowed == 'true' }}
+
+      - name: Start pinned MinIO object storage service container
+        run: |
+          set -euo pipefail
+          docker run -d --name minio-ci \
+            -p 9000:9000 \
+            -e MINIO_ROOT_USER=pharmamatch_ci \
+            -e MINIO_ROOT_PASSWORD=pharmamatch_ci_secret \
+            minio/minio:RELEASE.2025-02-07T23-21-09Z \
+            server /data
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "MinIO failed health check" >&2
+          exit 1
+
+      - name: Apply migrations and run integration and security suites
+        env:
+          DATABASE_URL: postgresql://pharmamatch:pharmamatch_ci_only@127.0.0.1:5432/pharmamatch_test
+          REDIS_BROKER_URL: redis://127.0.0.1:6379/0
+          REDIS_CACHE_URL: redis://127.0.0.1:6379/1
+          QDRANT_URL: http://127.0.0.1:6333
+          OBJECT_STORAGE_PROVIDER: minio
+          OBJECT_STORAGE_ENDPOINT: http://127.0.0.1:9000
+          OBJECT_STORAGE_BUCKET: pharmamatch-test
+          MODEL_MODE: stub
+        run: |
+          set -euo pipefail
+          make migrate
+          make test-integration
+          make test-security
+
+      - name: Stop MinIO service container
+        if: always()
+        run: docker rm -f minio-ci || true
+
+  e2e-and-eval-smoke:
+    name: E2E Critical Flows & Deterministic Eval Smoke
+    needs: [preflight, integration-stack, web-node]
+    if: >-
+      always()
+      && needs.preflight.result == 'success'
+      && (needs.preflight.outputs.run_e2e == 'true' || needs.preflight.outputs.run_eval_smoke == 'true')
+      && !contains(fromJSON('["failure","cancelled"]'), needs.integration-stack.result)
+      && !contains(fromJSON('["failure","cancelled"]'), needs.web-node.result)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.checkout_ref }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup uv
+        if: needs.preflight.outputs.has_ai_python == 'true'
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: ${{ needs.preflight.outputs.cache_write_allowed == 'true' }}
+
+      - name: Setup pnpm
+        if: needs.preflight.outputs.run_e2e == 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        if: needs.preflight.outputs.run_e2e == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Playwright browser runtime
+        if: needs.preflight.outputs.run_e2e == 'true'
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: Boot local Compose stack for E2E flows
+        if: needs.preflight.outputs.run_e2e == 'true'
+        env:
+          MODEL_MODE: stub
+        run: |
+          set -euo pipefail
+          make up
+          make migrate
+          make seed
+
+      - name: Run deterministic golden eval smoke (stub mode)
+        if: needs.preflight.outputs.run_eval_smoke == 'true'
+        env:
+          MODEL_MODE: stub
+          CANDIDATE_TRUST: ${{ needs.preflight.outputs.candidate_trust }}
+        run: |
+          set -euo pipefail
+          make eval EVAL_SUITE=smoke SPLIT=validation CONFIG=baseline-exact
+
+      - name: Run Playwright critical flows and accessibility checks
+        if: needs.preflight.outputs.run_e2e == 'true'
+        env:
+          MODEL_MODE: stub
+        run: |
+          set -euo pipefail
+          make test-e2e
+
+      - name: Tear down local Compose stack
+        if: always() && needs.preflight.outputs.run_e2e == 'true'
+        run: make down || true
+
+      - name: Upload E2E and eval smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-e2e-eval-smoke-artifacts
+          path: artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  ci-verdict:
+    name: ci-verdict
+    needs:
+      - preflight
+      - plan-and-workflow-gate
+      - secret-and-sca-scan
+      - contracts-and-parity
+      - core-go
+      - ai-python
+      - web-node
+      - integration-stack
+      - e2e-and-eval-smoke
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Evaluate final required CI gate
+        env:
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          SHORT_CIRCUIT_REASON: ${{ needs.preflight.outputs.short_circuit_reason }}
+          CANDIDATE_TRUST: ${{ needs.preflight.outputs.candidate_trust }}
+          DOCS_ONLY: ${{ needs.preflight.outputs.docs_only }}
+          RUN_PLAN_CI_GATE: ${{ needs.preflight.outputs.run_plan_ci_gate }}
+          RUN_CONTRACTS: ${{ needs.preflight.outputs.run_contracts }}
+          RUN_CORE_GO: ${{ needs.preflight.outputs.run_core_go }}
+          RUN_AI_PYTHON: ${{ needs.preflight.outputs.run_ai_python }}
+          RUN_WEB_NODE: ${{ needs.preflight.outputs.run_web_node }}
+          RUN_INTEGRATION: ${{ needs.preflight.outputs.run_integration }}
+          RUN_E2E: ${{ needs.preflight.outputs.run_e2e }}
+          RUN_EVAL_SMOKE: ${{ needs.preflight.outputs.run_eval_smoke }}
+          PLAN_GATE_RESULT: ${{ needs.plan-and-workflow-gate.result }}
+          SECRET_SCAN_RESULT: ${{ needs.secret-and-sca-scan.result }}
+          CONTRACTS_RESULT: ${{ needs.contracts-and-parity.result }}
+          CORE_GO_RESULT: ${{ needs.core-go.result }}
+          AI_PYTHON_RESULT: ${{ needs.ai-python.result }}
+          WEB_NODE_RESULT: ${{ needs.web-node.result }}
+          INTEGRATION_RESULT: ${{ needs.integration-stack.result }}
+          E2E_EVAL_RESULT: ${{ needs.e2e-and-eval-smoke.result }}
+        run: |
+          set -euo pipefail
+          FAILED=0
+
+          check_lane() {
+            local label="$1"
+            local expected_run="$2"
+            local status="$3"
+            local policy="skipped-allowed"
+            if [ "${expected_run}" = "true" ]; then
+              policy="required-success"
+              if [ "${status}" != "success" ]; then
+                echo "FAIL: scheduled lane '${label}' expected success but got '${status}'" >&2
+                FAILED=1
+              fi
+            else
+              if [ "${status}" != "skipped" ] && [ "${status}" != "success" ]; then
+                echo "FAIL: unscheduled lane '${label}' ended with '${status}'" >&2
+                FAILED=1
+              fi
+            fi
+            echo "| ${label} | ${expected_run} | ${status} | ${policy} |" >> "${GITHUB_STEP_SUMMARY}"
+          }
+
+          {
+            echo "### PharmaMatch AI CI Verdict"
+            echo ""
+            echo "- Candidate trust: \`${CANDIDATE_TRUST:-unknown}\`"
+            echo "- Docs only: \`${DOCS_ONLY:-unknown}\`"
+            echo "- Short-circuit reason: \`${SHORT_CIRCUIT_REASON:-none}\`"
+            echo ""
+            echo "| Job | Scheduled | Result | Policy |"
+            echo "|---|---|---|---|"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          check_lane "preflight" "true" "${PREFLIGHT_RESULT}"
+
+          if [ "${PREFLIGHT_RESULT}" != "success" ]; then
+            exit 1
+          fi
+
+          if [ "${SHORT_CIRCUIT_REASON}" = "converted_to_draft" ]; then
+            check_lane "plan-and-workflow-gate" "false" "${PLAN_GATE_RESULT}"
+            check_lane "secret-and-sca-scan" "false" "${SECRET_SCAN_RESULT}"
+            check_lane "contracts-and-parity" "false" "${CONTRACTS_RESULT}"
+            check_lane "core-go" "false" "${CORE_GO_RESULT}"
+            check_lane "ai-python" "false" "${AI_PYTHON_RESULT}"
+            check_lane "web-node" "false" "${WEB_NODE_RESULT}"
+            check_lane "integration-stack" "false" "${INTEGRATION_RESULT}"
+            check_lane "e2e-and-eval-smoke" "false" "${E2E_EVAL_RESULT}"
+            exit "${FAILED}"
+          fi
+
+          EXPECT_E2E_EVAL="false"
+          if [ "${RUN_E2E}" = "true" ] || [ "${RUN_EVAL_SMOKE}" = "true" ]; then
+            EXPECT_E2E_EVAL="true"
+          fi
+
+          check_lane "plan-and-workflow-gate" "${RUN_PLAN_CI_GATE:-true}" "${PLAN_GATE_RESULT}"
+          check_lane "secret-and-sca-scan" "true" "${SECRET_SCAN_RESULT}"
+          check_lane "contracts-and-parity" "${RUN_CONTRACTS:-false}" "${CONTRACTS_RESULT}"
+          check_lane "core-go" "${RUN_CORE_GO:-false}" "${CORE_GO_RESULT}"
+          check_lane "ai-python" "${RUN_AI_PYTHON:-false}" "${AI_PYTHON_RESULT}"
+          check_lane "web-node" "${RUN_WEB_NODE:-false}" "${WEB_NODE_RESULT}"
+          check_lane "integration-stack" "${RUN_INTEGRATION:-false}" "${INTEGRATION_RESULT}"
+          check_lane "e2e-and-eval-smoke" "${EXPECT_E2E_EVAL}" "${E2E_EVAL_RESULT}"
+
+          exit "${FAILED}"

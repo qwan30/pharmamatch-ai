@@ -1,0 +1,395 @@
+name: Build, Attest & Deploy
+
+"on":
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: Deployment target environment
+        type: choice
+        default: staging
+        options:
+          - staging
+          - production-demo
+      image_digest:
+        description: Optional existing sha256 image digest when promoting
+        type: string
+        default: ""
+      skip_cloud_apply:
+        description: Validate build and Terraform plan without mutating cluster
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-readiness-gate:
+    name: Strict Release Manifest & Security Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      target_env: ${{ steps.validate.outputs.target_env }}
+      skip_cloud_apply: ${{ steps.validate.outputs.skip_cloud_apply }}
+      validated_digest: ${{ steps.validate.outputs.validated_digest }}
+      skip_build: ${{ steps.validate.outputs.skip_build }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: python -m pip install --no-cache-dir "PyYAML==6.0.2"
+
+      - name: Fail-closed release readiness and input validation
+        id: validate
+        env:
+          RAW_TARGET_ENV: ${{ inputs.target_env || 'staging' }}
+          RAW_DIGEST: ${{ inputs.image_digest || '' }}
+          RAW_SKIP_APPLY: ${{ inputs.skip_cloud_apply && 'true' || 'false' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          case "${RAW_TARGET_ENV}" in
+            staging|production-demo) ;;
+            *) echo "Invalid target_env" >&2; exit 1 ;;
+          esac
+          if [ -n "${RAW_DIGEST}" ] && ! [[ "${RAW_DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Invalid image_digest format: expected sha256:<64 hex chars>" >&2
+            exit 1
+          fi
+
+          SKIP_BUILD="false"
+          if [ "${RAW_TARGET_ENV}" = "production-demo" ] && [ -n "${RAW_DIGEST}" ]; then
+            SKIP_BUILD="true"
+          fi
+
+          python scripts/ci/preflight.py \
+            --repo-root "." \
+            --event-name "${EVENT_NAME}" \
+            --strict-release
+
+          python scripts/ci/verify_plan_and_cicd.py --repo-root "."
+
+          {
+            echo "target_env=${RAW_TARGET_ENV}"
+            echo "skip_cloud_apply=${RAW_SKIP_APPLY}"
+            echo "validated_digest=${RAW_DIGEST}"
+            echo "skip_build=${SKIP_BUILD}"
+          } >> "${GITHUB_OUTPUT}"
+
+  build-and-attest-images:
+    name: Build, Scan & Attest Immutable Images
+    needs: [release-readiness-gate]
+    if: needs.release-readiness-gate.outputs.skip_build != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+      attestations: write
+    strategy:
+      fail-fast: true
+      matrix:
+        service:
+          - name: web
+            context: apps/web
+            dockerfile: infra/docker/web.Dockerfile
+          - name: core-api
+            context: services/core
+            dockerfile: infra/docker/core-api.Dockerfile
+          - name: core-dispatcher
+            context: services/core
+            dockerfile: infra/docker/core-dispatcher.Dockerfile
+          - name: ai-api
+            context: services/ai
+            dockerfile: infra/docker/ai-api.Dockerfile
+          - name: worker-scan
+            context: services/ai
+            dockerfile: infra/docker/worker-scan.Dockerfile
+          - name: worker-ocr
+            context: services/ai
+            dockerfile: infra/docker/worker-ocr.Dockerfile
+          - name: worker-extract
+            context: services/ai
+            dockerfile: infra/docker/worker-extract.Dockerfile
+          - name: worker-match
+            context: services/ai
+            dockerfile: infra/docker/worker-match.Dockerfile
+          - name: worker-index
+            context: services/ai
+            dockerfile: infra/docker/worker-index.Dockerfile
+          - name: worker-general
+            context: services/ai
+            dockerfile: infra/docker/worker-general.Dockerfile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve image target and registry host
+        id: image_meta
+        env:
+          SERVICE_NAME: ${{ matrix.service.name }}
+          REGISTRY_REPO: ${{ vars.GCP_ARTIFACT_REGISTRY }}
+          SKIP_CLOUD_APPLY: ${{ needs.release-readiness-gate.outputs.skip_cloud_apply }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${SKIP_CLOUD_APPLY}" = "true" ] || [ -z "${REGISTRY_REPO}" ]; then
+            IMAGE_NAME="local/pharmamatch-${SERVICE_NAME}"
+            IMAGE_TAG="${IMAGE_NAME}:dry-run"
+            REGISTRY_HOST="local"
+          else
+            IMAGE_NAME="${REGISTRY_REPO}/${SERVICE_NAME}"
+            IMAGE_TAG="${IMAGE_NAME}:${COMMIT_SHA}"
+            REGISTRY_HOST="${REGISTRY_REPO%%/*}"
+          fi
+          {
+            echo "image_name=${IMAGE_NAME}"
+            echo "image_tag=${IMAGE_TAG}"
+            echo "registry_host=${REGISTRY_HOST}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Authenticate to GCP via Workload Identity Federation
+        id: gcp_auth
+        if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_BUILD_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Log in to Artifact Registry
+        if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ steps.image_meta.outputs.registry_host }}
+          username: oauth2accesstoken
+          password: ${{ steps.gcp_auth.outputs.access_token }}
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push immutable container image with SBOM
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.service.context }}
+          file: ${{ matrix.service.dockerfile }}
+          push: ${{ needs.release-readiness-gate.outputs.skip_cloud_apply != 'true' }}
+          tags: ${{ steps.image_meta.outputs.image_tag }}
+          sbom: true
+          provenance: mode=max
+
+      - name: Scan built image for HIGH and CRITICAL vulnerabilities
+        if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.image_meta.outputs.image_name }}@${{ steps.build.outputs.digest }}
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+
+      - name: Attest SLSA build provenance
+        if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ steps.image_meta.outputs.image_name }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Record immutable digest manifest
+        env:
+          SERVICE_NAME: ${{ matrix.service.name }}
+          IMAGE_NAME: ${{ steps.image_meta.outputs.image_name }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          SKIP_CLOUD_APPLY: ${{ needs.release-readiness-gate.outputs.skip_cloud_apply }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/release
+          if [ "${SKIP_CLOUD_APPLY}" = "true" ] || [ -z "${IMAGE_DIGEST}" ]; then
+            printf '%s=%s:dry-run\n' "${SERVICE_NAME}" "${IMAGE_NAME}" > "artifacts/release/${SERVICE_NAME}.digest"
+          else
+            printf '%s=%s@%s\n' "${SERVICE_NAME}" "${IMAGE_NAME}" "${IMAGE_DIGEST}" > "artifacts/release/${SERVICE_NAME}.digest"
+          fi
+
+      - name: Upload image digest manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-digest-${{ matrix.service.name }}
+          path: artifacts/release/${{ matrix.service.name }}.digest
+          retention-days: 30
+
+  deploy-staging:
+    name: Deploy Staging (Expand-Contract Migration & Smoke)
+    needs: [release-readiness-gate, build-and-attest-images]
+    if: needs.release-readiness-gate.outputs.skip_build != 'true'
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download immutable release digests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-digest-*
+          path: artifacts/release
+          merge-multiple: true
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Authenticate to GCP staging via Workload Identity Federation
+        if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Fetch GKE staging cluster credentials
+        if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
+        uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER_NAME }}
+          location: ${{ vars.GCP_REGION }}
+
+      - name: Validate Terraform, inject digests, run advisory-locked migration, rollout and smoke
+        env:
+          APP_ENV: staging
+          SKIP_CLOUD_APPLY: ${{ needs.release-readiness-gate.outputs.skip_cloud_apply }}
+        run: |
+          set -euo pipefail
+          ls -la artifacts/release
+          if [ "${SKIP_CLOUD_APPLY}" = "true" ]; then
+            terraform -chdir=infra/terraform/environments/staging init -backend=false -input=false
+            terraform -chdir=infra/terraform/environments/staging validate
+            echo "Dry-run mode active: Terraform validated without cluster mutation."
+            exit 0
+          fi
+
+          terraform -chdir=infra/terraform/environments/staging init -input=false
+          terraform -chdir=infra/terraform/environments/staging plan -input=false -out=tfplan
+
+          for digest_file in artifacts/release/*.digest; do
+            entry="$(cat "${digest_file}")"
+            (cd infra/k8s/overlays/staging && kustomize edit set image "${entry}")
+          done
+
+          kubectl apply -k infra/k8s/overlays/staging/migration-job
+          kubectl wait --for=condition=complete job/pharmamatch-migrate --timeout=300s
+          kubectl apply -k infra/k8s/overlays/staging
+
+          for deploy_name in web core-api core-dispatcher ai-api worker-scan worker-ocr worker-extract worker-match worker-index worker-general; do
+            kubectl rollout status "deployment/${deploy_name}" --timeout=300s
+          done
+
+          make smoke
+
+  promote-production-demo:
+    name: Promote Immutable Digests to Production-Demo
+    needs: [release-readiness-gate, deploy-staging]
+    if: >-
+      always()
+      && needs.release-readiness-gate.result == 'success'
+      && (github.event_name == 'push' || needs.release-readiness-gate.outputs.target_env == 'production-demo')
+      && ((needs.release-readiness-gate.outputs.skip_build == 'true' && needs.deploy-staging.result == 'skipped') || needs.deploy-staging.result == 'success')
+    environment: production-demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download verified staging digests
+        if: needs.release-readiness-gate.outputs.skip_build != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-digest-*
+          path: artifacts/release
+          merge-multiple: true
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Authenticate to GCP production-demo via Workload Identity Federation
+        if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Fetch GKE production-demo cluster credentials
+        if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
+        uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER_NAME }}
+          location: ${{ vars.GCP_REGION }}
+
+      - name: Promote verified immutable digests without rebuild and verify health
+        env:
+          APP_ENV: production
+          DEMO_MODE: "true"
+          SKIP_CLOUD_APPLY: ${{ needs.release-readiness-gate.outputs.skip_cloud_apply }}
+          SKIP_BUILD: ${{ needs.release-readiness-gate.outputs.skip_build }}
+          VALIDATED_DIGEST: ${{ needs.release-readiness-gate.outputs.validated_digest }}
+          REGISTRY_REPO: ${{ vars.GCP_ARTIFACT_REGISTRY }}
+        run: |
+          set -euo pipefail
+          if [ "${SKIP_CLOUD_APPLY}" = "true" ]; then
+            terraform -chdir=infra/terraform/environments/production-demo init -backend=false -input=false
+            terraform -chdir=infra/terraform/environments/production-demo validate
+            echo "Dry-run mode active: Terraform validated without production-demo mutation."
+            exit 0
+          fi
+
+          if [ "${SKIP_BUILD}" = "true" ]; then
+            for svc in web core-api core-dispatcher ai-api worker-scan worker-ocr worker-extract worker-match worker-index worker-general; do
+              (cd infra/k8s/overlays/production-demo && kustomize edit set image "${svc}=${REGISTRY_REPO}/${svc}@${VALIDATED_DIGEST}")
+            done
+          else
+            for digest_file in artifacts/release/*.digest; do
+              entry="$(cat "${digest_file}")"
+              (cd infra/k8s/overlays/production-demo && kustomize edit set image "${entry}")
+            done
+          fi
+
+          kubectl apply -k infra/k8s/overlays/production-demo/migration-job
+          kubectl wait --for=condition=complete job/pharmamatch-migrate --timeout=300s
+          kubectl apply -k infra/k8s/overlays/production-demo
+
+          for deploy_name in web core-api core-dispatcher ai-api worker-scan worker-ocr worker-extract worker-match worker-index worker-general; do
+            kubectl rollout status "deployment/${deploy_name}" --timeout=300s
+          done
+
+          make smoke
+          {
+            echo "### Production-Demo Promotion Complete"
+            echo ""
+            echo "Verified immutable digests promoted without rebuild across all 10 runtime services."
+          } >> "${GITHUB_STEP_SUMMARY}"

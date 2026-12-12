@@ -1,0 +1,305 @@
+name: Verification Factory & Re-Check Loop
+
+"on":
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verification factory execution tier
+        type: choice
+        default: plan-and-cicd
+        options:
+          - plan-and-cicd
+          - feature-map
+          - fault-and-invariants
+          - full-factory
+      feature:
+        description: Target verify-pharmamatch feature journey
+        type: choice
+        default: all
+        options:
+          - all
+          - auth-and-tenant-isolation
+          - catalog-and-indexing
+          - document-ingestion-ocr
+          - entity-resolution-review
+          - procurement-sourcing-approvals
+          - receiving-lots-inventory
+          - three-way-invoice-reconcile
+          - procurement-copilot-and-ai-ops
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+  APP_ENV: test
+  DEMO_MODE: "true"
+  MODEL_MODE: stub
+
+concurrency:
+  group: verification-factory-${{ github.event_name }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  factory-preflight:
+    name: Verification Factory Preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      has_verify_skill: ${{ steps.route.outputs.has_verify_skill }}
+      has_fault_suite: ${{ steps.route.outputs.has_fault_suite }}
+      has_core_go: ${{ steps.route.outputs.has_core_go }}
+      has_ai_python: ${{ steps.route.outputs.has_ai_python }}
+      has_web_node: ${{ steps.route.outputs.has_web_node }}
+      validated_mode: ${{ steps.route.outputs.validated_mode }}
+      validated_feature: ${{ steps.route.outputs.validated_feature }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate mode and detect available factory tiers
+        id: route
+        env:
+          RAW_MODE: ${{ inputs.mode || 'full-factory' }}
+          RAW_FEATURE: ${{ inputs.feature || 'all' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          case "${RAW_MODE}" in
+            plan-and-cicd|feature-map|fault-and-invariants|full-factory) ;;
+            *) echo "Invalid verification mode" >&2; exit 1 ;;
+          esac
+          case "${RAW_FEATURE}" in
+            all|auth-and-tenant-isolation|catalog-and-indexing|document-ingestion-ocr|entity-resolution-review|procurement-sourcing-approvals|receiving-lots-inventory|three-way-invoice-reconcile|procurement-copilot-and-ai-ops) ;;
+            *) echo "Invalid feature selector" >&2; exit 1 ;;
+          esac
+
+          python scripts/ci/preflight.py \
+            --repo-root "." \
+            --event-name "${EVENT_NAME}" \
+            --github-output "${GITHUB_OUTPUT}"
+
+          {
+            echo "validated_mode=${RAW_MODE}"
+            echo "validated_feature=${RAW_FEATURE}"
+          } >> "${GITHUB_OUTPUT}"
+
+  loop-a-plan-and-cicd-recheck:
+    name: "Loop A: Plan & CI/CD Self-Verification"
+    needs: [factory-preflight]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: python -m pip install --no-cache-dir "PyYAML==6.0.2"
+
+      - name: Execute deterministic 7-gate plan and CI/CD recheck
+        run: python scripts/ci/verify_plan_and_cicd.py --repo-root "."
+
+      - name: Upload Loop A evidence artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: factory-loop-a-report
+          path: artifacts/ci/plan-verification-report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  loop-b-feature-map-verify:
+    name: "Loop B: Feature Map Runtime Evidence (verify-pharmamatch)"
+    needs: [factory-preflight]
+    if: >-
+      needs.factory-preflight.outputs.has_verify_skill == 'true'
+      && needs.factory-preflight.outputs.has_web_node == 'true'
+      && (needs.factory-preflight.outputs.validated_mode == 'feature-map' || needs.factory-preflight.outputs.validated_mode == 'full-factory')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Boot local verification stack and execute verify-pharmamatch
+        env:
+          TARGET_FEATURE: ${{ needs.factory-preflight.outputs.validated_feature }}
+          MODEL_MODE: stub
+        run: |
+          set -euo pipefail
+          make up
+          make migrate
+          make seed
+          if [ "${TARGET_FEATURE}" = "all" ]; then
+            pnpm --dir .agents/skills/verify-pharmamatch verify all
+          else
+            pnpm --dir .agents/skills/verify-pharmamatch verify "${TARGET_FEATURE}"
+          fi
+
+      - name: Tear down verification stack
+        if: always()
+        run: make down || true
+
+      - name: Upload Feature Map evidence bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: factory-loop-b-feature-evidence
+          path: artifacts/verify/
+          if-no-files-found: warn
+          retention-days: 30
+
+  loop-b-fault-and-formal-check:
+    name: "Loop B: Fault Injection, Security & Formal Invariants"
+    needs: [factory-preflight]
+    if: >-
+      needs.factory-preflight.outputs.has_fault_suite == 'true'
+      && needs.factory-preflight.outputs.has_core_go == 'true'
+      && needs.factory-preflight.outputs.has_ai_python == 'true'
+      && (needs.factory-preflight.outputs.validated_mode == 'fault-and-invariants' || needs.factory-preflight.outputs.validated_mode == 'full-factory')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: services/core/go.mod
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Boot local Compose stack for fault and security verification
+        env:
+          MODEL_MODE: stub
+        run: |
+          set -euo pipefail
+          make up
+          make migrate
+          make seed
+
+      - name: Execute fault injection and negative security verification
+        env:
+          MODEL_MODE: stub
+        run: |
+          set -euo pipefail
+          make test-faults
+          make test-security
+
+      - name: Tear down local Compose stack
+        if: always()
+        run: make down || true
+
+      - name: Upload fault and invariant evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: factory-loop-b-fault-evidence
+          path: artifacts/verify/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  factory-verdict:
+    name: Verification Factory Verdict
+    needs:
+      - factory-preflight
+      - loop-a-plan-and-cicd-recheck
+      - loop-b-feature-map-verify
+      - loop-b-fault-and-formal-check
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Aggregate Loop A and Loop B verification results
+        env:
+          PREFLIGHT_RESULT: ${{ needs.factory-preflight.result }}
+          LOOP_A_RESULT: ${{ needs.loop-a-plan-and-cicd-recheck.result }}
+          LOOP_B_FEATURE_RESULT: ${{ needs.loop-b-feature-map-verify.result }}
+          LOOP_B_FAULT_RESULT: ${{ needs.loop-b-fault-and-formal-check.result }}
+          HAS_VERIFY_SKILL: ${{ needs.factory-preflight.outputs.has_verify_skill }}
+          HAS_WEB_NODE: ${{ needs.factory-preflight.outputs.has_web_node }}
+          HAS_FAULT_SUITE: ${{ needs.factory-preflight.outputs.has_fault_suite }}
+          HAS_CORE_GO: ${{ needs.factory-preflight.outputs.has_core_go }}
+          HAS_AI_PYTHON: ${{ needs.factory-preflight.outputs.has_ai_python }}
+          MODE_SELECTED: ${{ needs.factory-preflight.outputs.validated_mode }}
+          FEATURE_SELECTED: ${{ needs.factory-preflight.outputs.validated_feature }}
+        run: |
+          set -euo pipefail
+          FAILED=0
+
+          EXPECT_FEATURE="false"
+          if [ "${HAS_VERIFY_SKILL}" = "true" ] && [ "${HAS_WEB_NODE}" = "true" ]; then
+            if [ "${MODE_SELECTED}" = "feature-map" ] || [ "${MODE_SELECTED}" = "full-factory" ]; then
+              EXPECT_FEATURE="true"
+            fi
+          fi
+
+          EXPECT_FAULT="false"
+          if [ "${HAS_FAULT_SUITE}" = "true" ] && [ "${HAS_CORE_GO}" = "true" ] && [ "${HAS_AI_PYTHON}" = "true" ]; then
+            if [ "${MODE_SELECTED}" = "fault-and-invariants" ] || [ "${MODE_SELECTED}" = "full-factory" ]; then
+              EXPECT_FAULT="true"
+            fi
+          fi
+
+          {
+            echo "### PharmaMatch AI Verification Factory Verdict"
+            echo ""
+            echo "- Mode: \`${MODE_SELECTED:-n/a}\` | Feature: \`${FEATURE_SELECTED:-n/a}\`"
+            echo "- Preflight: \`${PREFLIGHT_RESULT}\`"
+            echo "- Loop A (Plan & CI/CD): \`${LOOP_A_RESULT}\` (required)"
+            echo "- Loop B (Feature Map): \`${LOOP_B_FEATURE_RESULT}\` (expected=\`${EXPECT_FEATURE}\`)"
+            echo "- Loop B (Fault & Invariants): \`${LOOP_B_FAULT_RESULT}\` (expected=\`${EXPECT_FAULT}\`)"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          if [ "${PREFLIGHT_RESULT}" != "success" ] || [ "${LOOP_A_RESULT}" != "success" ]; then
+            FAILED=1
+          fi
+
+          if [ "${EXPECT_FEATURE}" = "true" ]; then
+            if [ "${LOOP_B_FEATURE_RESULT}" != "success" ]; then
+              echo "FAIL: Loop B feature-map lane expected success but got '${LOOP_B_FEATURE_RESULT}'" >&2
+              FAILED=1
+            fi
+          elif [ "${LOOP_B_FEATURE_RESULT}" != "skipped" ] && [ "${LOOP_B_FEATURE_RESULT}" != "success" ]; then
+            FAILED=1
+          fi
+
+          if [ "${EXPECT_FAULT}" = "true" ]; then
+            if [ "${LOOP_B_FAULT_RESULT}" != "success" ]; then
+              echo "FAIL: Loop B fault-and-invariants lane expected success but got '${LOOP_B_FAULT_RESULT}'" >&2
+              FAILED=1
+            fi
+          elif [ "${LOOP_B_FAULT_RESULT}" != "skipped" ] && [ "${LOOP_B_FAULT_RESULT}" != "success" ]; then
+            FAILED=1
+          fi
+
+          exit "${FAILED}"

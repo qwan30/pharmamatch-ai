@@ -1,0 +1,21 @@
+* @qwan30
+
+/.github/ @qwan30
+/scripts/ci/ @qwan30
+/docs/plan/ @qwan30
+
+/contracts/ @qwan30
+/db/migrations/ @qwan30
+
+/services/core/internal/auth/ @qwan30
+/services/core/internal/purchase/ @qwan30
+/services/core/internal/inventory/ @qwan30
+/services/core/internal/invoice/ @qwan30
+
+/services/ai/prompts/ @qwan30
+/services/ai/pharmamatch/matching/ @qwan30
+
+/datasets/manifests/ @qwan30
+/evaluation/ @qwan30
+/infra/ @qwan30
+/.agents/skills/verify-pharmamatch/ @qwan30
