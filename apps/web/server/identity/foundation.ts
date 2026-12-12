@@ -50,15 +50,13 @@ export async function administer(
     call(cfg, login, path, login.tenant, { body, key, version, method })
   switch (action) {
     case "foundation.settings": {
+      const response = z.object({ data: config })
       if (input) {
         const { version, ...body } = preferences.extend({ version: revision }).parse(input)
-        await write("organization/settings", body, version, "PATCH")
+        const updated = await write("organization/settings", body, version, "PATCH")
+        return { settings: response.parse(updated).data }
       }
-      return {
-        settings: z
-          .object({ data: config })
-          .parse(await call(cfg, login, "organization/settings", login.tenant)).data,
-      }
+      return { settings: response.parse(await call(cfg, login, "organization/settings", login.tenant)).data }
     }
     case "foundation.members": {
       if (input) {

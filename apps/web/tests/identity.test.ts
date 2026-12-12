@@ -205,6 +205,8 @@ it("checks PKCE, refresh, tenant selection, preconditions and membership revocat
     { action: "select", payload: { id: org } },
   )
   expect(select.status).toBe(200)
+  expect(await select.json()).toEqual({ result: { id: org } })
+  expect(visits.some(({ path }) => path === "GET /api/v1/warehouses")).toBe(false)
   const active = cookieFrom(select)
   expect((await get(initial)).session.actor).toBeNull()
   const start = visits.length
