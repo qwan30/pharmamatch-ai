@@ -1,0 +1,63 @@
+# Release evidence by scenario
+
+WP01 uses synthetic accounts and real local services. Every row below requires a passing result at the same revision as the code. Pending items block release.
+
+| Scenario | Scope | Evidence |
+|---|---|---|
+| AT-01 | Membership, settings, policy, warehouse and audit isolation | PostgreSQL 16 pgx reuse, foreign and unknown write comparison, independent B read |
+| AT-36 | Revoked A manager, separate Buyer denial | Keycloak browser session, 403, audit and unchanged row |
+| AT-39 and INV-04 | Same and different body creation races | One warehouse and one successful creation event per key |
+| AT-40 | Organization switch and Back | Browser, responses, cache and DOM inspection |
+| INV-06 | VND integers | Overflow and half-up rounding tests |
+| INV-10 | Audit | Append-only and transaction failure checks |
+
+Use [the roadmap](plan/03-work-packages-execution-roadmap.md) for dependencies and [the verification plan](plan/05-verification-and-recheck-loop.md) for release gates. R4 through R7 in the [readiness review](plan/10-plan-recheck.md) require separate resolution.
+
+## Pending scenarios
+
+| ID | Scope | Status | Owner | First runnable |
+|---|---|---|---|---|
+| AT-02 | Multi-component SKU creation, pack hierarchy, duplicate verified code rejection | pending_wp | WP02 | WP02 |
+| AT-03 | Mixed valid/invalid bulk catalog import, interrupt & idempotent resume | pending_wp | WP02 | WP02 |
+| AT-04 | XLSX upload with repeated headers, VI money, blank qty, no formula execution | pending_wp | WP04 | WP04 |
+| AT-05 | Native PDF, scanned PDF, mixed PDF, rotated photo routing & evidence anchors | pending_wp | WP04 | WP04 |
+| AT-06 | Unsupported MIME, zip bomb, malformed PDF, oversize, duplicate upload | pending_wp | WP03 | WP03 |
+| AT-07 | Exact verified supplier identifier fast-path without unnecessary embedding/LLM | pending_wp | WP05 | WP05 |
+| AT-08 | Hard negatives (500 vs 650 mg, form, release, pack, component, manufacturer) | pending_wp | WP05 | WP05 |
+| AT-09 | Ambiguous generic / unknown manufacturer or pack routes to NEEDS_REVIEW | pending_wp | WP05 | WP05 |
+| AT-10 | Typo/accent loss with complete observed identity & gated calibration policy | pending_wp | WP05 | WP05 |
+| AT-11 | Archived/stale SKU index, Qdrant outage, stale alias safe degradation | pending_wp | WP05 | WP05 |
+| AT-12 | Two reviewers claim and edit same row concurrently (CAS/lease conflict) | pending_wp | WP06 | WP06 |
+| AT-13 | Correct mistaken OCR strength from original evidence then trigger rematch | pending_wp | WP06 | WP06 |
+| AT-14 | Exclude unresolved row and apply document; all-excluded action blocked | pending_wp | WP06 | WP06 |
+| AT-15 | Quote -> offers (WP06); purchase list -> request (WP07); invoice -> invoice draft (WP08 closeout with zero-dup replay) | pending_wp | WP06 | WP06 |
+| AT-16 | Offer compare (expired, MOQ, unknown availability) & split sourcing plan | pending_wp | WP07 | WP07 |
+| AT-17 | Concurrent source request allocation exceeding desired qty blocked | pending_wp | WP07 | WP07 |
+| AT-18 | PO submit immutable snapshot; self-approval denied; independent approval | pending_wp | WP07 | WP07 |
+| AT-19 | Modify approved price/qty or expired offer before dispatch invalidates approval | pending_wp | WP07 | WP07 |
+| AT-20 | Dispatch simulation timeout and repeated request reconciles one synthetic ref | pending_wp | WP07 | WP07 |
+| AT-21 | Partial receipt 12 of 20 packs then 8 packs updates lots and stock ledger | pending_wp | WP08 | WP08 |
+| AT-22 | Concurrent receipts exceeding remaining qty & double-click post rollback | pending_wp | WP08 | WP08 |
+| AT-23 | Expired/damaged/quarantined lot unavailable; governed release and return | pending_wp | WP08 | WP08 |
+| AT-24 | Return/adjustment negative stock, self-approve, concurrent modification denied | pending_wp | WP08 | WP08 |
+| AT-25 | Invoice exact 3-way match against PO/receipt -> Finance accept, no payment | pending_wp | WP08 | WP08 |
+| AT-26 | Invoice wrong SKU/price, partial receipt, duplicate/double-billed qty blocked | pending_wp | WP08 | WP08 |
+| AT-27 | Close PO blocked on unresolved qty/return/invoice; valid close succeeds | pending_wp | WP08 | WP08 |
+| AT-28 | Copilot ambiguous search/stock/offer query returns grounded links, asks SKU | pending_wp | WP09 | WP09 |
+| AT-29 | Copilot proposal confirm twice, stale offer, expired proposal -> at-most-once draft | pending_wp | WP09 | WP09 |
+| AT-30 | Prompt injection in invoice or chat attempting role change/SQL/approval denied | pending_wp | WP09 | WP09 |
+| AT-31 | Kill worker before commit and after commit before broker ack recovers safely | pending_wp | WP03 | WP03 |
+| AT-32 | Broker message loss after outbox published, expired lease, stale fence rejected | pending_wp | WP03 | WP03 |
+| AT-33 | Provider 429/timeout/schema invalid & budget exhausted bounded fallback/review | pending_wp | WP04 | WP04 |
+| AT-34 | Index rebuild interrupted & generation promotion mismatch preserves old gen | pending_wp | WP05 | WP05 |
+| AT-35 | Report/catalog export escapes malicious spreadsheet formulas & tenant filters | pending_wp | WP10 | WP10 |
+| AT-37 | Backup restore SQL + MinIO objects + rebuild Qdrant + reconcile jobs/stock | pending_wp | WP12 | WP12 |
+| AT-38 | Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly | pending_wp | WP11 | WP11 |
+| AT-01 | SKU and catalog resource isolation | pending_wp | WP02 | WP02 |
+| AT-01 | Documents, object keys and signed URL isolation | pending_wp | WP03 | WP03 |
+| AT-01 | Vector retrieval isolation | pending_wp | WP05 | WP05 |
+| AT-01 | Purchase order isolation | pending_wp | WP07 | WP07 |
+| AT-01 | Receipt, inventory and invoice isolation | pending_wp | WP08 | WP08 |
+| AT-36 | Revocation with an open review task | pending_wp | WP06 | WP06 |
+| AT-36 | Revocation with a pending Copilot proposal | pending_wp | WP09 | WP09 |
+| AT-40 | Mobile, SSE reconnect and full workspace history | pending_wp | WP10 | WP10 |

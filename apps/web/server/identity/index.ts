@@ -1,7 +1,9 @@
+import { z } from "zod"
 import type { NextRequest } from "next/server"
 import type { Action } from "@/lib/model"
 import { check, DomainError } from "@/lib/permissions"
 import { json, failure } from "@/server/transport"
+import { administer, createOrganization } from "./foundation"
 import { settings } from "./config"
 import { view, selectOrg, writeWarehouse } from "./core"
 import { lookup, refresh, invalidate, persist, revoke, clearCookie } from "./session"
@@ -36,8 +38,18 @@ async function serve(req: NextRequest, input?: Action) {
     if (!input) return json(await view(cfg, session))
     const key = req.headers.get("idempotency-key")
     check(key && /^[a-zA-Z0-9._:-]{1,128}$/.test(key), "PRECONDITION", 428)
-    if (input.action === "select") {
-      const changed = await selectOrg(cfg, session, input.payload, key)
+    if (input.action.startsWith("foundation.")) {
+      const { change } = z
+        .strictObject({ change: z.record(z.string(), z.unknown()).optional() })
+        .parse(input.payload)
+      const panel = await administer(cfg, session, input.action, change, key)
+      if (change && panel.settings) return json({ ...(await view(cfg, session)), result: { panel } })
+      return json({ result: { panel } })
+    }
+    if (input.action === "select" || input.action === "organization.create") {
+      const choice =
+        input.action === "select" ? input.payload : await createOrganization(cfg, session, input.payload, key)
+      const changed = await selectOrg(cfg, session, choice, key)
       const response = json({ ...(await view(cfg, changed)), result: { id: changed.tenant } })
       return persist(req, response, cfg, { ...changed, busy: false })
     }

@@ -1,0 +1,330 @@
+package tenant
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"pharmamatch/core/internal/platform/db"
+	q "pharmamatch/core/internal/platform/db/queries"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type Service struct {
+	Store     *db.Store
+	CursorKey []byte
+}
+type Request struct {
+	User                                                   db.Identity
+	Operation, Tenant, ID, Key, RequestID, TraceID, Cursor string
+	Version                                                int64
+	Limit                                                  int32
+	Body                                                   json.RawMessage
+}
+type Meta struct {
+	RequestID string  `json:"request_id"`
+	Version   int64   `json:"version"`
+	More      *bool   `json:"has_more,omitempty"`
+	Next      *string `json:"next_cursor,omitempty"`
+}
+type Result struct {
+	Status int    `json:"-"`
+	Data   any    `json:"data"`
+	Meta   Meta   `json:"meta"`
+	Replay []byte `json:"-"`
+}
+type Failure struct {
+	Code    string
+	Status  int
+	Current int64
+}
+
+func (f *Failure) Error() string          { return f.Code }
+func Problem(code string, n int) *Failure { return &Failure{Code: code, Status: n} }
+func classify(err error) *Failure {
+	var f *Failure
+	var pe *pgconn.PgError
+	switch {
+	case errors.As(err, &f):
+		return f
+	case errors.Is(err, db.ErrDenied):
+		return Problem("FORBIDDEN", 403)
+	case errors.Is(err, pgx.ErrNoRows):
+		return Problem("NOT_FOUND", 404)
+	case errors.As(err, &pe):
+		if pe.Code == "23505" {
+			return Problem("CONFLICT", 409)
+		}
+		if pe.Code == "23514" {
+			return Problem("INVALID", 422)
+		}
+	}
+	return Problem("UNAVAILABLE", 503)
+}
+func NewResult(r Request, data any, version int64) Result {
+	return Result{Status: 200, Data: data, Meta: Meta{RequestID: r.RequestID, Version: version}}
+}
+func (r Request) self() (Result, *Failure) {
+	var active any
+	grants := []db.Grant{}
+	perms := []string{}
+	for _, g := range r.User.Grants {
+		if !g.Active {
+			continue
+		}
+		grants = append(grants, g)
+		if g.ID == r.Tenant {
+			active = g.ID
+			perms = g.Permissions
+		}
+	}
+	if r.Tenant != "" && active == nil {
+		return Result{}, Problem("FORBIDDEN", 403)
+	}
+	return NewResult(r, map[string]any{"actor": map[string]string{"id": r.User.ID, "name": r.User.Name}, "permissions": perms, "activeOrganization": active, "memberships": grants}, 1), nil
+}
+func (s *Service) Execute(ctx context.Context, r Request) (Result, *Failure) {
+	if r.Operation == "getProfile" {
+		return r.self()
+	}
+	if r.Operation == "listOrganizations" {
+		return s.organizations(r)
+	}
+	if r.Operation == "selectOrganization" {
+		r.Tenant = r.ID
+	}
+	if r.Operation == "createOrganization" {
+		r.Tenant = uuid.NewSHA1(uuid.NameSpaceOID, []byte(r.User.ID+"."+r.Key)).String()
+	}
+	if _, err := uuid.Parse(r.Tenant); err != nil {
+		return Result{}, Problem("INVALID", 422)
+	}
+	var out Result
+	var denied *Failure
+	logDenial := func(tx *db.TenantTx, reason string) error {
+		if r.ID == "" {
+			return logEvent(ctx, tx, r, "denied", r.Tenant, max(r.Version, 1), reason)
+		}
+		return logEvent(ctx, tx, r, "denied", r.ID, max(r.Version, 1), reason)
+	}
+	auditDenial := func(tx *db.TenantTx) error {
+		denied = Problem("FORBIDDEN", 403)
+		return logDenial(tx, "Authorization denied")
+	}
+	perform := func(tx *db.TenantTx) error {
+		var err error
+		if r.Key != "" {
+			out, err = mutate(ctx, tx, r)
+		} else {
+			out, err = s.read(ctx, tx, r)
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			denied = Problem("NOT_FOUND", 404)
+			return logDenial(tx, "Resource unavailable")
+		}
+		return err
+	}
+	var err error
+	if r.Operation == "createOrganization" {
+		err = s.Store.Provision(ctx, r.User, r.Tenant, perform)
+	} else {
+		permission := ""
+		switch r.Operation {
+		case "editSettings", "createWarehouse", "editWarehouse", "createPolicy", "activatePolicy":
+			permission = "org.manage"
+		case "listMembers", "addMember", "editMember":
+			permission = "member.manage"
+		case "listAudit":
+			permission = "audit.read"
+		case "getSettings", "listPolicies", "listWarehouses", "selectOrganization":
+		default:
+			return Result{}, Problem("NOT_FOUND", 404)
+		}
+		err = s.Store.InTenant(ctx, r.User, r.Tenant, permission, r.Key != "", perform, auditDenial)
+	}
+	if err != nil {
+		return Result{}, classify(err)
+	}
+	return out, denied
+}
+func logEvent(ctx context.Context, t *db.TenantTx, r Request, action, id string, version int64, reason string) error {
+	diff, err := json.Marshal(map[string]any{"operation": r.Operation, "revision": version})
+	if err != nil {
+		return err
+	}
+	entity := "organization"
+	switch {
+	case action == "denied" && r.ID == "":
+		entity = "organization"
+	case strings.Contains(r.Operation, "Warehouse"):
+		entity = "warehouse"
+	case strings.Contains(r.Operation, "Member"):
+		entity = "membership"
+	case strings.Contains(r.Operation, "Policy"):
+		entity = "approval_policy"
+	}
+	return t.Queries().Record(ctx, q.RecordParams{TenantID: t.ID(), ActorID: r.User.ID, Action: action, Entity: entity, EntityID: id, Version: version, Reason: reason, Diff: diff, RequestID: r.RequestID, TraceID: r.TraceID})
+}
+func mutate(ctx context.Context, t *db.TenantTx, r Request) (Result, error) {
+	scope := q.RecallParams{TenantID: t.ID(), ActorID: r.User.ID, Route: r.Operation + "/" + r.ID, Key: r.Key}
+	x := t.Queries()
+	if err := x.LockKey(ctx, scope.TenantID+scope.ActorID+scope.Route+scope.Key); err != nil {
+		return Result{}, err
+	}
+	if err := x.ForgetExpired(ctx, q.ForgetExpiredParams(scope)); err != nil {
+		return Result{}, err
+	}
+	digest := sha256.Sum256(append([]byte(strconv.FormatInt(r.Version, 10)+":"), r.Body...))
+	old, err := x.Recall(ctx, scope)
+	if err == nil {
+		if !hmac.Equal(old.RequestHash, digest[:]) {
+			return Result{}, Problem("IDEMPOTENCY_CONFLICT", 409)
+		}
+		var replay struct {
+			Meta Meta `json:"meta"`
+		}
+		if err = json.Unmarshal(old.Response, &replay); err != nil {
+			return Result{}, err
+		}
+		return Result{Status: int(old.Status), Replay: old.Response, Meta: replay.Meta}, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return Result{}, err
+	}
+	item, err := change(ctx, t, r)
+	if err != nil {
+		return Result{}, err
+	}
+	var resource struct {
+		ID      string
+		Version int64
+	}
+	if err = json.Unmarshal(item, &resource); err != nil {
+		return Result{}, err
+	}
+	if resource.Version == 0 {
+		resource.Version = 1
+	}
+	action := r.Operation
+	if r.Operation == "editMember" {
+		var state struct{ Active bool }
+		if err = json.Unmarshal(item, &state); err != nil {
+			return Result{}, err
+		}
+		if !state.Active {
+			action = "revokeMember"
+		}
+	}
+	if err = logEvent(ctx, t, r, action, resource.ID, resource.Version, "Authorized "+action); err != nil {
+		return Result{}, err
+	}
+	result := NewResult(r, json.RawMessage(item), resource.Version)
+	if slices.Contains([]string{"createOrganization", "addMember", "createWarehouse", "createPolicy"}, r.Operation) {
+		result.Status = 201
+	}
+	wire, err := json.Marshal(result)
+	if err != nil {
+		return Result{}, err
+	}
+	err = x.Remember(ctx, q.RememberParams{TenantID: t.ID(), ActorID: r.User.ID, Route: scope.Route, Key: r.Key, RequestHash: digest[:], Response: wire, Status: int32(result.Status)})
+	return result, err
+}
+func (s *Service) sign(r Request, id string) string {
+	h := hmac.New(sha256.New, s.CursorKey)
+	h.Write([]byte(r.Tenant + "/" + r.User.ID + "/" + r.Operation + "/" + id))
+	return base64.RawURLEncoding.EncodeToString(append([]byte(id), h.Sum(nil)...))
+}
+func (s *Service) start(r Request) (string, *Failure) {
+	if r.Cursor == "" {
+		return uuid.Nil.String(), nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(r.Cursor)
+	if err != nil || len(raw) != 68 || !hmac.Equal([]byte(s.sign(r, string(raw[:36]))), []byte(r.Cursor)) {
+		return "", Problem("INVALID_CURSOR", 422)
+	}
+	return string(raw[:36]), nil
+}
+func (s *Service) page(r Request, items []json.RawMessage) (Result, error) {
+	more := len(items) > int(r.Limit)
+	out := NewResult(r, items, 1)
+	out.Meta.More = &more
+	if more {
+		var last struct{ ID string }
+		if err := json.Unmarshal(items[r.Limit-1], &last); err != nil {
+			return Result{}, err
+		}
+		cursor := s.sign(r, last.ID)
+		out.Meta.Next = &cursor
+		out.Data = items[:r.Limit]
+	}
+	return out, nil
+}
+func (s *Service) organizations(r Request) (Result, *Failure) {
+	after, bad := s.start(r)
+	if bad != nil {
+		return Result{}, bad
+	}
+	items := []json.RawMessage{}
+	for _, org := range r.User.Grants {
+		if org.Active && org.ID > after {
+			item, err := json.Marshal(map[string]any{"id": org.ID, "name": org.Name, "slug": org.Slug, "version": org.Version})
+			if err != nil {
+				return Result{}, classify(err)
+			}
+			items = append(items, item)
+		}
+	}
+	res, err := s.page(r, items)
+	if err != nil {
+		return Result{}, classify(err)
+	}
+	return res, nil
+}
+func (s *Service) read(ctx context.Context, t *db.TenantTx, r Request) (Result, error) {
+	x := t.Queries()
+	if r.Operation == "getSettings" {
+		raw, err := x.Settings(ctx, t.ID())
+		if err != nil {
+			return Result{}, err
+		}
+		var settings struct{ Version int64 }
+		if err = json.Unmarshal(raw, &settings); err != nil {
+			return Result{}, err
+		}
+		return NewResult(r, json.RawMessage(raw), settings.Version), nil
+	}
+	after, bad := s.start(r)
+	if bad != nil {
+		return Result{}, bad
+	}
+	params := q.ListWarehouseParams{AfterID: after, PageSize: r.Limit + 1}
+	var rows [][]byte
+	var err error
+	switch r.Operation {
+	case "listWarehouses":
+		rows, err = x.ListWarehouse(ctx, params)
+	case "listMembers":
+		rows, err = x.ListMember(ctx, q.ListMemberParams(params))
+	case "listPolicies":
+		rows, err = x.ListPolicy(ctx, q.ListPolicyParams(params))
+	case "listAudit":
+		rows, err = x.ListAudit(ctx, q.ListAuditParams(params))
+	default:
+		return Result{}, Problem("NOT_FOUND", 404)
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	items := make([]json.RawMessage, len(rows))
+	for i, row := range rows {
+		items[i] = row
+	}
+	return s.page(r, items)
+}

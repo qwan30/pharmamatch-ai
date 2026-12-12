@@ -1,0 +1,23 @@
+version: "2"
+linters:
+  enable: [revive, depguard, exhaustive]
+  settings:
+    revive:
+      rules:
+        - name: empty-block
+        - name: unreachable-code
+        - name: unnecessary-stmt
+    depguard:
+      rules:
+        handlers:
+          files: ["**/cmd/api/*.go", "**/handler/*.go", "**/handlers/*.go"]
+          deny:
+            - pkg: github.com/jackc/pgx/v5/pgxpool
+              desc: Use the tenant service
+        domain:
+          files: ["**/domain/*.go"]
+          deny:
+            - pkg: net/http
+              desc: HTTP belongs in the transport
+            - pkg: github.com/go-chi/chi
+              desc: Routing belongs in the transport

@@ -16,3 +16,6 @@ coverage/
 .mypy_cache/
 .DS_Store
 Thumbs.db
+.local/
+*.exe
+*.tsbuildinfo

@@ -1,6 +1,6 @@
 # PharmaMatch AI: Master Planning & CI/CD Suite (`docs/plan/`)
 
-> **Frontend update, 13 December 2026** | [The Next.js workspace](../../apps/web/README.md) runs locally with synthetic data. See the [frontend handoff](./12-frontend-handoff.md) for tested journeys and pending service integration. Hosted CI and full release verification remain open.
+> **WP01 local foundation, 13 December 2026** | [Run the connected application](./13-wp01-handoff.md) or [use the standalone frontend walkthrough](./12-frontend-handoff.md). Hosted baseline and foundation checks, merge and release verification are pending.
 > **Target Role Alignment:** Buymed (`thuocsi.vn`) Applied AI Engineer (Ho Chi Minh City).
 > **Engineering Standard:** Lauren Tan (`@poteto`) Poteto 5-Layer Pyramid + OpenClaw-inspired Smart Preflight CI/CD + `spec (5).md` Full-Release Specification + `design (2).md` BuyOps Visual Baseline.
 
@@ -34,6 +34,7 @@ Read in numerical order for a complete architecture-to-interview briefing, or ju
 | 10 | [10-plan-recheck.md](./10-plan-recheck.md) | Reviewer | Second review and remaining release blockers |
 | 11 | [11-wp01-implementation-instructions.md](./11-wp01-implementation-instructions.md) | Foundation team | WP01 entry checks, service contracts and warehouse acceptance tests |
 | 12 | [12-frontend-handoff.md](./12-frontend-handoff.md) | Frontend and integration teams | Local UI walkthrough, verification results and next steps |
+| 13 | [13-wp01-handoff.md](./13-wp01-handoff.md) | Engineering and verification | WP01 startup, access, local evidence and merge gates |
 
 ---
 

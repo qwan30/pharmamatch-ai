@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noUncheckedIndexedAccess": true, "incremental": false },
+  "include": [
+    "server/identity/**/*.ts",
+    "components/client.tsx",
+    "features/settings/**/*.tsx",
+    "lib/model.ts",
+    "lib/query/**/*.ts",
+    "lib/design/**/*.ts"
+  ]
+}

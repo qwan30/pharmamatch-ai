@@ -174,7 +174,13 @@ function Editor({ edit, close }: { edit: Edit; close: () => void }) {
             </label>
             <label className="field">
               {t("Location", "Vị trí")}
-              <input name="location" required minLength={2} maxLength={80} defaultValue={edit.item?.location} />
+              <input
+                name="location"
+                required
+                minLength={2}
+                maxLength={80}
+                defaultValue={edit.item?.location}
+              />
             </label>
           </div>
         )}
@@ -236,17 +242,18 @@ function Editor({ edit, close }: { edit: Edit; close: () => void }) {
 }
 export default function Settings() {
   const { t, w, actor, session, can } = useApp()
+  const manage = session.demo ? can("Admin") : !!w.permissions?.includes("org.manage")
   const [tab, select] = useState(session.demo ? "general" : "warehouse")
   const [edit, set] = useState<Edit | null>(null)
   const members = tab === "member",
     warehouses = tab === "warehouse"
   const policy = tab === "policy"
-  const items = [
+  const items = ([
     ["general", t("General", "Chung")],
     ["member", t("Members", "Thành viên")],
     ["warehouse", t("Warehouses", "Kho")],
     ["policy", t("Approval policies", "Chính sách duyệt")],
-  ].map(([value, label]) => ({ value, label }))
+  ] as const).map(([value, label]) => ({ value, label }))
   return (
     <>
       <PageHeader title={t("Settings", "Cài đặt")} subtitle={w.name} />
@@ -257,9 +264,11 @@ export default function Settings() {
         <>
           <div className="between">
             <h2>{items.find((i) => i.value === tab)?.label}</h2>
-            {can("Admin") && (
+            {manage && (
               <Button
-                onClick={() => set({ kind: members ? "member" : warehouses ? "warehouse" : "policy" } as Edit)}
+                onClick={() =>
+                  set({ kind: members ? "member" : warehouses ? "warehouse" : "policy" } as Edit)
+                }
               >
                 <Plus />
                 {members
@@ -291,7 +300,7 @@ export default function Settings() {
                         : t("Approvers", "Người duyệt")}
                   </th>
                   <th>{t("Status", "Trạng thái")}</th>
-                  {!policy && can("Admin") && <th>{t("Actions", "Thao tác")}</th>}
+                  {!policy && manage && <th>{t("Actions", "Thao tác")}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -313,7 +322,11 @@ export default function Settings() {
                         {actor.id === m.id ? (
                           t("You", "Bạn")
                         ) : (
-                          <Button size="sm" variant="outline" onClick={() => set({ kind: "member", item: m })}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => set({ kind: "member", item: m })}
+                          >
                             <Pencil />
                             {t("Edit", "Sửa")}
                           </Button>
@@ -334,7 +347,7 @@ export default function Settings() {
                       <td>
                         <Status value={h.active ? "ACTIVE" : "ARCHIVED"} />
                       </td>
-                      {can("Admin") && (
+                      {manage && (
                         <td>
                           <Button
                             size="sm"

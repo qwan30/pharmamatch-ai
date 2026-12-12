@@ -1,0 +1,24 @@
+[project]
+name = "pharmamatch-ai"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["fastapi>=0.120,<1", "uvicorn>=0.35,<1"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28",
+    "pytest>=8",
+    "ruff",
+    "pyright",
+    "openapi-spec-validator>=0.7",
+    "pyyaml>=6.0.2",
+    "jsonschema",
+    "types-jsonschema",
+    "httpx2>=2.18.1",
+]
+
+[tool.pyright]
+typeCheckingMode = "strict"
+include = ["app","tests"]
+[tool.pytest.ini_options]
+pythonpath = ["."]

@@ -1,5 +1,7 @@
 # PharmaMatch AI web
 
+Run [the WP01 stack](../../docs/plan/13-wp01-handoff.md) for sign-in, tenant switching, warehouses, settings, members, policies and audit backed by Go and PostgreSQL. The standalone instructions below cover the synthetic SQLite walkthrough.
+
 The default development server opens the Vietnamese approvals queue. The **EN** control changes the interface to English. Only the language preference is stored in local storage.
 
 ## Run locally

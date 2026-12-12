@@ -1,15 +1,17 @@
 "use client"
+import { tenantQueryKey } from "@/lib/query/keys"
 import { formatVnd } from "@/lib/design/money"
 import { useEffect, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, skipToken, useQuery, useQueryClient } from "@tanstack/react-query"
 import { X } from "lucide-react"
 import { AppContext, type Translate } from "@/lib/app"
 import type { Session, Workspace, Member, Result } from "@/lib/model"
 import { hasRole } from "@/lib/permissions"
 import { allowed } from "@/lib/navigation"
 import { roles } from "@/lib/labels"
+import { Foundation } from "@/features/settings/foundation"
 import { CreateOrganization } from "./organization"
 import { Shell } from "./shell"
 import { Brand, entries } from "./nav"
@@ -29,7 +31,7 @@ type Local = {
 type Toast = { message: string; error?: boolean; stale?: boolean }
 const channelName = "pm-session"
 function Content({ path }: { path: string }) {
-  const key = path.split("/")[1]
+  const key = path.split("/")[1] ?? ""
   if (key === "approvals") return <Approvals />
   if (["review", "documents", "catalog", "suppliers", "offers"].includes(key)) return <Records />
   if (["purchase-orders", "purchase-requests", "receipts", "invoices", "inventory"].includes(key))
@@ -52,20 +54,38 @@ function Provider() {
   const messages = useRef<BroadcastChannel | null>(null)
   const [toast, show] = useState<Toast | null>(null)
   const retry = useRef<{ body: string; key: string; version: number } | null>(null)
-  const query = useQuery<Local>({
-    queryKey: ["session"],
-    staleTime: Infinity,
-    retry: 1,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    queryFn: async ({ signal }) => {
+  const [activeTenantId, selectTenant] = useState("")
+  const [unavailable, setUnavailable] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    async function bootstrap() {
       const r = await fetch("/api/workspace" + (login ? "?login=1" : ""), { cache: "no-store", signal })
       if (!r.ok) throw new Error("WORKSPACE")
-      return r.json()
-    },
+      const result = (await r.json()) as Local
+      if (signal.aborted) return
+      const tenant = result.session.tenant
+      queryClient.setQueryData(tenantQueryKey(tenant, "workspace"), result.data)
+      queryClient.setQueryData(tenantQueryKey(tenant, "session"), result.session)
+      selectTenant(tenant)
+    }
+    void bootstrap().catch(() => {
+      if (!signal.aborted) setUnavailable(true)
+    })
+    return () => controller.abort()
+  }, [login, queryClient])
+  const { data: session } = useQuery<Local["session"]>({
+    queryKey: tenantQueryKey(activeTenantId, "session"),
+    queryFn: skipToken,
+    staleTime: Infinity,
   })
-  const session = query.data?.session
-  const w = query.data?.data
+  const keyForWorkspace = tenantQueryKey(activeTenantId, "workspace")
+  const { data: w } = useQuery<Local["data"]>({
+    queryKey: tenantQueryKey(activeTenantId, "workspace"),
+    enabled: false,
+    queryFn: skipToken,
+    staleTime: Infinity,
+  })
   const actor = session?.actor
   const locale = lang ?? w?.preferences?.locale ?? "vi"
   const t: Translate = (en, vi) => (locale === "vi" ? vi : en)
@@ -166,6 +186,9 @@ function Provider() {
       if (!r.ok) {
         if (r.status === 401 || (!session.demo && r.status === 403)) {
           hide(true)
+          await queryClient.cancelQueries()
+          queryClient.clear()
+          messages.current?.postMessage("changed")
           location.reload()
           return null
         }
@@ -179,6 +202,8 @@ function Provider() {
       }
       const { result, ...response } = value as Local
       if (context) {
+        await queryClient.cancelQueries()
+        queryClient.clear()
         messages.current?.postMessage("changed")
         location.replace(
           action === "logout"
@@ -189,7 +214,15 @@ function Provider() {
                 ? "/select-organization"
                 : "/dashboard",
         )
-      } else if (!result?.preview) queryClient.setQueryData(["session"], response)
+      } else if (!result?.preview && response.session) {
+        if (response.session.tenant !== session.tenant) {
+          queryClient.clear()
+          location.reload()
+          return null
+        }
+        queryClient.setQueryData(keyForWorkspace, response.data)
+        queryClient.setQueryData(tenantQueryKey(activeTenantId, "session"), response.session)
+      }
       return result ?? {}
     } catch {
       retry.current = { body, key, version }
@@ -204,7 +237,7 @@ function Provider() {
       lock.current = false
     }
   }
-  if (query.isError)
+  if (unavailable)
     return (
       <main className="load-page">
         <div className="panel stack auth-box">
@@ -216,7 +249,7 @@ function Provider() {
               "Kiểm tra kết nối và cấu hình máy chủ.",
             )}
           </p>
-          <Button onClick={() => void query.refetch()}>{t("Retry", "Thử lại")}</Button>
+          <Button onClick={() => location.reload()}>{t("Retry", "Thử lại")}</Button>
         </div>
       </main>
     )
@@ -272,7 +305,9 @@ function Provider() {
                     {session.profiles.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name} ·{" "}
-                        {m.roles.length > 1 ? t("All roles", "Mọi vai trò") : t(m.roles[0], roles[m.roles[0]])}
+                        {m.roles.length > 1
+                          ? t("All roles", "Mọi vai trò")
+                          : m.roles.map((role) => t(role, roles[role])).join(", ")}
                       </option>
                     ))}
                   </select>
@@ -281,7 +316,10 @@ function Provider() {
               <Button type="submit" disabled={pending}>
                 {path === "/invite" ? t("Accept invitation", "Chấp nhận lời mời") : t("Continue", "Tiếp tục")}
               </Button>
-              <Button variant="outline" onClick={() => router.push(path === "/invite" ? "/login" : "/invite")}>
+              <Button
+                variant="outline"
+                onClick={() => router.push(path === "/invite" ? "/login" : "/invite")}
+              >
                 {path === "/invite"
                   ? t("Back to sign in", "Quay lại đăng nhập")
                   : t("Use an invitation code", "Nhập mã mời")}
@@ -366,9 +404,13 @@ function Provider() {
           </div>
         </main>
       ) : !session.demo ? (
-        <main className="page-content">
+        <main className="page-content" data-query-scope={keyForWorkspace[1]}>
           <div className="between">
-            <Brand />
+            <div className="row">
+              <Brand />
+              <Badge tone="warning">{t("Simulation", "Mô phỏng")}</Badge>
+              <strong>{w.name}</strong>
+            </div>
             <div className="row">
               <Button variant="outline" onClick={() => router.push("/select-organization")}>
                 {t("Switch organization", "Chuyển tổ chức")}
@@ -381,7 +423,7 @@ function Provider() {
               </Button>
             </div>
           </div>
-          <Settings />
+          <Foundation key={w.id} />
         </main>
       ) : (
         <Shell>
@@ -395,7 +437,9 @@ function Provider() {
                   : t("Page not found", "Không tìm thấy trang")
               }
             >
-              <Button onClick={() => router.push("/dashboard")}>{t("Go to dashboard", "Về tổng quan")}</Button>
+              <Button onClick={() => router.push("/dashboard")}>
+                {t("Go to dashboard", "Về tổng quan")}
+              </Button>
             </Empty>
           )}
         </Shell>

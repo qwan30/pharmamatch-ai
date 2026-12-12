@@ -23,7 +23,7 @@ let base = "",
   refresh = "",
   revoked = false,
   refused = false
-const visits: { path: string; match?: string; key?: string }[] = []
+const visits: { path: string; match?: string; key?: string; requestId: string; trace: string }[] = []
 function token() {
   const segment = (data: unknown) => Buffer.from(JSON.stringify(data)).toString("base64url")
   const iat = Math.floor(Date.now() / 1000)
@@ -99,15 +99,26 @@ const fixture = createServer(async (req, res) => {
   }
   if (req.headers.authorization !== "Bearer " + access) return send({}, 401)
   visits.push({
+    requestId: String(req.headers["x-request-id"]),
+    trace: String(req.headers.traceparent),
     path: req.method + " " + url.pathname,
     key: String(req.headers["idempotency-key"]),
     match: req.headers["if-match"],
   })
+  if (!/^00-[a-f0-9]{32}-[a-f0-9]{16}-01$/.test(String(req.headers.traceparent))) return send({}, 400)
   if (url.pathname === "/api/v1/me")
     return send({
       data: {
         actor: { id: person, name: "Kim" },
-        memberships: [{ id: org, name: "North pharmacy", active: !refused, roles: ["Admin"] }],
+        memberships: [
+          {
+            id: org,
+            name: "North pharmacy",
+            active: !refused,
+            roles: ["Admin"],
+            permissions: ["org.manage"],
+          },
+        ],
       },
     })
   if (url.pathname === "/api/v1/organizations/" + org + "/select") return send({ data: { id: org } })
@@ -194,7 +205,13 @@ it("checks PKCE, refresh, tenant selection, preconditions and membership revocat
   expect(select.status).toBe(200)
   const active = cookieFrom(select)
   expect((await get(initial)).session.actor).toBeNull()
+  const start = visits.length
   const selected = await get(active)
+  const calls = visits.slice(start)
+  expect(calls.length).toBeGreaterThan(1)
+  expect(new Set(calls.map((call) => call.requestId)).size).toBe(1)
+  expect(new Set(calls.map((call) => call.trace.split("-")[1])).size).toBe(1)
+  expect(new Set(calls.map((call) => call.trace.split("-")[2])).size).toBe(calls.length)
   expect(selected.data.warehouses).toEqual([warehouse])
   const key = randomUUID()
   const headers = {
@@ -211,14 +228,15 @@ it("checks PKCE, refresh, tenant selection, preconditions and membership revocat
   expect((await patch({ "x-csrf-token": "wrong" })).status).toBe(403)
   expect((await patch({ "x-tenant": stranger })).status).toBe(403)
   expect((await patch({}, { ...edit, payload: { ...edit.payload, id: stranger } })).status).toBe(404)
-  expect(visits.filter((v) => v.path.startsWith("PATCH"))).toHaveLength(0)
+  expect(visits.filter((v) => v.path.startsWith("PATCH"))).toHaveLength(1)
   const updated = await patch()
   expect(updated.status).toBe(200)
   expect((await updated.json()).data.warehouses[0]).toMatchObject({ name: "West", version: 3 })
   expect(visits.find((v) => v.path.startsWith("PATCH"))).toMatchObject({ key, match: '"2"' })
   expect((await patch({ "idempotency-key": randomUUID() })).status).toBe(409)
   refused = true
-  expect([401, 403]).toContain((await patch()).status)
+  expect((await patch()).status).toBe(403)
+  expect(visits.at(-1)?.path).toBe("PATCH /api/v1/warehouses/" + warehouse.id)
   expect((await get(active)).session.actor).toBeNull()
   refused = false
 })
@@ -310,7 +328,7 @@ if (process.env.PM_IDENTITY_BUILD_TEST === "1") {
         await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Never committed")
         await button("Save").click()
         await button("Sign in with SSO").waitFor()
-        expect(visits.filter((v) => v.path.startsWith("PATCH"))).toHaveLength(before)
+        expect(visits.filter((v) => v.path.startsWith("PATCH"))).toHaveLength(before + 1)
         expect(warehouse.name).toBe("West Annex")
       } finally {
         refused = false

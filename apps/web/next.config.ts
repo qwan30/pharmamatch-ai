@@ -3,6 +3,7 @@ import type { NextConfig } from "next"
 const config: NextConfig = {
   devIndicators: false,
   reactStrictMode: true,
+  output: process.env.PM_STANDALONE === "1" ? "standalone" : undefined,
   poweredByHeader: false,
   experimental: { cpus: 3 },
   async headers() {

@@ -1,4 +1,5 @@
 import * as oidc from "openid-client"
+import { randomBytes, randomUUID } from "node:crypto"
 import type { NextRequest } from "next/server"
 import { check } from "@/lib/permissions"
 
@@ -29,6 +30,8 @@ export function settings(req: NextRequest) {
   const secure = origin.startsWith("https:")
   check(!secure || (issuer.protocol === "https:" && api.startsWith("https:")), "UNAVAILABLE", 503)
   return {
+    requestId: randomUUID(),
+    traceId: randomBytes(16).toString("hex"),
     origin,
     api,
     issuer,

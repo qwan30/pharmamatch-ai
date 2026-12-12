@@ -1,0 +1,99 @@
+name: pmwp01
+services:
+  postgres:
+    image: postgres:16.13-alpine@sha256:4e6e670bb069649261c9c18031f0aded7bb249a5b6664ddec29c013a89310d50
+    environment:
+      POSTGRES_DB: pharmamatch
+      POSTGRES_PASSWORD: ${PM_DB_PASSWORD:?}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["127.0.0.1:55431:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "pharmamatch"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  broker:
+    image: &redis redis:7.4.8-alpine@sha256:7aec734b2bb298a1d769fd8729f13b8514a41bf90fcdd1f38ec52267fbaa8ee6
+    command: ["redis-server","--maxmemory-policy","noeviction"]
+    healthcheck: &redishealth
+      test: ["CMD", "redis-cli","ping"]
+      interval: 3s
+      retries: 30
+  cache:
+    image: *redis
+    command: ["redis-server","--maxmemory","128mb","--maxmemory-policy","allkeys-lru"]
+    healthcheck: *redishealth
+  qdrant:
+    image: qdrant/qdrant:v1.16.3@sha256:0425e3e03e7fd9b3dc95c4214546afe19de2eb2e28ca621441a56663ac6e1f46
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    healthcheck:
+      test: ["CMD","bash","-ec","exec 3<>/dev/tcp/127.0.0.1/6333; printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3; grep -q '200 OK' <&3"]
+      interval: 5s
+      retries: 30
+  minio:
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r3@sha256:953d489a81cc4de7975f90e07202189c4325da39b0b92470b6a13c7ea99e36cd
+    environment:
+      MINIO_ROOT_USER: pm-local
+      MINIO_ROOT_PASSWORD: ${PM_MINIO_PASSWORD:?}
+      MINIO_DEFAULT_BUCKETS: pharmamatch
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://127.0.0.1:9000/minio/health/ready"]
+      interval: 4s
+      retries: 30
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.5.5@sha256:a7b0cb7a43a1235a61872883414d3f1d9a3ceac9df6e5907bd12202778a6265c
+    command: ["start-dev","--import-realm","--http-port=8180","--hostname=http://127.0.0.1:8180"]
+    volumes:
+      - ./.local/wp01/pharmamatch-realm.json:/opt/keycloak/data/import/pharmamatch-realm.json:ro
+    ports: ["127.0.0.1:8180:8180","127.0.0.1:8181:8181","127.0.0.1:3180:3180"]
+    healthcheck:
+      test: ["CMD","bash","-ec","exec 3<>/dev/tcp/127.0.0.1/8180; printf 'GET /realms/pharmamatch/.well-known/openid-configuration HTTP/1.0\\r\\nHost: 127.0.0.1:8180\\r\\n\\r\\n' >&3; read -r code <&3; [[ $$code == *200* ]]"]
+      interval: 5s
+      timeout: 5s
+      retries: 55
+  ai:
+    build: ./services/ai
+    ports: ["127.0.0.1:8182:8182"]
+    environment:
+      MODEL_MODE: stub
+      CALIBRATED_AUTO_ENABLED: "false"
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8182/health/ready')"]
+      interval: 5s
+      retries: 30
+  core:
+    build: ./services/core
+    network_mode: service:keycloak
+    environment:
+      DATABASE_URL: postgresql://pharmamatch_login:${PM_APP_PASSWORD:?}@postgres:5432/pharmamatch?sslmode=disable
+      CACHE_ADDRESS: cache:6379
+      PHARMAMATCH_OIDC_ISSUER: ${PHARMAMATCH_OIDC_ISSUER:?}
+      PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
+      PM_CURSOR_KEY: ${PM_CURSOR_KEY:?}
+    depends_on:
+      postgres: {condition: service_healthy}
+      cache: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","/api","health"]
+      interval: 4s
+      retries: 30
+  web:
+    build: ./apps/web
+    network_mode: service:keycloak
+    depends_on:
+      keycloak: {condition: service_healthy}
+    environment:
+      PHARMAMATCH_AUTH: oidc
+      PHARMAMATCH_DEMO: "0"
+      PHARMAMATCH_ORIGIN: ${PHARMAMATCH_ORIGIN:?}
+      PHARMAMATCH_CORE_ORIGIN: ${PHARMAMATCH_CORE_ORIGIN:?}
+      PHARMAMATCH_OIDC_ISSUER: ${PHARMAMATCH_OIDC_ISSUER:?}
+      PHARMAMATCH_OIDC_CLIENT_ID: pm-web
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3180/login').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      retries: 30
+volumes:
+  pgdata:

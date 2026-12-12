@@ -96,6 +96,7 @@ def _detect_manifests(repo_root: Path) -> tuple[dict[str, Any], list[str]]:
     has_e2e_files = any(
         _is_non_empty_file(repo_root / candidate)
         for candidate in (
+            ".agents/skills/verify-pharmamatch/scripts/journey.ts",
             "tests/e2e/playwright.config.ts",
             "tests/e2e/playwright.config.js",
             "apps/web/playwright.config.ts",

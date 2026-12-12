@@ -1,6 +1,6 @@
 # WP01 browser identity and warehouse integration
 
-Service mode connects the Next.js backend for frontend to an OpenID Connect issuer and the planned Go Core warehouse endpoints. The local SQLite simulator is excluded from this path. This checkout contains the browser adapter and a loopback test fixture. Running Keycloak, Go, PostgreSQL, and the WP01 evidence gate remains separate integration work.
+The [local WP01 stack](../../../docs/plan/13-wp01-handoff.md) runs the Next.js backend for frontend with Keycloak, Go Core and PostgreSQL. It keeps the SQLite simulator separate. The identity fixture at the end of this page checks the browser adapter in isolation.
 
 ## Configuration
 
@@ -10,13 +10,13 @@ Keep all configuration on the server. Register the exact callback URL `<PHARMAMA
 | -------------------------------- | -------------------------------------------------------------------- |
 | `PHARMAMATCH_AUTH`               | `oidc` selects this adapter. An unknown nonempty value fails closed. |
 | `PHARMAMATCH_DEMO`               | `0` disables local simulation. Service mode rejects `1`.             |
-| `PHARMAMATCH_ORIGIN`             | `http://127.0.0.1:3147` for a local browser                          |
-| `PHARMAMATCH_CORE_ORIGIN`        | `http://127.0.0.1:8081` without a path                               |
-| `PHARMAMATCH_OIDC_ISSUER`        | `http://127.0.0.1:8080/realms/pharmamatch`                           |
+| `PHARMAMATCH_ORIGIN`             | `http://127.0.0.1:3180` for a local browser                          |
+| `PHARMAMATCH_CORE_ORIGIN`        | `http://127.0.0.1:8181` without a path                               |
+| `PHARMAMATCH_OIDC_ISSUER`        | `http://127.0.0.1:8180/realms/pharmamatch`                           |
 | `PHARMAMATCH_OIDC_CLIENT_ID`     | Registered web client ID                                             |
 | `PHARMAMATCH_OIDC_CLIENT_SECRET` | Optional secret loaded from a server secret store                    |
 
-These addresses are illustrative. HTTP is limited to loopback. An HTTPS browser origin requires HTTPS services. The host and port must match the configured origin. Route requests through a trusted proxy that preserves the original host and protocol.
+These are the local Compose addresses. HTTP is limited to loopback. An HTTPS browser origin requires HTTPS services. The host and port must match the configured origin. Route requests through a trusted proxy that preserves the original host and protocol.
 
 ## Browser flow
 
@@ -28,9 +28,9 @@ These addresses are illustrative. HTTP is limited to loopback. An HTTPS browser 
 
 The session registry is process-local, capped at 256 pending flows and 256 active sessions. Restarting the process signs users out. Use one Next server for this adapter. A shared encrypted store, distributed request serialization, infrastructure rate limits, operational audit and production infrastructure verification remain deployment work. Provider access tokens refresh shortly before expiry when a refresh token is available.
 
-## Proposed Core wire contract
+## Core wire contract
 
-The WP01 endpoint names come from the project specification. The following concrete fields are integration assumptions pending the upstream Core OpenAPI definitions. Browser-supplied roles, credentials and tenant overrides are never forwarded. Core must validate the token and membership on every endpoint, enforce tenant isolation, authorize each read and write, store the audit trail and perform transactional idempotency and version checks.
+The [OpenAPI contract](../../../contracts/openapi/core.yaml) defines settings, membership, policy, audit, organization and warehouse operations. The server derives the organization and credentials from the verified session. Core checks membership and permission on every tenant request and records writes within the transaction.
 
 Each request carries a server-generated `X-Request-Id` and bearer token. Warehouse calls also carry `X-Organization-Id` from the server-side selected membership. IDs are UUIDs. A warehouse contains `id`, `code`, `name`, `location`, `active` and positive integer `version`.
 
@@ -38,7 +38,7 @@ Each request carries a server-generated `X-Request-Id` and bearer token. Warehou
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /me`                         | Return `data.actor` with `id` and `name`, and `data.memberships[]` with organization `id`, `name`, `active` and `roles[]` using the browser role enum. |
 | `POST /organizations/{id}/select` | Accept an empty JSON object, return `data.id` equal to the selected organization UUID.                                                                 |
-| `GET /warehouses`                 | Return the full authorized array in `data` and positive integer `meta.version`.                                                                        |
+| `GET /warehouses`                 | Return a page of authorized warehouses in `data` and positive integer `meta.version`.                                                                        |
 | `POST /warehouses`                | Accept the four editable fields and return the saved warehouse in `data`.                                                                              |
 | `PATCH /warehouses/{id}`          | Accept the four editable fields with a quoted warehouse revision in `If-Match`. Return the saved warehouse in `data`.                                  |
 

@@ -1,0 +1,7 @@
+{
+  "type": "urn:pharmamatch:error:forbidden",
+  "status": 403,
+  "title": "Forbidden",
+  "code": "FORBIDDEN",
+  "request_id": "13a9179c-c702-4c49-bc27-d589d98fd097"
+}

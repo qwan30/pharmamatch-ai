@@ -1,0 +1,207 @@
+import json
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DEST = ROOT / "contracts/generated"
+
+
+def write(name, lines):
+    file = DEST / name
+    file.parent.mkdir(exist_ok=True, parents=True)
+    file.write_text("\n".join(lines) + "\n", encoding="utf8", newline="\n")
+
+
+def typename(s, lang):
+    if "$ref" in s:
+        return s["$ref"].split("/")[-1]
+    if "const" in s:
+        return {"ts": json.dumps(s["const"]), "go": "string", "py": "str"}[lang]
+    if isinstance(s.get("type"), list):
+        return {"ts": "string | null", "go": "*string", "py": "str | None"}[lang]
+    if s["type"] == "array":
+        child = typename(s["items"], lang)
+        return {"ts": f"Array<{child}>", "go": f"[]{child}", "py": f"list[{child}]"}[
+            lang
+        ]
+    return {
+        "string": {"ts": "string", "go": "string", "py": "str"},
+        "integer": {"ts": "number", "go": "int64", "py": "int"},
+        "boolean": {"ts": "boolean", "go": "bool", "py": "bool"},
+        "object": {
+            "ts": "Record<string, unknown>",
+            "go": "map[string]any",
+            "py": "dict[str, object]",
+        },
+    }[s["type"]][lang]
+
+
+def generate(name):
+    spec = json.loads((ROOT / "contracts/openapi" / (name + ".yaml")).read_text())
+    ts = [
+        "export type Options = {headers?:HeadersInit,query?:URLSearchParams,signal?:AbortSignal}"
+    ]
+    py = [
+        "from __future__ import annotations",
+        "import json",
+        "from typing import TypedDict, NotRequired",
+        "from urllib.request import Request, urlopen",
+        "from urllib.parse import quote, urlencode",
+    ]
+    go = [
+        "// Code generated from OpenAPI. DO NOT EDIT.",
+        "package " + name,
+        'import ("context";"net/http";"net/url";"io";"strings")',
+    ]
+    methods = [(k, v, a) for k, ops in spec["paths"].items() for v, a in ops.items()]
+    if any("requestBody" in operation for _, _, operation in methods):
+        go.append('import ("encoding/json";"bytes")')
+    for model, schema in spec["components"]["schemas"].items():
+        ts.append(f"export type {model} = {{")
+        go.append("type " + model + " struct {")
+        py.append(f"\nclass {model}(TypedDict):")
+        if not schema["properties"]:
+            py.append("    pass")
+        for field, prop in schema["properties"].items():
+            opt = field not in schema.get("required", [])
+            ts.append(f"  {field}{'?' if opt else ''}: {typename(prop, 'ts')}")
+            go.append(
+                f'{field[0].upper() + field[1:]} {typename(prop, "go")} `json:"{field}{",omitempty" if opt else ""}"`'
+            )
+            typ = typename(prop, "py")
+            py.append(f"    {field}: " + (f"NotRequired[{typ}]" if opt else typ))
+        ts.append("}")
+        go.append("}")
+    ts.extend(["export class Client {", "  constructor(private base: string) {}"])
+    py.extend(
+        [
+            "\nclass Client:",
+            "    def __init__(self, base: str):",
+            "        self.base=base.rstrip('/')",
+        ]
+    )
+    go.append("type Client struct{Base string;HTTP *http.Client}")
+    for route, verb, op in methods:
+        url = spec["servers"][0]["url"].rstrip("/") + route
+        method = verb.upper()
+        handler = op["operationId"]
+        hasid = "{id}" in route
+        writeop = "requestBody" in op
+        schema = (
+            op["requestBody"]["content"]["application/json"]["schema"]["$ref"].split(
+                "/"
+            )[-1]
+            if writeop
+            else ""
+        )
+        args = (
+            (["id:string"] if hasid else [])
+            + ([f"body:{schema}"] if writeop else [])
+            + ["options:Options={}"]
+        )
+        ts.extend(
+            [
+                f"  {handler}({', '.join(args)}) {{",
+                '    const url=new URL(this.base.replace(/\\/$/,"")+`'
+                + url.replace("{id}", "${encodeURIComponent(id)}")
+                + "`)",
+                "    if(options.query) url.search=options.query.toString()",
+                "    const headers=new Headers(options.headers)",
+            ]
+        )
+        if writeop:
+            ts.append('    headers.set("Content-Type","application/json")')
+        ts.extend(
+            [
+                '    return fetch(url,{method:"'
+                + method
+                + '",headers,signal:options.signal,redirect:"error"'
+                + (",body:JSON.stringify(body)" if writeop else "")
+                + "})",
+                "  }",
+            ]
+        )
+        args = (
+            ["self"]
+            + (["id: str"] if hasid else [])
+            + ([f"body: {schema}"] if writeop else [])
+            + [
+                "*, headers: dict[str,str] | None=None, query: dict[str,str] | None=None"
+            ]
+        )
+        py.extend(
+            [
+                f"\n    def {handler}({', '.join(args)}):",
+                "        path="
+                + repr(url)
+                + ('.replace("{id}",quote(id,safe=""))' if hasid else ""),
+                '        url=self.base+path+("?"+urlencode(query) if query else "")',
+                "        data=" + ("json.dumps(body).encode()" if writeop else "None"),
+                '        request=Request(url,method="'
+                + method
+                + '",data=data,headers={"Content-Type":"application/json",**(headers or {})})',
+                "        with urlopen(request,timeout=10) as response:",
+                "            return json.load(response)",
+            ]
+        )
+        args = (
+            ["ctx context.Context"]
+            + (["id string"] if hasid else [])
+            + (["body " + schema] if writeop else [])
+            + ["headers http.Header", "query url.Values"]
+        )
+        go.extend(
+            [
+                "func(c Client) "
+                + handler[0].upper()
+                + handler[1:]
+                + "("
+                + ",".join(args)
+                + ")(*http.Response,error){",
+                "path:=" + json.dumps(url),
+            ]
+        )
+        if hasid:
+            go.append('path=strings.Replace(path,"{id}",url.PathEscape(id),1)')
+        go.extend(
+            ['if len(query)>0{path+="?"+query.Encode()}', "var content io.Reader"]
+        )
+        if writeop:
+            go.append(
+                "payload,err:=json.Marshal(body); if err!=nil{return nil,err}; content=bytes.NewReader(payload)"
+            )
+        go.extend(
+            [
+                'req,err:=http.NewRequestWithContext(ctx,"'
+                + method
+                + '",strings.TrimRight(c.Base,"/")+path,content);if err!=nil{return nil,err}',
+                "if headers!=nil{req.Header=headers.Clone()}",
+                'req.Header.Set("Content-Type","application/json")',
+                "return c.HTTP.Do(req)",
+                "}",
+            ]
+        )
+    ts.append("}")
+    write(f"typescript/{name}.ts", ts)
+    write(f"python/{name}.py", py)
+    write(f"go/{name}/client.go", go)
+
+
+if __name__ == "__main__":
+    write("go/go.mod", ["module pharmamatch/clients", "", "go 1.27.5"])
+    for service in ("core", "ai", "internal"):
+        generate(service)
+    subprocess.run(["gofmt", "-w", str(DEST / "go")], check=True)
+    subprocess.run(
+        [
+            "uv",
+            "run",
+            "--frozen",
+            "--project",
+            str(ROOT / "services/ai"),
+            "ruff",
+            "format",
+            str(DEST / "python"),
+        ],
+        check=True,
+    )

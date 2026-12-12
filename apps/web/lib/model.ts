@@ -243,6 +243,7 @@ export type Message = {
 export type Thread = { id: string; owner: string; title: string; messages: Message[] }
 export type Audit = { id: string; time: string; actor: string; action: string; target: string; reason: string }
 export type Workspace = {
+  permissions?: string[]
   invitations?: { member: Member; code: string; expires: number }[]
   preferences?: { locale: "en" | "vi"; tokens: number; concurrency: number }
   id: string
@@ -272,6 +273,7 @@ export type Workspace = {
 export type Actor = { qualified?: boolean; id: string; name: string; roles: Role[] }
 export type Session = components["schemas"]["Session"]
 export type Result = {
+  panel?: import("@/server/identity/foundation").PanelData
   invite?: string
   csv?: string
   id?: string

@@ -1,0 +1,17 @@
+{
+  "name": "verify-pharmamatch",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "verify": "node --experimental-strip-types scripts/verify.ts",
+    "test": "node --test scripts/scope.test.mjs"
+  },
+  "dependencies": {
+    "@playwright/test": "1.66.0",
+    "@axe-core/playwright": "4.14.1",
+    "typescript": "5.9.3",
+    "@types/node": "22.20.8"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "enabled_features": [
+    "auth-and-tenant-isolation"
+  ],
+  "scopes": {
+    "auth-and-tenant-isolation": "wp01-foundation"
+  },
+  "full_ready": false
+}

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 import { z } from "zod"
 import type { Member, Role, Session, Workspace } from "@/lib/model"
 import { roles } from "@/lib/labels"
@@ -13,6 +13,7 @@ const membership = z.object({
   id,
   name,
   active: z.boolean(),
+  permissions: z.array(z.string()),
   roles: z.array(z.enum(Object.keys(roles) as [Role, ...Role[]])),
 })
 const identity = z.object({
@@ -26,17 +27,28 @@ const warehouse = z.object({
   active: z.boolean(),
   version: revision,
 })
-const list = z.object({ data: z.array(warehouse), meta: z.object({ version: revision }) })
+const pageInfo = z.object({
+  version: revision,
+  has_more: z.boolean().optional(),
+  next_cursor: z.string().max(512).nullable().optional(),
+})
 const warehouseInput = warehouse
   .omit({ id: true, version: true })
   .extend({ id: id.optional(), version: revision.optional() })
   .strict()
 type Mutation = { method: "POST" | "PATCH"; body: object; key: string; version?: number }
 
-async function call(cfg: Settings, login: ServiceLogin, path: string, tenant: string, write?: Mutation) {
+export async function call(
+  cfg: Settings,
+  login: ServiceLogin,
+  path: string,
+  tenant: string,
+  write?: Mutation,
+) {
   const headers = new Headers({
     authorization: "Bearer " + login.access,
-    "x-request-id": randomUUID(),
+    "x-request-id": cfg.requestId,
+    traceparent: "00-" + cfg.traceId + "-" + randomBytes(8).toString("hex") + "-01",
     accept: "application/json",
   })
   if (tenant) headers.set("x-organization-id", tenant)
@@ -62,6 +74,8 @@ async function call(cfg: Settings, login: ServiceLogin, path: string, tenant: st
     case 409:
     case 412:
       throw new DomainError("STALE", 409)
+    case 429:
+      throw new DomainError("RATE_LIMIT", 429)
     case 400:
     case 422:
       throw new DomainError("INVALID", 422)
@@ -77,8 +91,8 @@ function parse<T>(schema: z.ZodType<T>, wire: unknown): T {
   return result.data
 }
 
-export async function profile(cfg: Settings, login: ServiceLogin) {
-  const { data } = parse(identity, await call(cfg, login, "me", ""))
+export async function profileForTenant(cfg: Settings, login: ServiceLogin) {
+  const { data } = parse(identity, await call(cfg, login, "me", login.tenant))
   check(!login.actorId || login.actorId === data.actor.id, "SESSION", 401)
   login.actorId = data.actor.id
   const orgs = data.memberships.filter((m) => m.active)
@@ -87,9 +101,29 @@ export async function profile(cfg: Settings, login: ServiceLogin) {
   const actor: Member = { ...data.actor, active: true, roles: current?.roles ?? [] }
   return { orgs, current, actor }
 }
+export async function pages<T>(cfg: Settings, login: ServiceLogin, path: string, schema: z.ZodType<T>) {
+  let cursor: string | undefined
+  const rows: T[] = []
+  let version = 1
+  const seen = new Set<string>()
+  do {
+    const pathWithCursor = path + "?limit=100" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")
+    const page = parse(
+      z.object({ data: z.array(schema), meta: pageInfo }),
+      await call(cfg, login, pathWithCursor, login.tenant),
+    )
+    rows.push(...page.data)
+    version = page.meta.version
+    if (!page.meta.has_more) break
+    cursor = page.meta.next_cursor ?? undefined
+    check(cursor && !seen.has(cursor) && seen.size < 100, "UNAVAILABLE", 503)
+    seen.add(cursor)
+  } while (cursor)
+  return { data: rows, meta: { version } }
+}
 export async function view(cfg: Settings, login: ServiceLogin) {
-  const { orgs, current, actor } = await profile(cfg, login)
-  const warehouses = current ? parse(list, await call(cfg, login, "warehouses", current.id)) : null
+  const { orgs, current, actor } = await profileForTenant(cfg, login)
+  const warehouses = current ? await pages(cfg, login, "warehouses", warehouse) : null
   const session: Session = {
     actor,
     orgs: orgs.map(({ id, name }) => ({ id, name })),
@@ -101,6 +135,7 @@ export async function view(cfg: Settings, login: ServiceLogin) {
   const data: Workspace = {
     id: login.tenant,
     name: current?.name ?? "",
+    permissions: current?.permissions ?? [],
     members: [actor],
     warehouses: warehouses?.data ?? [],
     version: warehouses?.meta.version ?? 0,
@@ -125,7 +160,7 @@ export async function view(cfg: Settings, login: ServiceLogin) {
 
 export async function selectOrg(cfg: Settings, login: ServiceLogin, payload: unknown, key: string) {
   const choice = z.strictObject({ id }).parse(payload)
-  const { orgs } = await profile(cfg, login)
+  const { orgs } = await profileForTenant(cfg, login)
   check(
     orgs.some((m) => m.id === choice.id),
     "FORBIDDEN",
@@ -142,20 +177,13 @@ export async function selectOrg(cfg: Settings, login: ServiceLogin, payload: unk
 
 export async function writeWarehouse(cfg: Settings, login: ServiceLogin, payload: unknown, key: string) {
   const { id: target, version, ...body } = warehouseInput.parse(payload)
-  const { session, data } = await view(cfg, login)
-  check(session.tenant && session.actor.roles.includes("Admin"), "FORBIDDEN", 403)
-  if (target) {
-    check(version, "PRECONDITION", 428)
-    check(
-      data.warehouses.some((w) => w.id === target),
-      "NOT_FOUND",
-      404,
-    )
-  } else check(version === undefined, "INVALID")
+  check(login.tenant, "FORBIDDEN", 403)
+  if (target) check(version, "PRECONDITION", 428)
+  else check(version === undefined, "INVALID")
   const endpoint = target ? "warehouses/" + target : "warehouses"
   const updated = parse(
     z.object({ data: warehouse }),
-    await call(cfg, login, endpoint, session.tenant, {
+    await call(cfg, login, endpoint, login.tenant, {
       method: target ? "PATCH" : "POST",
       body,
       key,

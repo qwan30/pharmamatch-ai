@@ -1,0 +1,148 @@
+package db
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"log/slog"
+	"pharmamatch/core/internal/platform/db/queries"
+	"slices"
+)
+
+type Store struct{ pool *pgxpool.Pool }
+
+func Open(ctx context.Context, dsn string) (*Store, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	return &Store{pool}, nil
+}
+func (s *Store) Close() { s.pool.Close() }
+func (s *Store) Ready(ctx context.Context) bool {
+	var ok bool
+	err := s.pool.QueryRow(ctx, "SELECT current_user='pharmamatch_login' AND NOT rolsuper AND NOT rolbypassrls AND NOT rolinherit AND to_regclass('public.warehouses') IS NOT NULL FROM pg_roles WHERE rolname=current_user").Scan(&ok)
+	return err == nil && ok
+}
+
+type Grant struct {
+	Slug        string   `json:"slug"`
+	Version     int64    `json:"version"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Active      bool     `json:"active"`
+	Roles       []string `json:"roles"`
+	Permissions []string `json:"permissions"`
+}
+
+func Permissions(roles []string) []string {
+	if slices.Contains(roles, "Admin") {
+		return []string{"org.manage", "member.manage", "audit.read"}
+	}
+	if slices.Contains(roles, "Auditor") {
+		return []string{"audit.read"}
+	}
+	return []string{}
+}
+
+type Identity struct {
+	ID, Name, Issuer string
+	Grants           []Grant
+}
+
+func (s *Store) Identity(ctx context.Context, iss, subject string) (Identity, error) {
+	user := Identity{Issuer: iss}
+	var data []byte
+	err := s.pool.QueryRow(ctx, "SELECT uid::text,display_name,grants FROM pm_identity($1,$2)", iss, subject).Scan(&user.ID, &user.Name, &data)
+	if err != nil {
+		return user, err
+	}
+	if err = json.Unmarshal(data, &user.Grants); err != nil {
+		return user, err
+	}
+	for i, g := range user.Grants {
+		user.Grants[i].Permissions = Permissions(g.Roles)
+	}
+	return user, nil
+}
+func (u Identity) Membership(id string) (Grant, bool) {
+	for _, g := range u.Grants {
+		if g.ID == id {
+			return g, true
+		}
+	}
+	return Grant{}, false
+}
+
+type TenantTx struct {
+	raw    pgx.Tx
+	q      *queries.Queries
+	tenant string
+}
+
+func (t *TenantTx) Queries() *queries.Queries { return t.q }
+func (t *TenantTx) ID() string                { return t.tenant }
+func (t *TenantTx) Invitee(ctx context.Context, issuer, email string) (string, string, error) {
+	var id, name string
+	err := t.raw.QueryRow(ctx, "SELECT uid::text,display_name FROM pm_invitee($1,$2)", issuer, email).Scan(&id, &name)
+	return id, name, err
+}
+
+var ErrDenied = errors.New("access denied")
+
+type Operation func(*TenantTx) error
+
+func (s *Store) InTenant(ctx context.Context, user Identity, id string, permission string, mutation bool, allowed, denied Operation) error {
+	grant, exists := user.Membership(id)
+	if !exists {
+		return ErrDenied
+	}
+	return s.scoped(ctx, id, func(t *TenantTx) error {
+		if mutation {
+			if _, e := t.q.OrgLock(ctx, id); e != nil {
+				return e
+			}
+		}
+		member, e := t.q.CheckMember(ctx, user.ID)
+		if e != nil {
+			return e
+		}
+		if !grant.Active || member.Status != "ACTIVE" || permission != "" && !slices.Contains(Permissions(member.Roles), permission) {
+			return denied(t)
+		}
+		return allowed(t)
+	})
+}
+
+func (s *Store) Provision(ctx context.Context, user Identity, id string, fn Operation) error {
+	for _, g := range user.Grants {
+		if g.Active && slices.Contains(g.Permissions, "org.manage") {
+			return s.scoped(ctx, id, fn)
+		}
+	}
+	return ErrDenied
+}
+
+func (s *Store) scoped(ctx context.Context, id string, fn Operation) error {
+	tx, e := s.pool.Begin(ctx)
+	if e != nil {
+		return e
+	}
+	defer func() {
+		if err := tx.Rollback(context.Background()); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+			slog.Error("transaction rollback failed")
+		}
+	}()
+	if _, e = tx.Exec(ctx, "SET LOCAL ROLE pharmamatch_app"); e != nil {
+		return e
+	}
+	if _, e = tx.Exec(ctx, "SELECT set_config('app.current_tenant_id',$1,true)", id); e != nil {
+		return e
+	}
+	if e = fn(&TenantTx{tx, queries.New(tx), id}); e != nil {
+		return e
+	}
+	return tx.Commit(ctx)
+}

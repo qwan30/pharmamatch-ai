@@ -1,0 +1,126 @@
+import json
+import os
+import secrets
+from pathlib import Path
+from subprocess import run
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "artifacts/wp01"
+OUT.mkdir(parents=True, exist_ok=True)
+ENV = ROOT / ".env.wp01"
+USERS = {
+    "buyer": "10000000-0000-4000-8000-000000000001",
+    "manager": "10000000-0000-4000-8000-000000000002",
+    "admin": "10000000-0000-4000-8000-000000000003",
+    "south": "10000000-0000-4000-8000-000000000004",
+    "invite": "10000000-0000-4000-8000-000000000005",
+}
+
+
+def configure():
+    defaults = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    if not ENV.exists():
+        with ENV.open("x", encoding="utf-8", newline="\n") as f:
+            for entry in defaults:
+                f.write(
+                    entry
+                    + (secrets.token_hex(32) if entry.endswith("=") else "")
+                    + "\n"
+                )
+    env = dict(
+        line.split("=", 1) for line in ENV.read_text().splitlines() if "=" in line
+    )
+    for entry in defaults:
+        key, expected = entry.split("=", 1)
+        if (expected and env.get(key) != expected) or (
+            not expected and len(env.get(key, "")) < 32
+        ):
+            raise ValueError("Check local WP01 configuration for " + key)
+    os.environ.update(env)
+    for user, key, name in [
+        ("postgres", "PM_DB_PASSWORD", "MIGRATION_URL"),
+        ("pharmamatch_login", "PM_APP_PASSWORD", "INTEGRATION_URL"),
+    ]:
+        os.environ[name] = (
+            f"postgresql://{user}:{env[key]}@127.0.0.1:55431/pharmamatch?sslmode=disable"
+        )
+    return env
+
+
+def realm():
+    env = configure()
+    web = env["PHARMAMATCH_ORIGIN"]
+    client = {
+        "clientId": "pm-web",
+        "publicClient": True,
+        "enabled": True,
+        "protocol": "openid-connect",
+        "standardFlowEnabled": True,
+        "directAccessGrantsEnabled": False,
+        "redirectUris": [web + "/api/auth/callback"],
+        "attributes": {"pkce.code.challenge.method": "S256"},
+    }
+    probe = {
+        "clientId": "pm-integration",
+        "publicClient": True,
+        "enabled": True,
+        "standardFlowEnabled": False,
+        "directAccessGrantsEnabled": True,
+        "protocol": "openid-connect",
+    }
+    for config in (client, probe):
+        config["protocolMappers"] = [
+            {
+                "name": "core",
+                "protocol": "openid-connect",
+                "protocolMapper": "oidc-audience-mapper",
+                "config": {
+                    "included.custom.audience": "pm-core",
+                    "access.token.claim": "true",
+                    "id.token.claim": "false",
+                },
+            }
+        ]
+    data = {
+        "realm": "pharmamatch",
+        "enabled": True,
+        "sslRequired": "none",
+        "registrationAllowed": False,
+        "accessTokenLifespan": 300,
+        "clients": [client, probe],
+        "users": [
+            {
+                "id": uid,
+                "username": name,
+                "email": name + "@example.invalid",
+                "emailVerified": True,
+                "enabled": True,
+                "firstName": name.title(),
+                "lastName": "Synthetic",
+                "credentials": [
+                    {
+                        "type": "password",
+                        "temporary": False,
+                        "value": env["PM_USER_PASSWORD"],
+                    }
+                ],
+            }
+            for name, uid in USERS.items()
+        ],
+    }
+    folder = ROOT / ".local/wp01"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "pharmamatch-realm.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def compose(*args, **options):
+    return run(
+        ["docker", "compose", "-p", "pmwp01", "--env-file", str(ENV), *args],
+        cwd=ROOT,
+        check=True,
+        **options,
+    )
+
+
+if __name__ == "__main__":
+    realm()
