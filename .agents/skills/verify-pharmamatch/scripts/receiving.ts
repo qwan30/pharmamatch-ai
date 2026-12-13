@@ -173,7 +173,7 @@ export async function receivingJourney(
         await page.goto(SITE + "/receiving")
         await button("Create receipt", "Tạo phiếu nhập").click()
         const form = page.getByRole("dialog")
-        const dispositions = form.getByLabel(t("Disposition", "Kiểm định"), { exact: true })
+        const dispositions = form.locator("select[name^=disp_]")
         await expect(dispositions.first()).toHaveValue("ACCEPTED")
         for (const [index, disposition] of (await dispositions.all()).entries()) {
           await form.getByLabel(t("Lot number", "Số lô"), { exact: true }).nth(index).fill("QA-" + Date.now() + "-" + index)
