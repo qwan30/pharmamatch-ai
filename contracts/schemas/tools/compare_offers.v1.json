@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "compare_offers",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "skuId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "qtyPacks": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000
+    },
+    "warehouseId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "skuId",
+    "qtyPacks",
+    "warehouseId"
+  ]
+}

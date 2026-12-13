@@ -280,6 +280,18 @@ export type AiIndexRebuildReport = {
   checksum: string
   preservedPrevious: boolean
 }
+export type RunCopilotTurnInput = {
+  turnId: string
+  message: string
+  locale: string
+  toolGrant: string
+  allowedTools: Array<string>
+  deadline: string
+}
+export type CopilotPlanResult = {
+  outcome: string
+  steps: number
+}
 export class Client {
   constructor(private base: string) {}
   ailive(options:Options={}) {
@@ -324,6 +336,13 @@ export class Client {
   }
   rebuildAiCatalogIndex(body:AiIndexRebuildRequest, options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/ai/v1/index/rebuild`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  runCopilotTurn(body:RunCopilotTurnInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/internal/v1/copilot/turn`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     headers.set("Content-Type","application/json")

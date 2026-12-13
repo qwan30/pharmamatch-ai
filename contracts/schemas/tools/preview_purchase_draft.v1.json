@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "preview_purchase_draft",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "warehouseId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "supplierId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "skuId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skuRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "offerRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "qtyPacks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          }
+        },
+        "required": [
+          "skuId",
+          "skuRevisionId",
+          "offerRevisionId",
+          "qtyPacks"
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 20
+    },
+    "requestId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "warehouseId",
+    "supplierId",
+    "lines"
+  ]
+}

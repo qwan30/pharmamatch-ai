@@ -417,6 +417,21 @@ export type IndexGenerationPromoted = {
   preservedPrevious: boolean
   reason: string | null
 }
+export type CopilotToolInput = {
+  arguments: Record<string, unknown>
+}
+export type CopilotToolSource = {
+  label: string
+  href: string
+  asOf: string
+}
+export type CopilotToolResult = {
+  asOf: string
+  data: Record<string, unknown>
+  sourceRefs: Array<CopilotToolSource>
+  warnings: Array<string>
+  truncated: boolean
+}
 export class Client {
   constructor(private base: string) {}
   internalready(options:Options={}) {
@@ -509,6 +524,13 @@ export class Client {
   }
   promoteCatalogIndexGeneration(generationId:string, body:IndexGenerationPromoteInput, options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/internal/v1/catalog/index/generations/${encodeURIComponent(generationId)}/promote`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  runCopilotTool(toolName:string, body:CopilotToolInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/internal/v1/copilot/tools/${encodeURIComponent(toolName)}`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     headers.set("Content-Type","application/json")

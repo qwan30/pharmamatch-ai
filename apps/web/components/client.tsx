@@ -24,6 +24,7 @@ const Catalog = dynamic(() => import("./catalog"))
 const Documents = dynamic(() => import("./documents"))
 const Review = dynamic(() => import("./review"))
 const Procurement = dynamic(() => import("./procurement"))
+const Copilot = dynamic(() => import("./copilot"))
 const Fulfillment = dynamic(() => import("./fulfillment"))
 const Operations = dynamic(() => import("./operations"))
 const Reporting = dynamic(() => import("./reporting"))
@@ -494,6 +495,10 @@ function Provider() {
       ) : !session.demo && /^\/(dashboard|reports|audit)(\/|$)/.test(path) ? (
         <Shell>
           <Reporting key={w.id + path} />
+        </Shell>
+      ) : !session.demo && /^\/copilot(\/|$)/.test(path) && w.permissions?.includes("copilot.read") ? (
+        <Shell>
+          <Copilot key={w.id + path} />
         </Shell>
       ) : !session.demo ? (
         <main className="page-content" data-query-scope={keyForWorkspace[1]}>

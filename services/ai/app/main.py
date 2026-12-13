@@ -7,11 +7,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.routers.copilot import router as copilot_router
 from app.routers.tasks import extract_correlation, problem_response
 from app.routers.tasks import router as tasks_router
 
 app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 app.include_router(tasks_router)
+app.include_router(copilot_router)
 
 
 @app.exception_handler(RequestValidationError)

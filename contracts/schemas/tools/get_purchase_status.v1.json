@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "get_purchase_status",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "poId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "poId"
+  ]
+}

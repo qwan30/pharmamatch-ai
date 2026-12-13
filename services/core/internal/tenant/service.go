@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"net/url"
+	"pharmamatch/core/internal/copilot"
 	"pharmamatch/core/internal/events"
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
@@ -28,6 +29,7 @@ type Service struct {
 	Signer       *storage.Signer
 	PublicOrigin string
 	Hub          *events.Hub
+	Copilot      *copilot.Runner
 }
 type Request struct {
 	User                                                                db.Identity
@@ -168,6 +170,14 @@ func (s *Service) Execute(ctx context.Context, r Request) (Result, *Failure) {
 	}
 	if denied == nil && r.Operation == "createExport" {
 		s.export(r, out)
+	}
+	if denied == nil && r.Operation == "startCopilotTurn" && out.Replay == nil && s.Copilot != nil {
+		if wire, ok := out.Data.(json.RawMessage); ok {
+			var turn copilot.Turn
+			if json.Unmarshal(wire, &turn) == nil && turn.ID != "" {
+				s.Copilot.Start(r.User, r.Tenant, turn.ThreadID, turn.ID, r.RequestID, r.Traceparent)
+			}
+		}
 	}
 	if denied == nil && s.Hub != nil {
 		for _, ev := range emitted {

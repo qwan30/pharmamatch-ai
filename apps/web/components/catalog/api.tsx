@@ -14,7 +14,7 @@ type Change = {
   path: string
   body: object
   version?: number
-  method?: "POST" | "PATCH"
+  method?: "POST" | "PATCH" | "DELETE"
 }
 export class Problem extends Error {
   constructor(

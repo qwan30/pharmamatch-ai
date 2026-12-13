@@ -10,6 +10,7 @@ import (
 
 	"pharmamatch/core/internal/aiusage"
 	"pharmamatch/core/internal/catalog"
+	"pharmamatch/core/internal/copilot"
 	"pharmamatch/core/internal/documents"
 	"pharmamatch/core/internal/events"
 	"pharmamatch/core/internal/inventory"
@@ -137,6 +138,16 @@ var MasterRoutes = []Route{
 	{"POST", "/jobs/{id}/retry", "retryJob", "job.retry", "", 202, true},
 	{"POST", "/jobs/{id}/cancel", "cancelJob", "job.retry", "", 200, true},
 	{"GET", "/ai/usage", "listAiUsage", "audit.read", "day stage", 200, false},
+	{"GET", "/copilot/threads", "listCopilotThreads", "copilot.read", "", 200, false},
+	{"POST", "/copilot/threads", "createCopilotThread", "copilot.read", "", 201, false},
+	{"GET", "/copilot/threads/{id}", "getCopilotThread", "copilot.read", "", 200, false},
+	{"DELETE", "/copilot/threads/{id}", "deleteCopilotThread", "copilot.read", "", 200, true},
+	{"POST", "/copilot/threads/{id}/messages", "startCopilotTurn", "copilot.read", "", 202, false},
+	{"GET", "/copilot/threads/{id}/turns/{mappingId}/events", "streamCopilotTurnEvents", "copilot.read", "", 200, false},
+	{"POST", "/copilot/threads/{id}/turns/{mappingId}/cancel", "cancelCopilotTurn", "copilot.read", "", 200, true},
+	{"GET", "/copilot/proposals/{id}", "getCopilotProposal", "copilot.read", "", 200, false},
+	{"POST", "/copilot/proposals/{id}/confirm", "confirmCopilotProposal", "procurement.write", "", 200, true},
+	{"POST", "/copilot/proposals/{id}/cancel", "cancelCopilotProposal", "copilot.read", "", 200, true},
 }
 
 func Master(op string) (Route, bool) {
@@ -182,6 +193,12 @@ func (r Request) master(ctx context.Context, t *db.TenantTx, after string, s *Se
 	switch {
 	case route.Path == "/dashboard" || strings.HasPrefix(route.Path, "/reports/"):
 		res, err := reporting.Run(ctx, t, req)
+		return res, nil, err
+	case strings.HasPrefix(route.Path, "/copilot/proposals/"):
+		res, err := copilot.ProposalCommand(ctx, t, req)
+		return res, nil, err
+	case strings.HasPrefix(route.Path, "/copilot/threads"):
+		res, err := copilot.ThreadCommand(ctx, t, req)
 		return res, nil, err
 	case strings.HasPrefix(route.Path, "/goods-receipts"):
 		return receiving.Run(ctx, t, req, r.Traceparent)

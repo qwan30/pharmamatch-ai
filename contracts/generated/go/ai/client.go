@@ -294,6 +294,18 @@ type AiIndexRebuildReport struct {
 	Checksum            string `json:"checksum"`
 	PreservedPrevious   bool   `json:"preservedPrevious"`
 }
+type RunCopilotTurnInput struct {
+	TurnId       string   `json:"turnId"`
+	Message      string   `json:"message"`
+	Locale       string   `json:"locale"`
+	ToolGrant    string   `json:"toolGrant"`
+	AllowedTools []string `json:"allowedTools"`
+	Deadline     string   `json:"deadline"`
+}
+type CopilotPlanResult struct {
+	Outcome string `json:"outcome"`
+	Steps   int64  `json:"steps"`
+}
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -417,6 +429,27 @@ func (c Client) MatchDocumentRows(ctx context.Context, body MatchRequest, header
 }
 func (c Client) RebuildAiCatalogIndex(ctx context.Context, body AiIndexRebuildRequest, headers http.Header, query url.Values) (*http.Response, error) {
 	path := "/ai/v1/index/rebuild"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RunCopilotTurn(ctx context.Context, body RunCopilotTurnInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/internal/v1/copilot/turn"
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}

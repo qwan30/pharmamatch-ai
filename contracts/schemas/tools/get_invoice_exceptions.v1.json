@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "get_invoice_exceptions",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "invoiceId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "invoiceId"
+  ]
+}
