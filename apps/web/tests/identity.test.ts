@@ -159,6 +159,7 @@ const fixture = createServer(async (req, res) => {
     })
   if (url.pathname === "/api/v1/organizations/" + org + "/select") return send({ data: { id: org } })
   if (req.headers["x-organization-id"] !== org || refused) return send({}, 403)
+  if (url.pathname === "/api/v1/suppliers" && req.method === "GET") return send({ code: "FORBIDDEN" }, 403)
   if (throttled) return send({}, 429)
   if (retryable > 0) {
     retryable--
@@ -483,12 +484,16 @@ it("expires a revoked catalog session without treating ordinary denials as sign-
     { action: "select", payload: { id: org } },
   )
   const cookie = cookieFrom(select)
-  const load = () =>
+  const load = (path = "/catalog/skus?brand=Synthetic") =>
     GET(
-      new NextRequest(base + "/api/master/catalog/skus?brand=Synthetic", {
+      new NextRequest(base + "/api/master" + path, {
         headers: { host: new URL(base).host, cookie, "x-tenant": org },
       }),
     )
+  const restricted = await load("/suppliers")
+  expect(restricted.status).toBe(403)
+  expect(restricted.headers.has("set-cookie")).toBe(false)
+  expect((await load()).status).toBe(200)
   try {
     refused = true
     const denied = await load()
