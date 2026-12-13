@@ -97,6 +97,9 @@ const reads = [
   "reports/ai-quality",
   "audit-events",
   "warehouses",
+  "reports/exports",
+  "reports/exports/:id",
+  "reports/exports/:id/download-url",
   "copilot/threads",
   "copilot/threads/:id",
   "copilot/proposals/:id",
@@ -105,6 +108,7 @@ const creates = [
   ...lists,
   "catalog/imports",
   "catalog/exports",
+  "reports/exports",
   "catalog/index/rebuild",
   "offers/compare",
   "documents/upload-url",
@@ -113,8 +117,8 @@ const creates = [
   "copilot/threads/:id/messages",
 ]
 const filters: Record<string, string[]> = {
-  "reports/procurement": ["from", "to", "warehouseId", "supplierId", "status"],
-  "reports/ai-quality": ["from", "to"],
+  "reports/procurement": ["startDate", "endDate", "warehouseId", "supplierId", "status"],
+  "reports/ai-quality": ["startDate", "endDate"],
   "catalog/aliases": ["skuId"],
   offers: ["skuId", "supplierId"],
   documents: ["status", "declaredType", "supplierId", "q"],

@@ -492,7 +492,7 @@ function Provider() {
         <Shell>
           <Operations key={w.id + path} />
         </Shell>
-      ) : !session.demo && /^\/(dashboard|reports|audit)(\/|$)/.test(path) ? (
+      ) : !session.demo && /^\/(dashboard|reports|exports|audit)(\/|$)/.test(path) ? (
         <Shell>
           <Reporting key={w.id + path} />
         </Shell>

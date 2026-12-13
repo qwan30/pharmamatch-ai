@@ -1610,6 +1610,24 @@ type CopilotProposal struct {
 	RequiresExplicitConfirmation string              `json:"requiresExplicitConfirmation"`
 	PurchaseOrderId              string              `json:"purchaseOrderId,omitempty"`
 }
+type ReportExportInput struct {
+	Format      string `json:"format"`
+	StartDate   string `json:"startDate,omitempty"`
+	EndDate     string `json:"endDate,omitempty"`
+	WarehouseId string `json:"warehouseId,omitempty"`
+	SupplierId  string `json:"supplierId,omitempty"`
+	Status      string `json:"status,omitempty"`
+}
+type ReportExport struct {
+	Id            string            `json:"id"`
+	JobId         string            `json:"jobId"`
+	Version       int64             `json:"version"`
+	State         string            `json:"state"`
+	Filters       ReportExportInput `json:"filters"`
+	CreatedAt     string            `json:"createdAt"`
+	ExpiresAt     string            `json:"expiresAt"`
+	DownloadToken string            `json:"downloadToken,omitempty"`
+}
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -4243,6 +4261,94 @@ func (c Client) CancelCopilotProposal(ctx context.Context, proposalId string, bo
 	}
 	content = bytes.NewReader(payload)
 	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListReportExports(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/reports/exports"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CreateReportExport(ctx context.Context, body ReportExportInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/reports/exports"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetReportExport(ctx context.Context, id string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/reports/exports/{id}"
+	path = strings.Replace(path, "{id}", url.PathEscape(id), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetReportExportDownload(ctx context.Context, id string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/reports/exports/{id}/download-url"
+	path = strings.Replace(path, "{id}", url.PathEscape(id), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) DownloadReportExport(ctx context.Context, token string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/reports/download/{token}"
+	path = strings.Replace(path, "{token}", url.PathEscape(token), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
 	if err != nil {
 		return nil, err
 	}

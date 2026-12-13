@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"pharmamatch/core/internal/platform/spreadsheet"
 )
 
 const headerV1 = "skuCode,brand,genericName,familyCode,manufacturerCode,dosageForm,route,releaseType,provenance,status,components,pack,identifiers"
@@ -83,7 +85,7 @@ func TestCSVFormulaProtection(t *testing.T) {
 	for _, value := range []string{"=SUM(1,2)", " +1", "-2", "@CMD", "\tword", "\rword", "\nword", "\ufeff=4", " \x01X", "＝1"} {
 		var text strings.Builder
 		w := csv.NewWriter(&text)
-		if err := w.Write([]string{safeCSVText(value), safeCSVText("Nhãn A"), "12"}); err != nil {
+		if err := w.Write([]string{spreadsheet.SafeText(value), spreadsheet.SafeText("Nhãn A"), "12"}); err != nil {
 			t.Fatal(err)
 		}
 		w.Flush()

@@ -8,7 +8,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -66,16 +65,4 @@ func readCSV(data []byte) ([]spreadsheetRow, error) {
 		rows = append(rows, row)
 	}
 	return nil, errSpreadsheet
-}
-
-func safeCSVText(value string) string {
-	for _, ch := range value {
-		if unicode.IsControl(ch) || strings.ContainsRune("=+-@＝＋－＠", ch) {
-			return "'" + value
-		}
-		if !unicode.IsSpace(ch) && !unicode.Is(unicode.Cf, ch) {
-			break
-		}
-	}
-	return value
 }

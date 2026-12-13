@@ -23,6 +23,7 @@ import (
 	"pharmamatch/core/internal/events"
 	"pharmamatch/core/internal/jobs"
 	"pharmamatch/core/internal/platform/db"
+	"pharmamatch/core/internal/reporting"
 	"pharmamatch/core/internal/tenant"
 )
 
@@ -227,6 +228,19 @@ func (h handler) decodeInternalPost(r *http.Request, scope string, dst any) *ten
 	return nil
 }
 
+func (h handler) inWorkerJob(ctx context.Context, tenantID, jobID string, fn func(*db.TenantTx) error) error {
+	return h.service.Store.InSystemTenant(ctx, tenantID, func(tx *db.TenantTx) error {
+		job, err := tx.Queries().GetJob(ctx, jobID)
+		if err != nil {
+			return err
+		}
+		if job.Stage == reporting.ExportStage {
+			return tenant.Problem("FORBIDDEN", http.StatusForbidden)
+		}
+		return fn(tx)
+	})
+}
+
 func (h handler) internalJobClaim(w http.ResponseWriter, r *http.Request) {
 	var in jobs.ClaimInput
 	if bad := h.decodeInternalPost(r, "jobs.worker", &in); bad != nil {
@@ -252,14 +266,14 @@ func (h handler) internalJobClaim(w http.ResponseWriter, r *http.Request) {
 	var out jobs.ClaimResult
 	var version int64
 	var bad *tenant.Failure
-	err = h.service.Store.InSystemTenant(ctx, tenantID, func(tx *db.TenantTx) error {
+	err = h.inWorkerJob(ctx, tenantID, jobID, func(tx *db.TenantTx) error {
 		out, version, bad = jobs.Claim(ctx, tx, jobID, in)
 		if bad != nil {
 			return bad
 		}
 		return nil
 	})
-	if bad != nil {
+	if errors.As(err, &bad) {
 		fail(w, bad)
 		return
 	}
@@ -295,14 +309,14 @@ func (h handler) internalJobHeartbeat(w http.ResponseWriter, r *http.Request) {
 	var out jobs.LeaseView
 	var version int64
 	var bad *tenant.Failure
-	err = h.service.Store.InSystemTenant(ctx, tenantID, func(tx *db.TenantTx) error {
+	err = h.inWorkerJob(ctx, tenantID, jobID, func(tx *db.TenantTx) error {
 		out, version, bad = jobs.Heartbeat(ctx, tx, jobID, in)
 		if bad != nil {
 			return bad
 		}
 		return nil
 	})
-	if bad != nil {
+	if errors.As(err, &bad) {
 		fail(w, bad)
 		return
 	}
@@ -338,14 +352,14 @@ func (h handler) internalJobComplete(w http.ResponseWriter, r *http.Request) {
 	var out jobs.CompletionView
 	var version int64
 	var bad *tenant.Failure
-	err = h.service.Store.InSystemTenant(ctx, tenantID, func(tx *db.TenantTx) error {
+	err = h.inWorkerJob(ctx, tenantID, jobID, func(tx *db.TenantTx) error {
 		out, version, bad = jobs.Complete(ctx, tx, jobID, in, w.Header().Get("X-Request-Id"))
 		if bad != nil {
 			return bad
 		}
 		return nil
 	})
-	if bad != nil {
+	if errors.As(err, &bad) {
 		fail(w, bad)
 		return
 	}
@@ -382,14 +396,14 @@ func (h handler) internalJobFail(w http.ResponseWriter, r *http.Request) {
 	var version int64
 	var sseEv *events.Event
 	var bad *tenant.Failure
-	err = h.service.Store.InSystemTenant(ctx, tenantID, func(tx *db.TenantTx) error {
+	err = h.inWorkerJob(ctx, tenantID, jobID, func(tx *db.TenantTx) error {
 		out, version, sseEv, bad = jobs.Fail(ctx, tx, jobID, in, w.Header().Get("X-Request-Id"))
 		if bad != nil {
 			return bad
 		}
 		return nil
 	})
-	if bad != nil {
+	if errors.As(err, &bad) {
 		fail(w, bad)
 		return
 	}

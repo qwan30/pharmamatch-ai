@@ -2,21 +2,17 @@
 
 import Link from "next/link"
 import { useState } from "react"
-import { Results, useDirectory, useList, useResource } from "@/components/catalog/api"
+import { Results, useList, useResource } from "@/components/catalog/api"
 import { Grid } from "@/components/catalog/shared"
 import { servicePage } from "@/components/nav"
 import { Button, Empty, PageHeader } from "@/components/ui"
 import { useApp } from "@/lib/app"
-import type { AIQualityReport, Audit, DashboardSummary, ProcurementReport, Supplier, Warehouse } from "@/lib/core.generated"
+import type { AIQualityReport, Audit, DashboardSummary, ProcurementReport } from "@/lib/core.generated"
 import { formatVnd } from "@/lib/design/money"
-import { statuses } from "@/lib/labels"
+import { Exports } from "./exports"
+import { OrderFields } from "./fields"
 import "../catalog/catalog.css"
 import "./reporting.css"
-
-const orderStatuses = [
-  "DRAFT", "SUBMITTED", "APPROVED", "REJECTED", "DISPATCH_PENDING", "DISPATCHED",
-  "PARTIALLY_RECEIVED", "RECEIVED", "CLOSED", "CANCELLED",
-]
 
 type Metric = [label: string, value: number | string, href?: string]
 
@@ -25,6 +21,7 @@ export default function Reporting() {
   const [, section, page, extra] = path.split("/")
   if (!servicePage(section, w.permissions)) return <Empty title={t("Access restricted", "Không có quyền truy cập")} />
   if (section === "dashboard" && !page) return <Dashboard />
+  if (section === "exports" && !page) return <Exports />
   if (section === "audit" && !page) return <AuditLog />
   if (section === "reports" && !extra && (!page || page === "procurement" || page === "ai-quality")) {
     return <Reports requested={page} />
@@ -97,41 +94,15 @@ function Reports({ requested }: { requested: string | undefined }) {
 
 function ReportFilters({ procurement, apply }: { procurement?: boolean; apply: (filters: Record<string, string>) => void }) {
   const { t } = useApp()
-  const warehouses = useDirectory<Warehouse>("warehouses", {}, Boolean(procurement))
-  const suppliers = useDirectory<Supplier>("suppliers", {}, Boolean(procurement))
   return (
     <form className="report-filters panel" onSubmit={(event) => {
       event.preventDefault()
       const values = new FormData(event.currentTarget)
       apply(Object.fromEntries([...values].map(([name, value]) => [name, String(value)])))
     }} onReset={() => apply({})}>
-      <label className="field">{t("Start date (UTC)", "Từ ngày (UTC)")}<input type="date" name="from" min="1970-01-01" max="9999-12-31" /></label>
-      <label className="field">{t("End date (UTC)", "Đến ngày (UTC)")}<input type="date" name="to" min="1970-01-01" max="9999-12-31" /></label>
-      {procurement && (
-        <>
-          <label className="field">
-            {t("Warehouse", "Kho")}
-            <select name="warehouseId" disabled={warehouses.isLoading || Boolean(warehouses.error)}>
-              <option value="">{t("All warehouses", "Tất cả kho")}</option>
-              {warehouses.data?.map((value) => <option key={value.id} value={value.id}>{value.name}</option>)}
-            </select>
-          </label>
-          <label className="field">
-            {t("Supplier", "Nhà cung cấp")}
-            <select name="supplierId" disabled={suppliers.isLoading || Boolean(suppliers.error)}>
-              <option value="">{t("All suppliers", "Tất cả nhà cung cấp")}</option>
-              {suppliers.data?.map((value) => <option key={value.id} value={value.id}>{value.name}</option>)}
-            </select>
-          </label>
-          <label className="field">
-            {t("Order status", "Trạng thái đơn hàng")}
-            <select name="status">
-              <option value="">{t("All statuses", "Tất cả trạng thái")}</option>
-              {orderStatuses.map((value) => <option key={value} value={value}>{value === "DISPATCH_PENDING" ? t("Dispatch pending", "Chờ gửi") : t(statuses[value][0], statuses[value][1])}</option>)}
-            </select>
-          </label>
-        </>
-      )}
+      <label className="field">{t("Start date (UTC)", "Từ ngày (UTC)")}<input type="date" name="startDate" min="1970-01-01" max="9999-12-31" /></label>
+      <label className="field">{t("End date (UTC)", "Đến ngày (UTC)")}<input type="date" name="endDate" min="1970-01-01" max="9999-12-31" /></label>
+      {procurement && <OrderFields />}
       <div className="row">
         <Button type="submit">{t("Apply filters", "Áp dụng bộ lọc")}</Button>
         <Button type="reset" variant="outline">{t("Reset", "Đặt lại")}</Button>
@@ -149,8 +120,15 @@ function Procurement() {
     <section className="report-section" aria-labelledby="procurement-report">
       <h2 id="procurement-report">{t("Procurement activity", "Hoạt động mua hàng")}</h2>
       <ReportFilters procurement apply={apply} />
+      <div className="row report-actions">
+        <Link href={{ pathname: "/exports", query: { ...filters, startDate: data?.startDate, endDate: data?.endDate } }} className="link">{t("Export purchase orders", "Xuất đơn mua hàng")}</Link>
+        <Button variant="outline" onClick={() => window.print()} disabled={!data}>
+          {t("Print summary", "In tóm tắt")}
+        </Button>
+      </div>
       <Results query={report}>
         {data && <>
+          <p className="report-print-label">{t("SIMULATION · Synthetic procurement data", "MÔ PHỎNG · Dữ liệu mua hàng tổng hợp")}</p>
           <Period start={data.startDate} end={data.endDate} />
           <Metrics rows={[
             [t("Orders created", "Đơn hàng đã tạo"), data.orders],

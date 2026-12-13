@@ -1763,6 +1763,26 @@ class CopilotProposal(TypedDict):
     purchaseOrderId: NotRequired[str]
 
 
+class ReportExportInput(TypedDict):
+    format: str
+    startDate: NotRequired[str]
+    endDate: NotRequired[str]
+    warehouseId: NotRequired[str]
+    supplierId: NotRequired[str]
+    status: NotRequired[str]
+
+
+class ReportExport(TypedDict):
+    id: str
+    jobId: str
+    version: int
+    state: str
+    filters: ReportExportInput
+    createdAt: str
+    expiresAt: str
+    downloadToken: NotRequired[str]
+
+
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
@@ -4483,3 +4503,101 @@ class Client:
         )
         with urlopen(request, timeout=10) as response:
             return json.load(response)
+
+    def listReportExports(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/reports/exports"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def createReportExport(
+        self,
+        body: ReportExportInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/reports/exports"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getReportExport(
+        self,
+        id: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/reports/exports/{id}".replace("{id}", quote(id, safe=""))
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getReportExportDownload(
+        self,
+        id: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/reports/exports/{id}/download-url".replace(
+            "{id}", quote(id, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def downloadReportExport(
+        self,
+        token: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/reports/download/{token}".replace(
+            "{token}", quote(token, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return response.read()

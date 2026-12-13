@@ -23,9 +23,14 @@ import (
 	"pharmamatch/core/internal/outbox"
 	"pharmamatch/core/internal/platform/cache"
 	"pharmamatch/core/internal/platform/db"
+	"pharmamatch/core/internal/reporting"
+	"pharmamatch/core/internal/storage"
 )
 
+type exportTask struct{ tenantID, jobID string }
+
 type dispatcher struct {
+	exports         chan exportTask
 	store           *db.Store
 	hub             *events.Hub
 	aiURL           string
@@ -34,6 +39,7 @@ type dispatcher struct {
 	http            *http.Client
 	graceSeconds    int32
 	cooldownSeconds int32
+	objects         *storage.Client
 }
 
 func main() {
@@ -93,6 +99,7 @@ func run() error {
 	}
 	d := &dispatcher{
 		store:           store,
+		exports:         make(chan exportTask, 1),
 		hub:             hub,
 		aiURL:           aiURL,
 		workloadSecret:  []byte(secret),
@@ -100,6 +107,11 @@ func run() error {
 		http:            &http.Client{Timeout: 15 * time.Second},
 		graceSeconds:    graceSec,
 		cooldownSeconds: cooldownSec,
+		objects: storage.NewClient(storage.Config{
+			Endpoint:  envString("MINIO_ENDPOINT", "http://minio:9000"),
+			AccessKey: os.Getenv("MINIO_ACCESS_KEY"), SecretKey: os.Getenv("MINIO_SECRET_KEY"),
+			Bucket: envString("MINIO_BUCKET", "pharmamatch"),
+		}),
 	}
 
 	mux := http.NewServeMux()
@@ -134,6 +146,12 @@ func run() error {
 	reconcileTicker := time.NewTicker(time.Duration(reconcileSec) * time.Second)
 	defer reconcileTicker.Stop()
 
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		d.processExports(ctx)
+	}()
+	defer func() { cancel(); <-stopped }()
 	d.relayAll(ctx)
 	d.reconcileAll(ctx)
 
@@ -173,8 +191,8 @@ func (d *dispatcher) relayTenant(ctx context.Context, tenantID string) {
 	}
 	for _, ev := range claimed {
 		if ev.JobID != "" && ev.Queue != "" {
-			if err := d.dispatchToAI(ctx, tenantID, ev); err != nil {
-				slog.Warn("ai dispatch failed", "event_id", ev.EventID, "job_id", ev.JobID, "err", err)
+			if err := d.dispatch(ctx, tenantID, ev); err != nil {
+				slog.Warn("job dispatch failed", "event_id", ev.EventID, "job_id", ev.JobID, "err", err)
 				backoff := min(int32(30), max(int32(2), ev.Row.PublishAttempts*2))
 				_ = d.store.InSystemTenant(ctx, tenantID, func(tx *db.TenantTx) error {
 					return outbox.ReleaseForRetry(ctx, tx, ev.Row.ID, d.owner, backoff)
@@ -189,6 +207,31 @@ func (d *dispatcher) relayTenant(ctx context.Context, tenantID string) {
 			continue
 		}
 		d.hub.Publish(ctx, ev.SSE)
+	}
+}
+
+func (d *dispatcher) dispatch(ctx context.Context, tenantID string, ev outbox.ClaimedEvent) error {
+	if ev.Stage == reporting.ExportStage {
+		select {
+		case d.exports <- exportTask{tenantID, ev.JobID}:
+			return nil
+		default:
+			return fmt.Errorf("report worker busy")
+		}
+	}
+	return d.dispatchToAI(ctx, tenantID, ev)
+}
+
+func (d *dispatcher) processExports(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case task := <-d.exports:
+			if err := reporting.ProcessExport(ctx, d.store, d.objects, task.tenantID, task.jobID, d.owner); err != nil {
+				slog.Warn("export execution failed", "job_id", task.jobID, "err", err)
+			}
+		}
 	}
 }
 

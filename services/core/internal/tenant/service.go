@@ -191,6 +191,9 @@ func logEvent(ctx context.Context, t *db.TenantTx, r Request, action, id string,
 	if err != nil {
 		return err
 	}
+	if action == "createReportExport" {
+		diff = r.Body
+	}
 	entity := "organization"
 	if route, ok := Master(r.Operation); ok {
 		entity = route.Entity()

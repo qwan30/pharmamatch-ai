@@ -53,15 +53,15 @@ func readWindow(filters url.Values, now time.Time) (reportWindow, *command.Failu
 	end := now.Truncate(24 * time.Hour)
 	var err error
 	invalid := command.Problem("INVALID_FILTER", 422)
-	if filters.Has("to") {
-		end, err = time.Parse(time.DateOnly, filters.Get("to"))
+	if filters.Has("endDate") {
+		end, err = time.Parse(time.DateOnly, filters.Get("endDate"))
 		if err != nil {
 			return reportWindow{}, invalid
 		}
 	}
 	start := end.AddDate(0, 0, -29)
-	if filters.Has("from") {
-		start, err = time.Parse(time.DateOnly, filters.Get("from"))
+	if filters.Has("startDate") {
+		start, err = time.Parse(time.DateOnly, filters.Get("startDate"))
 		if err != nil {
 			return reportWindow{}, invalid
 		}

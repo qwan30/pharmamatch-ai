@@ -119,6 +119,10 @@ operations = {
     "/dashboard": "get",
     "/reports/procurement": "get",
     "/reports/ai-quality": "get",
+    "/reports/exports": "get post",
+    "/reports/exports/{id}": "get",
+    "/reports/exports/{id}/download-url": "get",
+    "/reports/download/{token}": "get",
 }
 internal_operations = {
     "/health/ready": "get",

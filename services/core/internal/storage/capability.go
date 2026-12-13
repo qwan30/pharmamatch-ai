@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	OpUpload   = "upload"
-	OpDownload = "download"
+	OpUpload         = "upload"
+	OpDownload       = "download"
+	OpReportDownload = "report-download"
 )
 
 var (
@@ -27,6 +28,7 @@ type Capability struct {
 	Op          string    `json:"op"`
 	TenantID    string    `json:"tid"`
 	DocumentID  string    `json:"did"`
+	ActorID     string    `json:"aid,omitempty"`
 	ObjectKey   string    `json:"key"`
 	ContentType string    `json:"ct,omitempty"`
 	Filename    string    `json:"fn,omitempty"`
@@ -63,10 +65,13 @@ func ValidateObjectKey(tenantID, key string) error {
 }
 
 func (s *Signer) Sign(c Capability) (string, error) {
-	if c.Op != OpUpload && c.Op != OpDownload {
+	if c.Op != OpUpload && c.Op != OpDownload && c.Op != OpReportDownload {
 		return "", ErrInvalidCapability
 	}
 	if uuid.Validate(c.TenantID) != nil || uuid.Validate(c.DocumentID) != nil {
+		return "", ErrInvalidCapability
+	}
+	if c.Op == OpReportDownload && uuid.Validate(c.ActorID) != nil {
 		return "", ErrInvalidCapability
 	}
 	if err := ValidateObjectKey(c.TenantID, c.ObjectKey); err != nil {
@@ -110,6 +115,9 @@ func (s *Signer) Verify(token, expectedOp string, now time.Time) (Capability, er
 		return zero, ErrInvalidCapability
 	}
 	if c.Op != expectedOp || uuid.Validate(c.TenantID) != nil || uuid.Validate(c.DocumentID) != nil {
+		return zero, ErrInvalidCapability
+	}
+	if c.Op == OpReportDownload && uuid.Validate(c.ActorID) != nil {
 		return zero, ErrInvalidCapability
 	}
 	if err := ValidateObjectKey(c.TenantID, c.ObjectKey); err != nil {

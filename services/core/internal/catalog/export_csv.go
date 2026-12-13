@@ -4,6 +4,8 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"strconv"
+
+	"pharmamatch/core/internal/platform/spreadsheet"
 )
 
 func writeCSVPage(writer *csv.Writer, rows [][]byte) (string, error) {
@@ -25,7 +27,7 @@ func writeCSVPage(writer *csv.Writer, rows [][]byte) (string, error) {
 		}
 		fields = append(fields, s.ID, strconv.FormatInt(s.Version, 10), strconv.FormatInt(s.Revision, 10), s.RevisionID, s.IdentitySignature)
 		for index, text := range fields {
-			fields[index] = safeCSVText(text)
+			fields[index] = spreadsheet.SafeText(text)
 		}
 		if err := writer.Write(fields); err != nil {
 			return "", err

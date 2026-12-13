@@ -159,6 +159,10 @@ services:
       AI_INTERNAL_URL: http://ai:8182
       DISPATCHER_POLL_MS: "1000"
       DISPATCHER_RECONCILE_SEC: "10"
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: pm-local
+      MINIO_SECRET_KEY: ${PM_MINIO_PASSWORD:?}
+      MINIO_BUCKET: pharmamatch
       DISPATCHER_REDRIVE_GRACE_SEC: "12"
       DISPATCHER_REDRIVE_COOLDOWN_SEC: "12"
     depends_on:

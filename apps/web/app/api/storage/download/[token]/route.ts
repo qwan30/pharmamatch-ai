@@ -4,7 +4,8 @@ import { z } from "zod"
 import { check } from "@/lib/permissions"
 import { failure, json } from "@/server/transport"
 import { settings } from "@/server/identity/config"
-import { lookup } from "@/server/identity/session"
+import { requestCore } from "@/server/identity/core"
+import { lookup, refresh } from "@/server/identity/session"
 
 export const dynamic = "force-dynamic"
 
@@ -32,13 +33,20 @@ async function handle(req: NextRequest, context: { params: Promise<{ token: stri
   const login = lookup(req, cfg)
   check(login, "SESSION", 401)
   check(login.tenant, "FORBIDDEN", 403)
+  const tenant = login.tenant
   const headerTenant = req.headers.get("x-tenant")
   if (headerTenant !== null) check(headerTenant === login.tenant, "FORBIDDEN", 403)
 
   const { token } = await context.params
   check(TOKEN_PATTERN.test(token), "INVALID", 400)
 
-  const response = await fetch(cfg.api + "/api/v1/documents/download/" + encodeURIComponent(token), {
+  const report = req.nextUrl.searchParams.get("kind") === "report"
+  if (report) {
+    await refresh(cfg, login)
+    check(lookup(req, cfg) === login && login.tenant === tenant, "FORBIDDEN", 403)
+  }
+  const response = report ? await requestCore(cfg, login, "reports/download/" + encodeURIComponent(token), tenant) :
+    await fetch(cfg.api + "/api/v1/documents/download/" + encodeURIComponent(token), {
     method: "GET",
     headers: {
       "x-request-id": cfg.requestId,
@@ -48,6 +56,10 @@ async function handle(req: NextRequest, context: { params: Promise<{ token: stri
     cache: "no-store",
     signal: AbortSignal.timeout(30000),
   })
+  if (report && (lookup(req, cfg) !== login || login.tenant !== tenant)) {
+    await response.body?.cancel()
+    check(false, "FORBIDDEN", 403)
+  }
   if (!response.ok) {
     const raw: unknown = await response.json().catch(() => null)
     const err = problem.safeParse(raw)

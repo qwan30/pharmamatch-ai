@@ -34,8 +34,12 @@ type Route struct {
 
 var MasterRoutes = []Route{
 	{"GET", "/dashboard", "listDashboard", "report.procurement.read", "", 200, false},
-	{"GET", "/reports/procurement", "listProcurementReport", "report.procurement.read", "from to warehouseId supplierId status", 200, false},
-	{"GET", "/reports/ai-quality", "listAIQualityReport", "report.ai.read", "from to", 200, false},
+	{"GET", "/reports/procurement", "listProcurementReport", "report.procurement.read", "startDate endDate warehouseId supplierId status", 200, false},
+	{"GET", "/reports/ai-quality", "listAIQualityReport", "report.ai.read", "startDate endDate", 200, false},
+	{"GET", "/reports/exports", "listReportExports", "report.procurement.read", "", 200, false},
+	{"POST", "/reports/exports", "createReportExport", "report.procurement.read", "", 202, false},
+	{"GET", "/reports/exports/{id}", "getReportExport", "report.procurement.read", "", 200, false},
+	{"GET", "/reports/exports/{id}/download-url", "getReportExportDownload", "report.procurement.read", "", 200, false},
 	{"GET", "/catalog/skus", "listSkus", "catalog.read", "q brand ingredient strength form manufacturer pack status quality", 200, false},
 	{"POST", "/catalog/skus", "createSku", "catalog.write", "", 201, false},
 	{"GET", "/catalog/skus/{id}", "getSku", "catalog.read", "", 200, false},
@@ -159,6 +163,9 @@ func Master(op string) (Route, bool) {
 	return Route{}, false
 }
 func (m Route) Entity() string {
+	if strings.HasPrefix(m.Path, "/reports/exports") {
+		return "report_export"
+	}
 	if strings.HasPrefix(m.Path, "/review/") {
 		return "review_task"
 	}
@@ -191,6 +198,9 @@ func (r Request) master(ctx context.Context, t *db.TenantTx, after string, s *Se
 	req := command.Request{Operation: r.Operation, Actor: r.User.ID, ID: r.ID, MappingID: r.MappingID, Version: r.Version, Revision: r.Revision, Limit: r.Limit, After: after, Filters: url.Values(r.Filters), Body: r.Body}
 	route, _ := Master(r.Operation)
 	switch {
+	case strings.HasPrefix(route.Path, "/reports/exports"):
+		res, err := reporting.Exports(ctx, t, req, s.Signer, r.RequestID, r.TraceID, r.Traceparent)
+		return res, nil, err
 	case route.Path == "/dashboard" || strings.HasPrefix(route.Path, "/reports/"):
 		res, err := reporting.Run(ctx, t, req)
 		return res, nil, err

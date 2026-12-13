@@ -69,6 +69,7 @@ func (h handler) routes() http.Handler {
 			m.MethodFunc(route.Method, route.Path, h.endpoint(route.Operation))
 		}
 		h.mountWP03Public(m)
+		m.Get("/reports/download/{token}", h.downloadReportContent)
 		m.Get("/me", h.endpoint("getProfile"))
 		m.Get("/organizations", h.endpoint("listOrganizations"))
 		m.Post("/organizations/{id}/select", h.endpoint("selectOrganization"))

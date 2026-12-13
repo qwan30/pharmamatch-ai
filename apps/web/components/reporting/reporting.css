@@ -29,3 +29,17 @@
 .report-filters {
   align-items: end;
 }
+.report-print-label {
+  display: none;
+}
+@media print {
+  .report-print-label {
+    display: block;
+    font-weight: 650;
+  }
+  .report-actions,
+  .report-filters,
+  .report-nav {
+    display: none;
+  }
+}
