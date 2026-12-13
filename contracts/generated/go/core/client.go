@@ -13,6 +13,45 @@ import (
 	"encoding/json"
 )
 
+type DashboardSummary struct {
+	AsOf                           string `json:"asOf"`
+	OpenPurchaseOrders             int64  `json:"openPurchaseOrders"`
+	PostedReceipts                 int64  `json:"postedReceipts"`
+	PurchaseOrdersAwaitingApproval int64  `json:"purchaseOrdersAwaitingApproval"`
+	InvoiceExceptions              int64  `json:"invoiceExceptions"`
+	ReviewBacklog                  int64  `json:"reviewBacklog"`
+	DocumentsReceived              int64  `json:"documentsReceived"`
+	NearExpiryLots                 int64  `json:"nearExpiryLots"`
+}
+type ProcurementReport struct {
+	AsOf                      string `json:"asOf"`
+	StartDate                 string `json:"startDate"`
+	EndDate                   string `json:"endDate"`
+	Orders                    int64  `json:"orders"`
+	OpenOrders                int64  `json:"openOrders"`
+	CommittedVnd              string `json:"committedVnd"`
+	PostedReceipts            int64  `json:"postedReceipts"`
+	ReceivedPacks             int64  `json:"receivedPacks"`
+	AcceptedMerchandiseNetVnd string `json:"acceptedMerchandiseNetVnd"`
+	AcceptedInvoices          int64  `json:"acceptedInvoices"`
+	InvoicedVnd               string `json:"invoicedVnd"`
+	Exceptions                int64  `json:"exceptions"`
+}
+type AIQualityReport struct {
+	AsOf                  string `json:"asOf"`
+	StartDate             string `json:"startDate"`
+	EndDate               string `json:"endDate"`
+	Documents             int64  `json:"documents"`
+	CurrentMatchDecisions int64  `json:"currentMatchDecisions"`
+	AutoMatched           int64  `json:"autoMatched"`
+	HumanReview           int64  `json:"humanReview"`
+	AiCalls               int64  `json:"aiCalls"`
+	InputTokens           string `json:"inputTokens"`
+	OutputTokens          string `json:"outputTokens"`
+	EstimatedCostMicroUsd string `json:"estimatedCostMicroUsd"`
+	P95ProviderLatencyMs  *int64 `json:"p95ProviderLatencyMs"`
+	Mode                  string `json:"mode"`
+}
 type Health struct {
 	Status string `json:"status"`
 }
@@ -1495,6 +1534,54 @@ type Client struct {
 	HTTP *http.Client
 }
 
+func (c Client) ListDashboard(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/dashboard"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListProcurementReport(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/reports/procurement"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListAIQualityReport(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/reports/ai-quality"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
 func (c Client) GetProfile(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
 	path := "/api/v1/me"
 	if len(query) > 0 {

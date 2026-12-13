@@ -10,6 +10,395 @@
     }
   ],
   "paths": {
+    "/dashboard": {
+      "get": {
+        "operationId": "listDashboard",
+        "summary": "Read DashboardSummary",
+        "description": "Tenant-scoped operational aggregates using authoritative PostgreSQL records.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DashboardSummary"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP10"
+      }
+    },
+    "/reports/procurement": {
+      "get": {
+        "operationId": "listProcurementReport",
+        "summary": "Read ProcurementReport",
+        "description": "Tenant-scoped operational aggregates using authoritative PostgreSQL records.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "warehouseId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "supplierId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DRAFT",
+                "SUBMITTED",
+                "APPROVED",
+                "REJECTED",
+                "DISPATCH_PENDING",
+                "DISPATCHED",
+                "PARTIALLY_RECEIVED",
+                "RECEIVED",
+                "CLOSED",
+                "CANCELLED"
+              ]
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ProcurementReport"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP10"
+      }
+    },
+    "/reports/ai-quality": {
+      "get": {
+        "operationId": "listAIQualityReport",
+        "summary": "Read AIQualityReport",
+        "description": "Tenant-scoped operational aggregates using authoritative PostgreSQL records.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AIQualityReport"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP10"
+      }
+    },
     "/me": {
       "get": {
         "operationId": "getProfile",
@@ -17085,6 +17474,197 @@
       }
     },
     "schemas": {
+      "DashboardSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "openPurchaseOrders": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "postedReceipts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "purchaseOrdersAwaitingApproval": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "invoiceExceptions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reviewBacklog": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "documentsReceived": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "nearExpiryLots": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "asOf",
+          "openPurchaseOrders",
+          "postedReceipts",
+          "purchaseOrdersAwaitingApproval",
+          "invoiceExceptions",
+          "reviewBacklog",
+          "documentsReceived",
+          "nearExpiryLots"
+        ]
+      },
+      "ProcurementReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "orders": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "openOrders": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "committedVnd": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "postedReceipts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "receivedPacks": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "acceptedMerchandiseNetVnd": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "acceptedInvoices": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "invoicedVnd": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "exceptions": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "asOf",
+          "startDate",
+          "endDate",
+          "orders",
+          "openOrders",
+          "committedVnd",
+          "postedReceipts",
+          "receivedPacks",
+          "acceptedMerchandiseNetVnd",
+          "acceptedInvoices",
+          "invoicedVnd",
+          "exceptions"
+        ]
+      },
+      "AIQualityReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "documents": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "currentMatchDecisions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "autoMatched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "humanReview": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "aiCalls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "inputTokens": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "outputTokens": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "estimatedCostMicroUsd": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "p95ProviderLatencyMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "mode": {
+            "const": "OPERATIONAL"
+          }
+        },
+        "required": [
+          "asOf",
+          "startDate",
+          "endDate",
+          "documents",
+          "currentMatchDecisions",
+          "autoMatched",
+          "humanReview",
+          "aiCalls",
+          "inputTokens",
+          "outputTokens",
+          "estimatedCostMicroUsd",
+          "p95ProviderLatencyMs",
+          "mode"
+        ]
+      },
       "Health": {
         "type": "object",
         "additionalProperties": false,

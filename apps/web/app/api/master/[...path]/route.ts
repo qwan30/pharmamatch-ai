@@ -89,6 +89,11 @@ const reads = [
   "jobs",
   "jobs/:id",
   "ai/usage",
+  "dashboard",
+  "reports/procurement",
+  "reports/ai-quality",
+  "audit-events",
+  "warehouses",
 ]
 const creates = [
   ...lists,
@@ -100,6 +105,8 @@ const creates = [
   "purchase-requests/:id/sourcing/preview",
 ]
 const filters: Record<string, string[]> = {
+  "reports/procurement": ["from", "to", "warehouseId", "supplierId", "status"],
+  "reports/ai-quality": ["from", "to"],
   "catalog/aliases": ["skuId"],
   offers: ["skuId", "supplierId"],
   documents: ["status", "declaredType", "supplierId", "q"],

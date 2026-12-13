@@ -1,0 +1,31 @@
+.report-section, .report-nav {
+  display: grid;
+  gap: 1rem;
+  margin-block: 1rem;
+}
+.report-nav {
+  display: flex;
+  flex-wrap: wrap;
+}
+.report-nav a[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+.report-metrics, .report-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 1rem;
+}
+.report-metrics > div, .report-filters {
+  padding: 1rem;
+}
+.report-metrics dd {
+  margin: .375rem 0 0;
+  font-size: 1.5rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.report-filters {
+  align-items: end;
+}

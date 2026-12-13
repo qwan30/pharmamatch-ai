@@ -5,6 +5,48 @@ from urllib.request import Request, urlopen
 from urllib.parse import quote, urlencode
 
 
+class DashboardSummary(TypedDict):
+    asOf: str
+    openPurchaseOrders: int
+    postedReceipts: int
+    purchaseOrdersAwaitingApproval: int
+    invoiceExceptions: int
+    reviewBacklog: int
+    documentsReceived: int
+    nearExpiryLots: int
+
+
+class ProcurementReport(TypedDict):
+    asOf: str
+    startDate: str
+    endDate: str
+    orders: int
+    openOrders: int
+    committedVnd: str
+    postedReceipts: int
+    receivedPacks: int
+    acceptedMerchandiseNetVnd: str
+    acceptedInvoices: int
+    invoicedVnd: str
+    exceptions: int
+
+
+class AIQualityReport(TypedDict):
+    asOf: str
+    startDate: str
+    endDate: str
+    documents: int
+    currentMatchDecisions: int
+    autoMatched: int
+    humanReview: int
+    aiCalls: int
+    inputTokens: str
+    outputTokens: str
+    estimatedCostMicroUsd: str
+    p95ProviderLatencyMs: int | None
+    mode: str
+
+
 class Health(TypedDict):
     status: str
 
@@ -1632,6 +1674,60 @@ class PurchaseOrderCloseResult(TypedDict):
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
+
+    def listDashboard(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/dashboard"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listProcurementReport(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/reports/procurement"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listAIQualityReport(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/reports/ai-quality"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
 
     def getProfile(
         self,

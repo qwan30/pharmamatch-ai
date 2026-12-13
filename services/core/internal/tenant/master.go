@@ -20,6 +20,7 @@ import (
 	"pharmamatch/core/internal/platform/db"
 	"pharmamatch/core/internal/procurement"
 	"pharmamatch/core/internal/receiving"
+	"pharmamatch/core/internal/reporting"
 	"pharmamatch/core/internal/review"
 	"pharmamatch/core/internal/supplier"
 )
@@ -31,6 +32,9 @@ type Route struct {
 }
 
 var MasterRoutes = []Route{
+	{"GET", "/dashboard", "listDashboard", "report.procurement.read", "", 200, false},
+	{"GET", "/reports/procurement", "listProcurementReport", "report.procurement.read", "from to warehouseId supplierId status", 200, false},
+	{"GET", "/reports/ai-quality", "listAIQualityReport", "report.ai.read", "from to", 200, false},
 	{"GET", "/catalog/skus", "listSkus", "catalog.read", "q brand ingredient strength form manufacturer pack status quality", 200, false},
 	{"POST", "/catalog/skus", "createSku", "catalog.write", "", 201, false},
 	{"GET", "/catalog/skus/{id}", "getSku", "catalog.read", "", 200, false},
@@ -176,6 +180,9 @@ func (r Request) master(ctx context.Context, t *db.TenantTx, after string, s *Se
 	req := command.Request{Operation: r.Operation, Actor: r.User.ID, ID: r.ID, MappingID: r.MappingID, Version: r.Version, Revision: r.Revision, Limit: r.Limit, After: after, Filters: url.Values(r.Filters), Body: r.Body}
 	route, _ := Master(r.Operation)
 	switch {
+	case route.Path == "/dashboard" || strings.HasPrefix(route.Path, "/reports/"):
+		res, err := reporting.Run(ctx, t, req)
+		return res, nil, err
 	case strings.HasPrefix(route.Path, "/goods-receipts"):
 		return receiving.Run(ctx, t, req, r.Traceparent)
 	case strings.HasPrefix(route.Path, "/inventory/"):

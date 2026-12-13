@@ -108,6 +108,9 @@ operations = {
     "/jobs/{jobId}/retry": "post",
     "/jobs/{jobId}/cancel": "post",
     "/events": "get",
+    "/dashboard": "get",
+    "/reports/procurement": "get",
+    "/reports/ai-quality": "get",
 }
 internal_operations = {
     "/health/ready": "get",

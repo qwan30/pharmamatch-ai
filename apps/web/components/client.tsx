@@ -26,6 +26,7 @@ const Review = dynamic(() => import("./review"))
 const Procurement = dynamic(() => import("./procurement"))
 const Fulfillment = dynamic(() => import("./fulfillment"))
 const Operations = dynamic(() => import("./operations"))
+const Reporting = dynamic(() => import("./reporting"))
 const Purchasing = dynamic(() => import("@/features/purchasing"))
 const Insights = dynamic(() => import("@/features/insights"))
 const Settings = dynamic(() => import("@/features/settings"))
@@ -489,6 +490,10 @@ function Provider() {
       ) : !session.demo && /^\/operations\/jobs(\/|$)/.test(path) ? (
         <Shell>
           <Operations key={w.id + path} />
+        </Shell>
+      ) : !session.demo && /^\/(dashboard|reports|audit)(\/|$)/.test(path) ? (
+        <Shell>
+          <Reporting key={w.id + path} />
         </Shell>
       ) : !session.demo ? (
         <main className="page-content" data-query-scope={keyForWorkspace[1]}>

@@ -90,6 +90,9 @@ const settings: Entry = ["settings", "Settings", "Cài đặt", Settings2]
 export const entries = [...groups.flatMap((g) => g[2]), settings]
 export function servicePage(key: string, permissions?: string[], actorRoles: string[] = []) {
   if (key === "settings") return true
+  if (key === "dashboard") return !!permissions?.includes("report.procurement.read")
+  if (key === "reports") return !!permissions?.some((p) => p === "report.procurement.read" || p === "report.ai.read")
+  if (key === "audit") return !!permissions?.includes("audit.read")
   if (["catalog", "suppliers", "offers"].includes(key)) return !!permissions?.includes("catalog.read")
   if (key === "documents") return !!(permissions?.includes("document.read") || permissions?.includes("document.upload"))
   if (key === "review")

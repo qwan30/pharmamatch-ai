@@ -50,7 +50,10 @@ func Permissions(roles []string) []string {
 		result = append(result, "org.manage", "member.manage")
 	}
 	if admin || slices.Contains(roles, "Auditor") {
-		result = append(result, "audit.read")
+		result = append(result, "audit.read", "report.ai.read")
+	}
+	if admin || slices.Contains(roles, "Auditor") || slices.Contains(roles, "Buyer") || slices.Contains(roles, "Finance") {
+		result = append(result, "report.procurement.read")
 	}
 	if admin || slices.Contains(roles, "Catalog") {
 		result = append(result, "catalog.write", "alias.approve")

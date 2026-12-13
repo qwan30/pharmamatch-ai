@@ -1,4 +1,43 @@
 export type Options = {headers?:HeadersInit,query?:URLSearchParams,signal?:AbortSignal}
+export type DashboardSummary = {
+  asOf: string
+  openPurchaseOrders: number
+  postedReceipts: number
+  purchaseOrdersAwaitingApproval: number
+  invoiceExceptions: number
+  reviewBacklog: number
+  documentsReceived: number
+  nearExpiryLots: number
+}
+export type ProcurementReport = {
+  asOf: string
+  startDate: string
+  endDate: string
+  orders: number
+  openOrders: number
+  committedVnd: string
+  postedReceipts: number
+  receivedPacks: number
+  acceptedMerchandiseNetVnd: string
+  acceptedInvoices: number
+  invoicedVnd: string
+  exceptions: number
+}
+export type AIQualityReport = {
+  asOf: string
+  startDate: string
+  endDate: string
+  documents: number
+  currentMatchDecisions: number
+  autoMatched: number
+  humanReview: number
+  aiCalls: number
+  inputTokens: string
+  outputTokens: string
+  estimatedCostMicroUsd: string
+  p95ProviderLatencyMs: number | null
+  mode: "OPERATIONAL"
+}
 export type Health = {
   status: string
 }
@@ -1478,6 +1517,24 @@ export type PurchaseOrderCloseResult = {
 }
 export class Client {
   constructor(private base: string) {}
+  listDashboard(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/dashboard`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  listProcurementReport(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/reports/procurement`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  listAIQualityReport(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/reports/ai-quality`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
   getProfile(options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/me`)
     if(options.query) url.search=options.query.toString()
