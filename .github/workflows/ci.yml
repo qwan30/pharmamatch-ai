@@ -262,8 +262,8 @@ jobs:
         run: |
           set -euo pipefail
           make generate
-          git diff --exit-code HEAD -- contracts/generated services/core/internal/platform/db/queries
-          test -z "$(git ls-files --others --exclude-standard -- contracts/generated services/core/internal/platform/db/queries)"
+          git diff --exit-code HEAD -- contracts/generated services/core/internal/platform/db/queries apps/web/lib/core.generated.ts
+          test -z "$(git ls-files --others --exclude-standard -- contracts/generated services/core/internal/platform/db/queries apps/web/lib/core.generated.ts)"
           corepack pnpm@9.15.9 --dir apps/web install --frozen-lockfile
 
       - name: Run foundation contract and error envelope tests

@@ -8,13 +8,23 @@ import { NextRequest } from "next/server"
 import { GET as login } from "@/app/api/auth/login/route"
 import { GET as callback } from "@/app/api/auth/callback/route"
 import { configured, serviceAction, serviceView } from "@/server/identity"
+import { GET, PATCH } from "@/app/api/master/[...path]/route"
 
-const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
+const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+})
 const org = randomUUID(),
   warehouseId = randomUUID(),
   stranger = randomUUID(),
   person = randomUUID()
-const warehouse = { id: warehouseId, name: "North", code: "HN1", location: "Hanoi", active: true, version: 2 }
+const warehouse = {
+  id: warehouseId,
+  name: "North",
+  code: "HN1",
+  location: "Hanoi",
+  active: true,
+  version: 2,
+}
 const client = "workspace"
 let base = "",
   nonce = "",
@@ -24,14 +34,28 @@ let base = "",
   revoked = false,
   throttled = false,
   refused = false
-const visits: { path: string; match?: string; key?: string; requestId: string; trace: string }[] = []
+let retryable = 0
+const visits: {
+  path: string
+  match?: string
+  key?: string
+  requestId: string
+  trace: string
+}[] = []
 function token() {
   const segment = (data: unknown) => Buffer.from(JSON.stringify(data)).toString("base64url")
   const iat = Math.floor(Date.now() / 1000)
   const signed =
     segment({ alg: "RS256", kid: "primary" }) +
     "." +
-    segment({ iss: base, sub: person, aud: client, exp: iat + 240, iat, nonce })
+    segment({
+      iss: base,
+      sub: person,
+      aud: client,
+      exp: iat + 240,
+      iat,
+      nonce,
+    })
   return signed + "." + sign("RSA-SHA256", Buffer.from(signed), privateKey).toString("base64url")
 }
 const fixture = createServer(async (req, res) => {
@@ -69,13 +93,24 @@ const fixture = createServer(async (req, res) => {
     }
     case "/keys":
       return send({
-        keys: [{ ...publicKey.export({ format: "jwk" }), kid: "primary", alg: "RS256", use: "sig" }],
+        keys: [
+          {
+            ...publicKey.export({ format: "jwk" }),
+            kid: "primary",
+            alg: "RS256",
+            use: "sig",
+          },
+        ],
       })
     case "/token": {
       if (form.get("grant_type") === "refresh_token") {
         if (form.get("refresh_token") !== refresh) return send({ error: "invalid_grant" }, 400)
         access = randomUUID()
-        return send({ access_token: access, token_type: "Bearer", expires_in: 180 })
+        return send({
+          access_token: access,
+          token_type: "Bearer",
+          expires_in: 180,
+        })
       }
       const verifier = form.get("code_verifier") ?? ""
       if (
@@ -125,11 +160,40 @@ const fixture = createServer(async (req, res) => {
   if (url.pathname === "/api/v1/organizations/" + org + "/select") return send({ data: { id: org } })
   if (req.headers["x-organization-id"] !== org || refused) return send({}, 403)
   if (throttled) return send({}, 429)
+  if (retryable > 0) {
+    retryable--
+    res.setHeader("Retry-After", "1")
+    return send({ code: "RATE_LIMIT" }, 429)
+  }
+  if (url.pathname === "/api/v1/catalog/skus" && url.searchParams.get("brand") === "Synthetic")
+    return send({
+      data: [],
+      meta: { version: 1, request_id: req.headers["x-request-id"] },
+    })
+  if (url.pathname === "/api/v1/suppliers/" + stranger && req.method === "PATCH") {
+    const raw = Buffer.concat(body).toString()
+    if (raw.includes('"name":"first","name":"second"')) return send({ code: "INVALID" }, 422)
+    if (raw.includes("broken-upstream")) {
+      res.writeHead(201)
+      return res.end("{")
+    }
+  }
+  if (url.pathname === "/api/v1/suppliers/" + stranger && req.method === "PATCH")
+    return send(
+      {
+        code: "STALE_VERSION",
+        current_version: 4,
+        detail: "private upstream detail",
+      },
+      409,
+    )
   if (url.pathname === "/api/v1/warehouses" && req.method === "GET")
     return send({ data: [warehouse], meta: { version: warehouse.version } })
   if (url.pathname === "/api/v1/warehouses/" + warehouse.id && req.method === "PATCH") {
     if (req.headers["if-match"] !== '"' + warehouse.version + '"') return send({}, 409)
-    Object.assign(warehouse, JSON.parse(Buffer.concat(body).toString()), { version: warehouse.version + 1 })
+    Object.assign(warehouse, JSON.parse(Buffer.concat(body).toString()), {
+      version: warehouse.version + 1,
+    })
     return send({ data: warehouse })
   }
   return send({}, 404)
@@ -155,7 +219,9 @@ afterAll(() => {
   vi.unstubAllEnvs()
 })
 function request(path: string, cookie = "", headers: Record<string, string> = {}) {
-  return new NextRequest(new URL(path, base), { headers: { host: new URL(base).host, cookie, ...headers } })
+  return new NextRequest(new URL(path, base), {
+    headers: { host: new URL(base).host, cookie, ...headers },
+  })
 }
 const cookieFrom = (r: Response) =>
   r.headers
@@ -166,7 +232,9 @@ const cookieFrom = (r: Response) =>
 async function authorize() {
   const start = await login(request("/api/auth/login"))
   expect(start.headers.get("set-cookie")).toMatch(/httponly/i)
-  const redirect = await fetch(start.headers.get("location")!, { redirect: "manual" })
+  const redirect = await fetch(start.headers.get("location")!, {
+    redirect: "manual",
+  })
   expect(redirect.status).toBe(302)
   return { url: redirect.headers.get("location")!, cookie: cookieFrom(start) }
 }
@@ -192,7 +260,12 @@ it("checks PKCE, refresh, tenant selection, preconditions and membership revocat
   const get = async (c: string) => await (await serviceView(request("/api/workspace", c))).json()
   const view = await get(initial)
   expect(access).not.toBe(original)
-  expect(view.session).toMatchObject({ actor: { id: person }, orgs: [{ id: org }], tenant: "", demo: false })
+  expect(view.session).toMatchObject({
+    actor: { id: person },
+    orgs: [{ id: org }],
+    tenant: "",
+    demo: false,
+  })
   expect(view.data.warehouses).toEqual([])
   expect(JSON.stringify(view)).not.toContain(access)
   const select = await serviceAction(
@@ -225,7 +298,10 @@ it("checks PKCE, refresh, tenant selection, preconditions and membership revocat
     "idempotency-key": key,
     "if-match": "2",
   }
-  const edit = { action: "settings.warehouse", payload: { ...warehouse, name: "West" } }
+  const edit = {
+    action: "settings.warehouse",
+    payload: { ...warehouse, name: "West" },
+  }
   const patch = (overrides: Record<string, string> = {}, input = edit) =>
     serviceAction(request("/api/workspace", active, { ...headers, ...overrides }), input)
   expect((await patch({ origin: "https://other.invalid" })).status).toBe(403)
@@ -235,8 +311,14 @@ it("checks PKCE, refresh, tenant selection, preconditions and membership revocat
   expect(visits.filter((v) => v.path.startsWith("PATCH"))).toHaveLength(1)
   const updated = await patch()
   expect(updated.status).toBe(200)
-  expect((await updated.json()).data.warehouses[0]).toMatchObject({ name: "West", version: 3 })
-  expect(visits.find((v) => v.path.startsWith("PATCH"))).toMatchObject({ key, match: '"2"' })
+  expect((await updated.json()).data.warehouses[0]).toMatchObject({
+    name: "West",
+    version: 3,
+  })
+  expect(visits.find((v) => v.path.startsWith("PATCH"))).toMatchObject({
+    key,
+    match: '"2"',
+  })
   expect((await patch({ "idempotency-key": randomUUID() })).status).toBe(409)
   throttled = true
   try {
@@ -260,7 +342,11 @@ it("clears the server session even when browser keeps a stale cookie", async () 
   const cookie = await authenticate()
   const { session } = await (await serviceView(request("/api/workspace", cookie))).json()
   const result = await serviceAction(
-    request("/api/workspace", cookie, { origin: base, "x-csrf-token": session.csrf, "x-tenant": "" }),
+    request("/api/workspace", cookie, {
+      origin: base,
+      "x-csrf-token": session.csrf,
+      "x-tenant": "",
+    }),
     { action: "logout", payload: {} },
   )
   expect(result.status).toBe(200)
@@ -279,6 +365,140 @@ it("never exposes a synthetic profile or warehouse when signed out", async () =>
     payload: { id: "linh" },
   })
   expect(rejected.status).toBe(401)
+})
+
+it("restricts catalog calls to the selected session and forwards revision and retry keys", async () => {
+  const initial = await authenticate()
+  const { session } = await (await serviceView(request("/api/workspace", initial))).json()
+  const key = randomUUID()
+  const select = await serviceAction(
+    request("/api/workspace", initial, {
+      origin: base,
+      "x-csrf-token": session.csrf,
+      "x-tenant": "",
+      "idempotency-key": key,
+    }),
+    { action: "select", payload: { id: org } },
+  )
+  const cookie = cookieFrom(select)
+  const selected = await (await serviceView(request("/api/workspace", cookie))).json()
+  const headers = {
+    host: new URL(base).host,
+    cookie,
+    origin: base,
+    "x-tenant": org,
+    "content-type": "application/json",
+    "x-csrf-token": selected.session.csrf,
+    "idempotency-key": key,
+    "if-match": '"3"',
+    authorization: "Bearer untrusted",
+    "x-organization-id": stranger,
+  }
+  const read = (path: string, overrides = {}) =>
+    GET(
+      new NextRequest(base + "/api/master/" + path, {
+        headers: { ...headers, ...overrides },
+      }),
+    )
+  const edit = (overrides = {}, body: BodyInit = JSON.stringify({ name: "North" })) =>
+    PATCH(
+      new NextRequest(base + "/api/master/suppliers/" + stranger, {
+        method: "PATCH",
+        headers: { ...headers, ...overrides },
+        body,
+      }),
+    )
+  const before = visits.length
+  expect((await read("catalog/skus", { cookie: "" })).status).toBe(401)
+  expect((await read("catalog/skus", { "x-tenant": stranger })).status).toBe(403)
+  expect((await read("members")).status).toBe(404)
+  expect((await read("catalog/skus?tenant=other")).status).toBe(400)
+  expect((await edit({ origin: "https://other.invalid" })).status).toBe(403)
+  expect((await edit({ "x-csrf-token": "wrong" })).status).toBe(403)
+  expect((await edit({ "if-match": "" })).status).toBe(428)
+  expect((await edit({ "idempotency-key": "" })).status).toBe(428)
+  expect(visits).toHaveLength(before)
+  const result = await read("catalog/skus?brand=Synthetic")
+  expect(result.status).toBe(200)
+  expect(result.headers.get("cache-control")).toContain("no-store")
+  expect(await result.json()).toMatchObject({ data: [] })
+  expect((await edit({}, '{"name":"first","name":"second"}')).status).toBe(422)
+  expect((await edit({}, '{"name":"broken-upstream"}')).status).toBe(503)
+  expect((await edit({}, new Uint8Array([123, 34, 110, 34, 58, 34, 255, 34, 125]))).status).toBe(400)
+  retryable = 1
+  const conflict = await edit()
+  expect(conflict.status).toBe(409)
+  expect(await conflict.json()).toEqual({
+    code: "STALE_VERSION",
+    current_version: 4,
+  })
+  expect(visits.at(-1)).toMatchObject({
+    path: "PATCH /api/v1/suppliers/" + stranger,
+    key,
+    match: '"3"',
+  })
+  expect(visits.at(-2)).toMatchObject({
+    path: "PATCH /api/v1/suppliers/" + stranger,
+    key,
+    match: '"3"',
+  })
+  retryable = 1
+  const retrying = edit()
+  await vi.waitFor(() => expect(retryable).toBe(0))
+  const count = visits.length
+  let release: () => void = () => {}
+  const delayed = edit(
+    {},
+    new ReadableStream({
+      start(ctrl) {
+        release = () => {
+          ctrl.enqueue(new TextEncoder().encode("{}"))
+          ctrl.close()
+        }
+      },
+    }),
+  )
+  await serviceAction(request("/api/workspace", cookie, headers), {
+    action: "logout",
+    payload: {},
+  })
+  release()
+  const stale = await delayed
+  expect(stale.status).toBe(401)
+  expect(stale.headers.has("set-cookie")).toBe(false)
+  expect((await retrying).status).toBe(403)
+  expect(visits).toHaveLength(count)
+})
+
+it("expires a revoked catalog session without treating ordinary denials as sign-out", async () => {
+  const initial = await authenticate()
+  const { session } = await (await serviceView(request("/api/workspace", initial))).json()
+  const select = await serviceAction(
+    request("/api/workspace", initial, {
+      origin: base,
+      "x-csrf-token": session.csrf,
+      "x-tenant": "",
+      "idempotency-key": randomUUID(),
+    }),
+    { action: "select", payload: { id: org } },
+  )
+  const cookie = cookieFrom(select)
+  const load = () =>
+    GET(
+      new NextRequest(base + "/api/master/catalog/skus?brand=Synthetic", {
+        headers: { host: new URL(base).host, cookie, "x-tenant": org },
+      }),
+    )
+  try {
+    refused = true
+    const denied = await load()
+    expect(denied.status).toBe(401)
+    expect(denied.headers.get("set-cookie")).toContain("Max-Age=0")
+    refused = false
+    expect((await load()).status).toBe(401)
+  } finally {
+    refused = false
+  }
 })
 
 if (process.env.PM_IDENTITY_BUILD_TEST === "1") {
@@ -317,7 +537,9 @@ if (process.env.PM_IDENTITY_BUILD_TEST === "1") {
           break
         await delay(200)
       }
-      const browser = await chromium.launch({ channel: process.env.PM_BROWSER ?? "chrome" })
+      const browser = await chromium.launch({
+        channel: process.env.PM_BROWSER ?? "chrome",
+      })
       try {
         const page = await browser.newPage()
         await page.addInitScript(() => localStorage.setItem("pm-language", "en"))

@@ -88,6 +88,12 @@ const groups: [string, string, Entry[]][] = [
 ]
 const settings: Entry = ["settings", "Settings", "Cài đặt", Settings2]
 export const entries = [...groups.flatMap((g) => g[2]), settings]
+export function servicePage(key: string, permissions?: string[]) {
+  return (
+    key === "settings" ||
+    (["catalog", "suppliers", "offers"].includes(key) && !!permissions?.includes("catalog.read"))
+  )
+}
 export function useQueueCounts() {
   const { w } = useApp()
   return {
@@ -186,7 +192,7 @@ export function Sidebar({
   toggle?: () => void
   compact?: boolean
 }) {
-  const { actor, t, path } = useApp()
+  const { actor, t, path, session, w } = useApp()
   const counts: Record<string, number> = useQueueCounts()
   const nav = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -199,7 +205,8 @@ export function Sidebar({
       rail.scrollTop += item.top - area.top - rail.clientHeight / 2
   }, [path])
   const [hidden, setHidden] = useState<string[]>([])
-  const visible = ([key]: Entry) => allowed(actor, "/" + key)
+  const visible = ([key]: Entry) =>
+    session.demo ? allowed(actor, "/" + key) : servicePage(key, w.permissions)
   function link([key, en, vi, Icon]: Entry) {
     const href = "/" + key
     return (
@@ -220,7 +227,7 @@ export function Sidebar({
   return (
     <div className="rail">
       <div className="rail-head">
-        <Link href="/dashboard" onClick={onClose} aria-label="PharmaMatch AI">
+        <Link href={session.demo ? "/dashboard" : "/catalog"} onClick={onClose} aria-label="PharmaMatch AI">
           <Brand />
         </Link>
         {toggle && (

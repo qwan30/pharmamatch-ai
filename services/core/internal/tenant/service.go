@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"net/url"
+	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
 	q "pharmamatch/core/internal/platform/db/queries"
 	"slices"
@@ -23,6 +25,9 @@ type Service struct {
 }
 type Request struct {
 	User                                                   db.Identity
+	MappingID                                              string
+	Revision                                               int64
+	Filters                                                url.Values
 	Operation, Tenant, ID, Key, RequestID, TraceID, Cursor string
 	Version                                                int64
 	Limit                                                  int32
@@ -40,13 +45,8 @@ type Result struct {
 	Meta   Meta   `json:"meta"`
 	Replay []byte `json:"-"`
 }
-type Failure struct {
-	Code    string
-	Status  int
-	Current int64
-}
+type Failure = command.Failure
 
-func (f *Failure) Error() string          { return f.Code }
 func Problem(code string, n int) *Failure { return &Failure{Code: code, Status: n} }
 func classify(err error) *Failure {
 	var f *Failure
@@ -62,7 +62,10 @@ func classify(err error) *Failure {
 		if pe.Code == "23505" {
 			return Problem("CONFLICT", 409)
 		}
-		if pe.Code == "23514" {
+		if pe.Code == "23503" {
+			return Problem("NOT_FOUND", 404)
+		}
+		if pe.Code == "23514" || pe.Code == "22003" || pe.Code == "22P02" {
 			return Problem("INVALID", 422)
 		}
 	}
@@ -125,7 +128,7 @@ func (s *Service) Execute(ctx context.Context, r Request) (Result, *Failure) {
 		} else {
 			out, err = s.read(ctx, tx, r)
 		}
-		if errors.Is(err, pgx.ErrNoRows) {
+		if _, master := Master(r.Operation); !master && errors.Is(err, pgx.ErrNoRows) {
 			denied = Problem("NOT_FOUND", 404)
 			return logDenial(tx, "Resource unavailable")
 		}
@@ -145,12 +148,19 @@ func (s *Service) Execute(ctx context.Context, r Request) (Result, *Failure) {
 			permission = "audit.read"
 		case "getSettings", "listPolicies", "listWarehouses", "selectOrganization":
 		default:
-			return Result{}, Problem("NOT_FOUND", 404)
+			route, ok := Master(r.Operation)
+			if !ok {
+				return Result{}, Problem("NOT_FOUND", 404)
+			}
+			permission = route.Permission
 		}
 		err = s.Store.InTenant(ctx, r.User, r.Tenant, permission, r.Key != "", perform, auditDenial)
 	}
 	if err != nil {
 		return Result{}, classify(err)
+	}
+	if denied == nil && r.Operation == "createExport" {
+		s.export(r, out)
 	}
 	return out, denied
 }
@@ -160,6 +170,9 @@ func logEvent(ctx context.Context, t *db.TenantTx, r Request, action, id string,
 		return err
 	}
 	entity := "organization"
+	if route, ok := Master(r.Operation); ok {
+		entity = route.Entity()
+	}
 	switch {
 	case action == "denied" && r.ID == "":
 		entity = "organization"
@@ -174,6 +187,9 @@ func logEvent(ctx context.Context, t *db.TenantTx, r Request, action, id string,
 }
 func mutate(ctx context.Context, t *db.TenantTx, r Request) (Result, error) {
 	scope := q.RecallParams{TenantID: t.ID(), ActorID: r.User.ID, Route: r.Operation + "/" + r.ID, Key: r.Key}
+	if r.MappingID != "" {
+		scope.Route += "/" + r.MappingID
+	}
 	x := t.Queries()
 	if err := x.LockKey(ctx, scope.TenantID+scope.ActorID+scope.Route+scope.Key); err != nil {
 		return Result{}, err
@@ -198,16 +214,26 @@ func mutate(ctx context.Context, t *db.TenantTx, r Request) (Result, error) {
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return Result{}, err
 	}
-	item, err := change(ctx, t, r)
-	if err != nil {
-		return Result{}, err
-	}
+	var item []byte
 	var resource struct {
 		ID      string
 		Version int64
 	}
-	if err = json.Unmarshal(item, &resource); err != nil {
-		return Result{}, err
+	route, master := Master(r.Operation)
+	if master {
+		v, e := r.master(ctx, t, "")
+		if e != nil {
+			return Result{}, e
+		}
+		item, resource.ID, resource.Version = v.Data, v.ID, v.Version
+	} else {
+		item, err = change(ctx, t, r)
+		if err != nil {
+			return Result{}, err
+		}
+		if err = json.Unmarshal(item, &resource); err != nil {
+			return Result{}, err
+		}
 	}
 	if resource.Version == 0 {
 		resource.Version = 1
@@ -226,7 +252,9 @@ func mutate(ctx context.Context, t *db.TenantTx, r Request) (Result, error) {
 		return Result{}, err
 	}
 	result := NewResult(r, json.RawMessage(item), resource.Version)
-	if slices.Contains([]string{"createOrganization", "addMember", "createWarehouse", "createPolicy"}, r.Operation) {
+	if master {
+		result.Status = route.Status
+	} else if slices.Contains([]string{"createOrganization", "addMember", "createWarehouse", "createPolicy"}, r.Operation) {
 		result.Status = 201
 	}
 	wire, err := json.Marshal(result)
@@ -238,7 +266,7 @@ func mutate(ctx context.Context, t *db.TenantTx, r Request) (Result, error) {
 }
 func (s *Service) sign(r Request, id string) string {
 	h := hmac.New(sha256.New, s.CursorKey)
-	h.Write([]byte(r.Tenant + "/" + r.User.ID + "/" + r.Operation + "/" + id))
+	h.Write([]byte(r.Tenant + "/" + r.User.ID + "/" + r.Operation + "/" + r.ID + "/" + r.Filters.Encode() + "/" + id))
 	return base64.RawURLEncoding.EncodeToString(append([]byte(id), h.Sum(nil)...))
 }
 func (s *Service) start(r Request) (string, *Failure) {
@@ -256,9 +284,12 @@ func (s *Service) page(r Request, items []json.RawMessage) (Result, error) {
 	out := NewResult(r, items, 1)
 	out.Meta.More = &more
 	if more {
-		var last struct{ ID string }
+		var last struct{ ID, RevisionID string }
 		if err := json.Unmarshal(items[r.Limit-1], &last); err != nil {
 			return Result{}, err
+		}
+		if r.Operation == "listRevisions" {
+			last.ID = last.RevisionID
 		}
 		cursor := s.sign(r, last.ID)
 		out.Meta.Next = &cursor
@@ -303,6 +334,27 @@ func (s *Service) read(ctx context.Context, t *db.TenantTx, r Request) (Result, 
 	after, bad := s.start(r)
 	if bad != nil {
 		return Result{}, bad
+	}
+	if _, ok := Master(r.Operation); ok {
+		v, e := r.master(ctx, t, after)
+		if e != nil {
+			return Result{}, e
+		}
+		if r.Operation == "getExport" {
+			var data struct{ Status string }
+			if e = json.Unmarshal(v.Data, &data); e != nil {
+				return Result{}, e
+			}
+			if data.Status == "READY" {
+				if e = logEvent(ctx, t, r, "downloadExport", v.ID, v.Version, "Authorized catalog CSV download"); e != nil {
+					return Result{}, e
+				}
+			}
+		}
+		if v.Rows != nil {
+			return s.page(r, v.Rows)
+		}
+		return NewResult(r, v.Data, v.Version), nil
 	}
 	params := q.ListWarehouseParams{AfterID: after, PageSize: r.Limit + 1}
 	var rows [][]byte

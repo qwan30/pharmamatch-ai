@@ -16,7 +16,10 @@ export function isLocal(req: NextRequest) {
   )
 }
 export function json(body: unknown, status = 200) {
-  return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } })
+  return NextResponse.json(body, {
+    status,
+    headers: { "Cache-Control": "private, no-store", Vary: "Cookie" },
+  })
 }
 export function failure(e: unknown) {
   const err =
@@ -25,17 +28,20 @@ export function failure(e: unknown) {
       : e instanceof z.ZodError || e instanceof SyntaxError
         ? new DomainError("INVALID")
         : new DomainError("UNAVAILABLE", 503)
-  if (err.status === 503) console.error("Workspace unavailable", e instanceof Error ? e.name : "service error")
+  if (err.status === 503)
+    console.error("Workspace unavailable", e instanceof Error ? e.name : "service error")
   return json(
-    { code: err.code, detail: Object.hasOwn(errors, err.code) ? errors[err.code] : errors.INVALID },
+    {
+      code: err.code,
+      detail: Object.hasOwn(errors, err.code) ? errors[err.code] : errors.INVALID,
+    },
     err.status,
   )
 }
-export async function readAction(req: NextRequest) {
+export async function readJsonText(req: NextRequest, limit: number) {
   const origin = req.headers.get("origin")
   check(origin && origin === req.nextUrl.protocol + "//" + req.headers.get("host"), "FORBIDDEN", 403)
   check(req.headers.get("content-type")?.split(";")[0] === "application/json", "INVALID", 415)
-  const limit = 36 * 1024 * 1024
   check(Number(req.headers.get("content-length")) <= limit, "TOO_LARGE", 413)
   const reader = req.body?.getReader()
   check(reader, "INVALID", 400)
@@ -51,7 +57,20 @@ export async function readAction(req: NextRequest) {
     }
     parts.push(Buffer.from(value))
   }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(parts))
+  } catch {
+    throw new DomainError("INVALID", 400)
+  }
+}
+export async function readJson(req: NextRequest, limit: number): Promise<unknown> {
+  return JSON.parse(await readJsonText(req, limit))
+}
+export async function readAction(req: NextRequest) {
   return z
-    .strictObject({ action: z.string().min(1).max(80), payload: z.record(z.string(), z.unknown()) })
-    .parse(JSON.parse(Buffer.concat(parts).toString("utf8")))
+    .strictObject({
+      action: z.string().min(1).max(80),
+      payload: z.record(z.string(), z.unknown()),
+    })
+    .parse(await readJson(req, 36 * 1024 * 1024))
 }

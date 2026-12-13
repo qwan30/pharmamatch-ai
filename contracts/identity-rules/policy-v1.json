@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "category": "MEDICINAL",
+  "hash": "SHA-256",
+  "canonicalization": "Normalize whitespace and uppercase tokens. Sort components by immutable ingredient code, then decimal amount. Retain exact denominator and units. Follow order-to-base pack chain.",
+  "critical": [
+    "brand",
+    "manufacturerCode",
+    "dosageForm",
+    "route",
+    "releaseType",
+    "components",
+    "pack"
+  ],
+  "unknown": "ineligible",
+  "precision": "NUMERIC(20,8)",
+  "maxBaseUnits": 1000000000,
+  "duplicateVerified": "reject"
+}

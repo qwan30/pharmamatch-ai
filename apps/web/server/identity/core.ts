@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto"
+import { setTimeout as delay } from "node:timers/promises"
 import { z } from "zod"
 import type { Member, Role, Session, Workspace } from "@/lib/model"
 import { roles } from "@/lib/labels"
@@ -17,7 +18,10 @@ const membership = z.object({
   roles: z.array(z.enum(Object.keys(roles) as [Role, ...Role[]])),
 })
 const identity = z.object({
-  data: z.object({ actor: z.object({ id, name }), memberships: z.array(membership) }),
+  data: z.object({
+    actor: z.object({ id, name }),
+    memberships: z.array(membership),
+  }),
 })
 const warehouse = z.object({
   id,
@@ -36,9 +40,14 @@ const warehouseInput = warehouse
   .omit({ id: true, version: true })
   .extend({ id: id.optional(), version: revision.optional() })
   .strict()
-type Mutation = { method: "POST" | "PATCH"; body: object; key: string; version?: number }
+type Mutation = {
+  method: "POST" | "PATCH"
+  body: object | string
+  key: string
+  version?: number
+}
 
-export async function call(
+export async function requestCore(
   cfg: Settings,
   login: ServiceLogin,
   path: string,
@@ -57,14 +66,32 @@ export async function call(
     headers.set("idempotency-key", write.key)
     if (write.version) headers.set("if-match", '"' + write.version + '"')
   }
-  const response = await fetch(cfg.api + "/api/v1/" + path, {
+  const selected = login.tenant
+  const init = {
     method: write?.method ?? "GET",
     headers,
-    body: write ? JSON.stringify(write.body) : undefined,
-    signal: AbortSignal.timeout(7000),
+    body: write ? (typeof write.body === "string" ? write.body : JSON.stringify(write.body)) : undefined,
+    signal: AbortSignal.timeout(path.startsWith("catalog/imports") ? 60000 : 7000),
     redirect: "error",
     cache: "no-store",
-  })
+  } satisfies RequestInit
+  for (let attempt = 0; ; attempt++) {
+    const result = await fetch(cfg.api + "/api/v1/" + path, init)
+    if (attempt >= 3 || result.status !== 429 || result.headers.get("retry-after") !== "1") return result
+    await result.body?.cancel()
+    await delay(1000, undefined, { signal: init.signal })
+    check(login.expires > Date.now() && login.tenant === selected, "FORBIDDEN", 403)
+    headers.set("authorization", "Bearer " + login.access)
+  }
+}
+export async function call(
+  cfg: Settings,
+  login: ServiceLogin,
+  path: string,
+  tenant: string,
+  write?: Mutation,
+) {
+  const response = await requestCore(cfg, login, path, tenant, write)
   switch (response.status) {
     case 401:
     case 403:
@@ -98,7 +125,11 @@ export async function profileForTenant(cfg: Settings, login: ServiceLogin) {
   const orgs = data.memberships.filter((m) => m.active)
   const current = orgs.find((m) => m.id === login.tenant)
   check(!login.tenant || current, "SESSION", 403)
-  const actor: Member = { ...data.actor, active: true, roles: current?.roles ?? [] }
+  const actor: Member = {
+    ...data.actor,
+    active: true,
+    roles: current?.roles ?? [],
+  }
   return { orgs, current, actor }
 }
 export async function pages<T>(cfg: Settings, login: ServiceLogin, path: string, schema: z.ZodType<T>) {

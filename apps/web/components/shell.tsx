@@ -16,11 +16,11 @@ import {
 } from "lucide-react"
 import { useApp } from "@/lib/app"
 import { allowed } from "@/lib/navigation"
-import { entries, Sidebar, Popover, useQueueCounts } from "./nav"
+import { entries, Sidebar, Popover, useQueueCounts, servicePage } from "./nav"
 import { Badge, Button, Modal, Search, Empty } from "./ui"
 
 function SearchDialog({ close }: { close: () => void }) {
-  const { t, w, actor, go } = useApp()
+  const { t, w, actor, go, session } = useApp()
   const [term, setTerm] = useState("")
   const all = [
     ...entries.map(([key, en, vi]) => ({ href: "/" + key, name: t(en, vi), id: "" })),
@@ -44,7 +44,7 @@ function SearchDialog({ close }: { close: () => void }) {
   const results = all
     .filter(
       (item) =>
-        allowed(actor, item.href) &&
+        (session.demo ? allowed(actor, item.href) : servicePage(item.href.slice(1), w.permissions)) &&
         (item.name + " " + item.id).toLowerCase().includes(term.trim().toLowerCase()),
     )
     .slice(0, 20)
@@ -61,7 +61,11 @@ function SearchDialog({ close }: { close: () => void }) {
         }}
       >
         <Search
-          placeholder={t("Search pages, SKUs, suppliers, orders…", "Tìm trang, SKU, nhà cung cấp, đơn hàng…")}
+          placeholder={
+            session.demo
+              ? t("Search pages, SKUs, suppliers, orders…", "Tìm trang, SKU, nhà cung cấp, đơn hàng…")
+              : t("Search pages…", "Tìm trang…")
+          }
           value={term}
           onChange={setTerm}
         />
@@ -93,7 +97,11 @@ export function Shell({ children }: { children: ReactNode }) {
   const alerts = entries.filter(([key]) => counts[key] > 0 && allowed(actor, "/" + key))
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && !document.querySelector("[role=dialog]")) {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === "k" &&
+        !document.querySelector("[role=dialog]")
+      ) {
         e.preventDefault()
         setSearch(true)
       }
@@ -149,11 +157,9 @@ export function Shell({ children }: { children: ReactNode }) {
           <kbd>Ctrl K</kbd>
         </button>
         <div className="utilities">
-          {session.demo && (
-            <span title={t("Local simulation · synthetic data only", "Mô phỏng cục bộ · chỉ dùng dữ liệu mẫu")}>
-              <Badge tone="warning">{t("Simulation", "Mô phỏng")}</Badge>
-            </span>
-          )}
+          <span title={t("Local simulation · synthetic data only", "Mô phỏng cục bộ · chỉ dùng dữ liệu mẫu")}>
+            <Badge tone="warning">{t("Simulation", "Mô phỏng")}</Badge>
+          </span>
           <Popover
             trigger={
               <button
@@ -182,34 +188,36 @@ export function Shell({ children }: { children: ReactNode }) {
           >
             {t("VI", "EN")}
           </button>
-          <Popover
-            trigger={
-              <button className="utility" aria-label={t("Notifications", "Thông báo")}>
-                <Bell size={18} />
-                {!!alerts.length && <i />}
-              </button>
-            }
-          >
-            <Menu.Label>{t("Needs attention", "Cần chú ý")}</Menu.Label>
-            {alerts.length ? (
-              alerts.map(([key, en, vi]) => (
-                <Menu.Item key={key} onSelect={() => go("/" + key)}>
-                  {t(en, vi)}
-                  <Badge tone="warning">{counts[key]}</Badge>
-                </Menu.Item>
-              ))
-            ) : (
-              <Menu.Label>{t("You're up to date", "Không có thông báo mới")}</Menu.Label>
-            )}
-          </Popover>
-          {allowed(actor, "/settings") && (
+          {session.demo && (
+            <Popover
+              trigger={
+                <button className="utility" aria-label={t("Notifications", "Thông báo")}>
+                  <Bell size={18} />
+                  {!!alerts.length && <i />}
+                </button>
+              }
+            >
+              <Menu.Label>{t("Needs attention", "Cần chú ý")}</Menu.Label>
+              {alerts.length ? (
+                alerts.map(([key, en, vi]) => (
+                  <Menu.Item key={key} onSelect={() => go("/" + key)}>
+                    {t(en, vi)}
+                    <Badge tone="warning">{counts[key]}</Badge>
+                  </Menu.Item>
+                ))
+              ) : (
+                <Menu.Label>{t("You're up to date", "Không có thông báo mới")}</Menu.Label>
+              )}
+            </Popover>
+          )}
+          {(!session.demo || allowed(actor, "/settings")) && (
             <Link className="utility gear" href="/settings" aria-label={t("Settings", "Cài đặt")}>
               <Settings size={18} />
             </Link>
           )}
         </div>
       </header>
-      <main id="content" tabIndex={-1}>
+      <main id="content" tabIndex={-1} data-query-scope={w.id}>
         <div className="page-content">{children}</div>
       </main>
       {search && <SearchDialog close={() => setSearch(false)} />}

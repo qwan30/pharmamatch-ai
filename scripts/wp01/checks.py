@@ -103,6 +103,16 @@ load_workbook("unsafe.xlsx",read_only=True)""",
             ),
         )
         reject(DDL, "unparsed-table")
+        write(
+            "bad.sql",
+            "ALTER TABLE warehouses ADD CONSTRAINT unsafe FOREIGN KEY(id) REFERENCES memberships(id);",
+        )
+        reject(DDL, "composite-fk")
+        write(
+            "bad.sql",
+            "ALTER TABLE warehouses ADD FOREIGN KEY(id) REFERENCES memberships(id);",
+        )
+        reject(DDL, "composite-fk")
         write("styles/tokens.css", (WEB / "styles/tokens.css").read_text())
         for source, reason in [
             ('useQuery({queryKey:["warehouse"]})', "unscoped-query"),

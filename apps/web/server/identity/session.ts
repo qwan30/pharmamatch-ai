@@ -15,6 +15,7 @@ type Login = {
   refresh?: string
   renewAt: number
   busy?: boolean
+  renewing?: Promise<void>
 }
 type Cache = { pending: Map<string, Pending>; logins: Map<string, Login> }
 const globalCache = globalThis as typeof globalThis & { pmIdentity?: Cache }
@@ -45,7 +46,10 @@ export function clearCookie(res: NextResponse, cfg: Settings) {
   return setCookie(res, cfg, "", "", 0)
 }
 export function invalidate(req: NextRequest, cfg: Settings) {
-  cache.logins.delete(req.cookies.get(cfg.cookie)?.value ?? "")
+  const id = req.cookies.get(cfg.cookie)?.value ?? ""
+  const login = cache.logins.get(id)
+  if (login) login.expires = 0
+  cache.logins.delete(id)
 }
 export function persist(req: NextRequest, res: NextResponse, cfg: Settings, login: Login) {
   const sid = randomUUID()
@@ -123,6 +127,13 @@ export async function finish(req: NextRequest) {
 
 export async function refresh(cfg: Settings, login: Login) {
   if (login.renewAt > Date.now() + 15000) return
+  login.renewing ??= renew(cfg, login).finally(() => {
+    delete login.renewing
+  })
+  await login.renewing
+}
+
+async function renew(cfg: Settings, login: Login) {
   check(login.refresh, "SESSION", 401)
   try {
     const config = await discover(cfg)

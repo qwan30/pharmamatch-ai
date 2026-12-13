@@ -38,13 +38,27 @@ type Grant struct {
 }
 
 func Permissions(roles []string) []string {
-	if slices.Contains(roles, "Admin") {
-		return []string{"org.manage", "member.manage", "audit.read"}
+	result := []string{}
+	for _, role := range roles {
+		if slices.Contains([]string{"Admin", "Buyer", "Auditor", "Approver", "Reviewer", "Catalog", "Finance", "Warehouse"}, role) {
+			result = append(result, "catalog.read")
+			break
+		}
 	}
-	if slices.Contains(roles, "Auditor") {
-		return []string{"audit.read"}
+	admin := slices.Contains(roles, "Admin")
+	if admin {
+		result = append(result, "org.manage", "member.manage")
 	}
-	return []string{}
+	if admin || slices.Contains(roles, "Auditor") {
+		result = append(result, "audit.read")
+	}
+	if admin || slices.Contains(roles, "Catalog") {
+		result = append(result, "catalog.write", "alias.approve")
+	}
+	if admin || slices.Contains(roles, "Buyer") {
+		result = append(result, "supplier.write", "offer.write")
+	}
+	return result
 }
 
 type Identity struct {

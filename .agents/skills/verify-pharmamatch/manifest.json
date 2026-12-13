@@ -1,9 +1,11 @@
 {
   "enabled_features": [
-    "auth-and-tenant-isolation"
+    "auth-and-tenant-isolation",
+    "catalog-and-indexing"
   ],
   "scopes": {
-    "auth-and-tenant-isolation": "wp01-foundation"
+    "auth-and-tenant-isolation": "wp01-foundation",
+    "catalog-and-indexing": "wp02-catalog"
   },
   "full_ready": false
 }

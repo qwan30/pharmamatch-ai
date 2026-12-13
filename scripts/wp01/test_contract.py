@@ -20,6 +20,30 @@ operations = {
     "/audit-events": "get",
     "/health/live": "get",
     "/health/ready": "get",
+    "/catalog/skus": "get post",
+    "/catalog/skus/{id}": "get patch",
+    "/catalog/ingredients": "get post",
+    "/catalog/manufacturers": "get post",
+    "/catalog/aliases": "get post",
+    "/suppliers": "get post",
+    "/suppliers/{id}": "get patch",
+    "/offers": "get post",
+    "/offers/{id}": "get patch",
+    "/suppliers/{id}/mappings": "get post",
+    "/catalog/search": "get",
+    "/catalog/skus/{id}/revisions": "get",
+    "/catalog/skus/{id}/revisions/{revision}": "get",
+    "/catalog/skus/{id}/archive": "post",
+    "/catalog/aliases/{id}/approve": "post",
+    "/catalog/aliases/{id}/revoke": "post",
+    "/catalog/imports": "post",
+    "/catalog/imports/{id}": "get",
+    "/catalog/exports": "post",
+    "/catalog/exports/{id}": "get",
+    "/catalog/imports/{id}/finalize": "post",
+    "/catalog/imports/{id}/commit": "post",
+    "/suppliers/{id}/mappings/{mappingId}/verify": "post",
+    "/offers/compare": "post",
 }
 
 
@@ -41,6 +65,29 @@ class ContractTests(unittest.TestCase):
                 )
             for change in [{"status": 200}, {"stack": "debug"}, {"status": "403"}]:
                 self.assertFalse(validator.is_valid({**vector, **change}))
+
+    def test_catalog_events(self):
+        for name in ("catalog.sku.revised.v1", "catalog.alias.changed.v1"):
+            schema = json.loads(
+                (root / "contracts/events" / (name + ".json")).read_text()
+            )
+            Draft202012Validator.check_schema(schema)
+            validator = Draft202012Validator(
+                schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+            )
+            payload = dict.fromkeys(
+                ("id", "tenant_id", "entity_id", "sku_id", "revision_id"),
+                "11111111-1111-4111-8111-111111111111",
+            )
+            payload.update(name=name, version=1, created_at="2026-12-13T00:00:00Z")
+            validator.validate(payload)
+            for change in [
+                {"version": 0},
+                {"tenant_id": "invalid"},
+                {"name": "other"},
+                {"brand": "unnecessary"},
+            ]:
+                self.assertFalse(validator.is_valid({**payload, **change}))
 
     def test_foundation(self):
         for service in ["core", "internal", "ai"]:

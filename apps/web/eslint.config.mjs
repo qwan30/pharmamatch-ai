@@ -54,5 +54,12 @@ export default defineConfig([
     files: ["**/*.{ts,tsx}"],
     rules: { "@typescript-eslint/no-explicit-any": "error", "react/no-danger": "error" },
   },
-  globalIgnores([".next/**", "next-env.d.ts", "playwright-report/**", "test-results/**", "lib/generated.ts"]),
+  globalIgnores([
+    ".next/**",
+    "next-env.d.ts",
+    "playwright-report/**",
+    "test-results/**",
+    "lib/generated.ts",
+    "lib/core.generated.ts",
+  ]),
 ])

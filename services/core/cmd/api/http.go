@@ -59,6 +59,9 @@ func (h handler) routes() http.Handler {
 	}
 	m.Get("/internal/v1/health/ready", h.endpoint("internal"))
 	m.Route("/api/v1", func(m chi.Router) {
+		for _, route := range tenant.MasterRoutes {
+			m.MethodFunc(route.Method, route.Path, h.endpoint(route.Operation))
+		}
 		m.Get("/me", h.endpoint("getProfile"))
 		m.Get("/organizations", h.endpoint("listOrganizations"))
 		m.Post("/organizations/{id}/select", h.endpoint("selectOrganization"))
@@ -94,7 +97,11 @@ func fail(w http.ResponseWriter, f *tenant.Failure) {
 }
 func (h handler) endpoint(op string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		timeout := 8 * time.Second
+		if op == "finalizeImport" || op == "commitImport" {
+			timeout = 55 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		span := trace.SpanFromContext(ctx)
 		span.SetName(op)
@@ -162,7 +169,16 @@ func (h handler) process(ctx context.Context, r *http.Request, req *tenant.Reque
 	req.Tenant = r.Header.Get("X-Organization-Id")
 	req.ID = chi.URLParam(r, "id")
 	invalid := tenant.Problem("INVALID", 422)
-	for _, id := range []string{req.Tenant, req.ID} {
+	route, master := tenant.Master(op)
+	req.MappingID = chi.URLParam(r, "mappingId")
+	if v := chi.URLParam(r, "revision"); v != "" {
+		req.Revision, e = strconv.ParseInt(v, 10, 64)
+		if e != nil || req.Revision < 1 {
+			return empty, invalid
+		}
+	}
+	req.Filters = make(map[string][]string)
+	for _, id := range []string{req.Tenant, req.ID, req.MappingID} {
 		if id != "" && (len(id) != 36 || uuid.Validate(id) != nil) {
 			return empty, invalid
 		}
@@ -184,15 +200,24 @@ func (h handler) process(ctx context.Context, r *http.Request, req *tenant.Reque
 				return empty, invalid
 			}
 		default:
-			return empty, invalid
+			if !master || key == "" || strings.ContainsAny(key, " \t\r\n") || !strings.Contains(" "+route.Filters+" ", " "+key+" ") || utf8.RuneCountInString(values[0]) > 160 || !utf8.ValidString(values[0]) || strings.ContainsRune(values[0], 0) {
+				return empty, invalid
+			}
+			if strings.HasSuffix(key, "Id") && uuid.Validate(values[0]) != nil {
+				return empty, invalid
+			}
+			req.Filters[key] = values
 		}
+	}
+	if op == "listSearch" && strings.TrimSpace(req.Filters.Get("q")) == "" {
+		return empty, invalid
 	}
 	if r.Method != "GET" {
 		req.Key = r.Header.Get("Idempotency-Key")
 		if !keyPattern.MatchString(req.Key) {
 			return empty, tenant.Problem("IDEMPOTENCY_REQUIRED", 428)
 		}
-		if r.Method == "PATCH" || op == "activatePolicy" {
+		if r.Method == "PATCH" || op == "activatePolicy" || route.Conditional {
 			version := r.Header.Get("If-Match")
 			if version == "" {
 				return empty, tenant.Problem("PRECONDITION", 428)
@@ -209,8 +234,12 @@ func (h handler) process(ctx context.Context, r *http.Request, req *tenant.Reque
 		if content != "application/json" {
 			return empty, tenant.Problem("MEDIA", 415)
 		}
-		buf, err := io.ReadAll(io.LimitReader(r.Body, 65537))
-		if err != nil || len(buf) > 65536 {
+		size := 65536
+		if op == "createImport" {
+			size = 3 << 20
+		}
+		buf, err := io.ReadAll(io.LimitReader(r.Body, int64(size)+1))
+		if err != nil || len(buf) > size {
 			return empty, tenant.Problem("TOO_LARGE", 413)
 		}
 		if !utf8.Valid(buf) || !json.Valid(buf) {

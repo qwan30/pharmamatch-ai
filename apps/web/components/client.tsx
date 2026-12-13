@@ -3,6 +3,7 @@ import { tenantQueryKey } from "@/lib/query/keys"
 import { formatVnd } from "@/lib/design/money"
 import { useEffect, useRef, useState } from "react"
 import dynamic from "next/dynamic"
+import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { QueryClient, QueryClientProvider, skipToken, useQuery, useQueryClient } from "@tanstack/react-query"
 import { X } from "lucide-react"
@@ -19,6 +20,7 @@ import { Badge, Button, Empty } from "./ui"
 import Approvals from "@/features/approvals"
 
 const Records = dynamic(() => import("@/features/records"))
+const Catalog = dynamic(() => import("./catalog"))
 const Purchasing = dynamic(() => import("@/features/purchasing"))
 const Insights = dynamic(() => import("@/features/insights"))
 const Settings = dynamic(() => import("@/features/settings"))
@@ -403,6 +405,10 @@ function Provider() {
             </Button>
           </div>
         </main>
+      ) : !session.demo && /^\/(catalog|suppliers|offers)(\/|$)/.test(path) ? (
+        <Shell>
+          <Catalog key={w.id + path} />
+        </Shell>
       ) : !session.demo ? (
         <main className="page-content" data-query-scope={keyForWorkspace[1]}>
           <div className="between">
@@ -412,6 +418,11 @@ function Provider() {
               <strong>{w.name}</strong>
             </div>
             <div className="row">
+              {w.permissions?.includes("catalog.read") && (
+                <Button asChild>
+                  <Link href="/catalog">{t("Products & SKUs", "Sản phẩm & SKU")}</Link>
+                </Button>
+              )}
               <Button variant="outline" onClick={() => router.push("/select-organization")}>
                 {t("Switch organization", "Chuyển tổ chức")}
               </Button>

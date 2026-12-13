@@ -1,3 +1,7 @@
-export function tenantQueryKey(activeTenantId: string, resource: "session" | "workspace") {
-  return ["tenant", activeTenantId, resource] as const
+export function tenantQueryKey(
+  activeTenantId: string,
+  resource: "session" | "workspace" | "master",
+  ...path: string[]
+) {
+  return ["tenant", activeTenantId, resource, ...path] as const
 }

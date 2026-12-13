@@ -46,13 +46,24 @@ if sys.argv[1:] == ["security"]:
 
 doc = contract("core")
 covered = set()
-for filename in ["isolation", "concurrency"]:
-    for record in json.loads((OUT / (filename + ".json")).read_text(encoding="utf8")):
+wp02 = sys.argv[1:] == ["wp02"]
+samples = (
+    [ROOT / "artifacts/wp02/api-response.json"]
+    if wp02
+    else [OUT / "isolation.json", OUT / "concurrency.json"]
+)
+for filename in samples:
+    for record in json.loads(filename.read_text(encoding="utf8")):
         path = record["path"].removeprefix("/api/v1")
         template = next(
             k
             for k in doc["paths"]
-            if re.fullmatch(k.replace("{id}", "[0-9a-f-]{36}"), path)
+            if re.fullmatch(
+                k.replace("{id}", "[0-9a-f-]{36}")
+                .replace("{revision}", "[0-9]+")
+                .replace("{mappingId}", "[0-9a-f-]{36}"),
+                path,
+            )
         )
         verb = record["method"].lower()
         operation = validate(doc, template, verb, record["status"], record["body"])
@@ -63,6 +74,7 @@ expected = {
     for path, routes in doc["paths"].items()
     if not path.startswith("/health/")
     for op in routes.values()
+    if (op.get("x-work-package") == "WP02") == wp02
 }
 assert covered == expected, expected - covered
 print(len(covered), "authenticated Core operations returned matching envelopes")

@@ -55,7 +55,7 @@ func stale(expected, version int64, err error) error {
 		return err
 	}
 	if expected != version {
-		return &Failure{"STALE_VERSION", 409, version}
+		return &Failure{Code: "STALE_VERSION", Status: 409, Current: version}
 	}
 	return nil
 }

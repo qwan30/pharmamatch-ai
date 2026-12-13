@@ -34,7 +34,18 @@ def violations(source):
         for name, ok in required.items():
             if not ok:
                 yield table, name
-        for fk in re.finditer(r"references(\w+)\(([^)]+)\)", body):
+        for field in re.findall(
+            r"(?:^|,)(\w*(?:_vnd|quantity|stock))(?:(?:big|small)?int(?:eger)?|numeric)",
+            body,
+        ):
+            if f"check({field}>0)" not in body and (
+                "quantity" in field or f"check({field}>=0)" not in body
+            ):
+                yield table, "invalid-range"
+
+    alterations = re.findall(r"altertable([a-z_0-9]+?)add([^;]*);", sql)
+    for table, body in tables + alterations:
+        for fk in re.finditer(r"references(?:public\.)?(\w+)\(([^)]+)\)", body):
             target, fields = fk.groups()
             if target == "users":
                 continue
@@ -45,18 +56,13 @@ def violations(source):
                 and fields == "id"
             ):
                 continue
-            if not fields.startswith("tenant_id,") or not re.search(
-                r"foreignkey\(tenant_id,\w+\)$", prefix
+            local = re.search(r"foreignkey\((tenant_id(?:,\w+)+)\)$", prefix)
+            if (
+                not local
+                or not fields.startswith("tenant_id,")
+                or fields.count(",") != local[1].count(",")
             ):
                 yield table, "composite-fk"
-        for field in re.findall(
-            r"(?:^|,)(\w*(?:_vnd|quantity|stock))(?:(?:big|small)?int(?:eger)?|numeric)",
-            body,
-        ):
-            if f"check({field}>0)" not in body and (
-                "quantity" in field or f"check({field}>=0)" not in body
-            ):
-                yield table, "invalid-range"
 
 
 if __name__ == "__main__":

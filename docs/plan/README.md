@@ -1,6 +1,6 @@
 # PharmaMatch AI: Master Planning & CI/CD Suite (`docs/plan/`)
 
-> **WP01 local foundation, 13 December 2026** | [Run the connected application](./13-wp01-handoff.md) or [use the standalone frontend walkthrough](./12-frontend-handoff.md). Hosted baseline and foundation checks, merge and release verification are pending.
+> **WP02 local catalog, 13 December 2026** | [Run and verify the connected catalog, suppliers and offers](./14-wp02-handoff.md). See the [WP01 foundation](./13-wp01-handoff.md) for setup or the [standalone frontend](./12-frontend-handoff.md) for the walkthrough. Hosted checks, merge and release verification remain pending.
 > **Target Role Alignment:** Buymed (`thuocsi.vn`) Applied AI Engineer (Ho Chi Minh City).
 > **Engineering Standard:** Lauren Tan (`@poteto`) Poteto 5-Layer Pyramid + OpenClaw-inspired Smart Preflight CI/CD + `spec (5).md` Full-Release Specification + `design (2).md` BuyOps Visual Baseline.
 
@@ -35,6 +35,7 @@ Read in numerical order for a complete architecture-to-interview briefing, or ju
 | 11 | [11-wp01-implementation-instructions.md](./11-wp01-implementation-instructions.md) | Foundation team | WP01 entry checks, service contracts and warehouse acceptance tests |
 | 12 | [12-frontend-handoff.md](./12-frontend-handoff.md) | Frontend and integration teams | Local UI walkthrough, verification results and next steps |
 | 13 | [13-wp01-handoff.md](./13-wp01-handoff.md) | Engineering and verification | WP01 startup, access, local evidence and merge gates |
+| 14 | [14-wp02-handoff.md](./14-wp02-handoff.md) | Engineering and verification | Connected catalog, import recovery, offers, evidence and WP03 instructions |
 
 ---
 

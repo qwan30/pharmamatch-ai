@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -18,7 +19,8 @@ def typename(s, lang):
     if "const" in s:
         return {"ts": json.dumps(s["const"]), "go": "string", "py": "str"}[lang]
     if isinstance(s.get("type"), list):
-        return {"ts": "string | null", "go": "*string", "py": "str | None"}[lang]
+        base = typename({"type": next(t for t in s["type"] if t != "null")}, lang)
+        return {"ts": base + " | null", "go": "*" + base, "py": base + " | None"}[lang]
     if s["type"] == "array":
         child = typename(s["items"], lang)
         return {"ts": f"Array<{child}>", "go": f"[]{child}", "py": f"list[{child}]"}[
@@ -85,7 +87,10 @@ def generate(name):
         url = spec["servers"][0]["url"].rstrip("/") + route
         method = verb.upper()
         handler = op["operationId"]
-        hasid = "{id}" in route
+        params = re.findall(r"\{(\w+)\}", route)
+        ts_url = re.sub(
+            r"\{(\w+)\}", lambda m: "${encodeURIComponent(" + m[1] + ")}", url
+        )
         writeop = "requestBody" in op
         schema = (
             op["requestBody"]["content"]["application/json"]["schema"]["$ref"].split(
@@ -95,16 +100,14 @@ def generate(name):
             else ""
         )
         args = (
-            (["id:string"] if hasid else [])
+            [p + ":string" for p in params]
             + ([f"body:{schema}"] if writeop else [])
             + ["options:Options={}"]
         )
         ts.extend(
             [
                 f"  {handler}({', '.join(args)}) {{",
-                '    const url=new URL(this.base.replace(/\\/$/,"")+`'
-                + url.replace("{id}", "${encodeURIComponent(id)}")
-                + "`)",
+                '    const url=new URL(this.base.replace(/\\/$/,"")+`' + ts_url + "`)",
                 "    if(options.query) url.search=options.query.toString()",
                 "    const headers=new Headers(options.headers)",
             ]
@@ -123,7 +126,7 @@ def generate(name):
         )
         args = (
             ["self"]
-            + (["id: str"] if hasid else [])
+            + [p + ": str" for p in params]
             + ([f"body: {schema}"] if writeop else [])
             + [
                 "*, headers: dict[str,str] | None=None, query: dict[str,str] | None=None"
@@ -134,7 +137,9 @@ def generate(name):
                 f"\n    def {handler}({', '.join(args)}):",
                 "        path="
                 + repr(url)
-                + ('.replace("{id}",quote(id,safe=""))' if hasid else ""),
+                + "".join(
+                    '.replace("{' + p + '}",quote(' + p + ',safe=""))' for p in params
+                ),
                 '        url=self.base+path+("?"+urlencode(query) if query else "")',
                 "        data=" + ("json.dumps(body).encode()" if writeop else "None"),
                 '        request=Request(url,method="'
@@ -146,7 +151,7 @@ def generate(name):
         )
         args = (
             ["ctx context.Context"]
-            + (["id string"] if hasid else [])
+            + [p + " string" for p in params]
             + (["body " + schema] if writeop else [])
             + ["headers http.Header", "query url.Values"]
         )
@@ -161,8 +166,10 @@ def generate(name):
                 "path:=" + json.dumps(url),
             ]
         )
-        if hasid:
-            go.append('path=strings.Replace(path,"{id}",url.PathEscape(id),1)')
+        for p in params:
+            go.append(
+                'path=strings.Replace(path,"{' + p + '}",url.PathEscape(' + p + "),1)"
+            )
         go.extend(
             ['if len(query)>0{path+="?"+query.Encode()}', "var content io.Reader"]
         )
@@ -183,6 +190,10 @@ def generate(name):
         )
     ts.append("}")
     write(f"typescript/{name}.ts", ts)
+    if name == "core":
+        (ROOT / "apps/web/lib/core.generated.ts").write_bytes(
+            (DEST / "typescript/core.ts").read_bytes()
+        )
     write(f"python/{name}.py", py)
     write(f"go/{name}/client.go", go)
 

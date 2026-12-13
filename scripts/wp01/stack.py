@@ -180,12 +180,12 @@ def recovery():
             "SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity",
             capture_output=True,
         )
-        assert count.stdout.strip() == b"6"
+        assert count.stdout.strip() == b"24"
     finally:
         compose(*cmd, "dropdb", "-U", "postgres", probe)
 
 
-def integration():
+def foundation():
     health()
     run(
         "go",
@@ -213,6 +213,38 @@ def integration():
         "scripts/wp01/validate_live.py",
         log="response-validation.log",
     )
+
+
+def catalog():
+    health()
+    run(
+        "go",
+        "test",
+        "-count=1",
+        "-v",
+        "./internal/catalog/...",
+        "./internal/platform/identity/...",
+        "./internal/supplier/...",
+        cwd=CORE,
+        log="catalog-integration.log",
+    )
+    run(PYTHON, "scripts/wp01/catalog_api.py")
+    run(
+        "uv",
+        "run",
+        "--frozen",
+        "--project",
+        "services/ai",
+        "python",
+        "scripts/wp01/validate_live.py",
+        "wp02",
+        log="wp02-validation.log",
+    )
+
+
+def integration():
+    foundation()
+    catalog()
 
 
 def security():
@@ -305,6 +337,8 @@ if __name__ == "__main__":
         "seed",
         "down",
         "test-integration",
+        "test-foundation",
+        "test-catalog",
         "test-security",
         "recovery",
         "health",
@@ -321,6 +355,8 @@ if __name__ == "__main__":
         "test": tests,
         "test-contract": contract,
         "test-integration": integration,
+        "test-foundation": foundation,
+        "test-catalog": catalog,
         "test-security": security,
         "test-e2e": lambda: run(*PNPM, "--dir", SKILL, "verify", "--enabled"),
         "recovery": recovery,

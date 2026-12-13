@@ -121,6 +121,271 @@ export type Audit = {
   createdAt: string
   diff: Record<string, unknown>
 }
+export type Component = {
+  ingredientCode: string
+  amount: string
+  unit: string
+  denominatorAmount: string
+  denominatorUnit: string
+}
+export type PackLevel = {
+  unit: string
+  count: number
+  child: string
+}
+export type Pack = {
+  orderUnit: string
+  baseUnit: string
+  baseUnitsPerOrderPack: number
+  levels: Array<PackLevel>
+}
+export type Identifier = {
+  kind: string
+  value: string
+  verified: boolean
+}
+export type SKUInput = {
+  skuCode: string
+  brand: string
+  genericName?: string
+  familyCode?: string
+  manufacturerCode: string
+  dosageForm: string
+  route: string
+  releaseType: string
+  provenance: string
+  status: string
+  components: Array<Component>
+  pack: Pack
+  identifiers: Array<Identifier>
+}
+export type SKU = {
+  id: string
+  version: number
+  skuCode: string
+  brand: string
+  genericName?: string
+  familyCode?: string
+  manufacturerCode: string
+  dosageForm: string
+  route: string
+  releaseType: string
+  provenance: string
+  status: string
+  components: Array<Component>
+  pack: Pack
+  identifiers: Array<Identifier>
+  revision: number
+  revisionId: string
+  identitySignature: string
+  quality: Array<string>
+}
+export type TaxonInput = {
+  code: string
+  name: string
+  country?: string
+  aliases?: Array<string>
+}
+export type Taxon = {
+  id: string
+  version: number
+  code: string
+  name: string
+  country?: string
+  aliases?: Array<string>
+}
+export type AliasInput = {
+  skuId: string
+  rawAlias: string
+  supplierId?: string
+}
+export type Alias = {
+  id: string
+  version: number
+  skuId: string
+  rawAlias: string
+  supplierId?: string
+  status: string
+  proposedBy: string
+  verifiedBy: string | null
+  identitySignature: string
+}
+export type ImportRow = {
+  rowNumber: number
+  code: string
+  status: string
+  issues: Array<string>
+  outcome: string
+  skuId?: string
+}
+export type ImportSummary = {
+  valid: number
+  warning: number
+  invalid: number
+  committed: number
+  unchanged: number
+  excluded: number
+  conflict: number
+  pending: number
+}
+export type ImportInput = {
+  filename: string
+  mappingVersion: string
+  contentBase64: string
+}
+export type ImportCommit = {
+  selectedRows: Array<number>
+  chunkSize?: number
+}
+export type CatalogImport = {
+  id: string
+  version: number
+  status: string
+  filename: string
+  checksum: string
+  mappingVersion: string
+  rows: Array<ImportRow>
+  summary: ImportSummary
+}
+export type ExportInput = {
+  status?: string
+  q?: string
+}
+export type CatalogExport = {
+  id: string
+  version: number
+  status: string
+  expiresAt: string
+  csv?: string
+}
+export type SupplierInput = {
+  code: string
+  name: string
+  status: string
+  contact?: string
+  externalRef?: string
+  leadDays: number
+  warehouseIds?: Array<string>
+  notes?: string
+}
+export type Supplier = {
+  id: string
+  version: number
+  code: string
+  name: string
+  status: string
+  contact?: string
+  externalRef?: string
+  leadDays: number
+  warehouseIds?: Array<string>
+  notes?: string
+}
+export type MappingInput = {
+  supplierSkuCode: string
+  skuId: string
+  source: string
+  skuRevisionId?: string
+}
+export type Mapping = {
+  id: string
+  version: number
+  supplierSkuCode: string
+  skuId: string
+  source: string
+  skuRevisionId?: string
+  status: string
+  proposedBy: string
+  verifiedBy: string | null
+  identitySignature: string
+  supplierId?: string
+}
+export type VerifyMapping = {
+  reason: string
+}
+export type OfferInput = {
+  supplierId: string
+  skuId: string
+  skuRevisionId: string
+  supplierSkuCode: string
+  orderUnit: string
+  baseUnitsPerOrderPack: number
+  priceVnd: string
+  taxBps: number
+  moq: number
+  availablePacks?: number | null
+  validFrom: string
+  validTo: string
+  leadDays: number
+  source: string
+  shippingVnd?: string | null
+  discountVnd?: string
+  status?: string
+}
+export type Offer = {
+  id: string
+  version: number
+  supplierId: string
+  skuId: string
+  skuRevisionId: string
+  supplierSkuCode: string
+  orderUnit: string
+  baseUnitsPerOrderPack: number
+  priceVnd: string
+  taxBps: number
+  moq: number
+  availablePacks: number | null
+  validFrom: string
+  validTo: string
+  leadDays: number
+  source: string
+  shippingVnd: string | null
+  discountVnd: string
+  status: string
+  revisionId: string
+  revision: number
+  currency?: string
+}
+export type ExpectedRevision = {
+  offerId: string
+  revisionId: string
+}
+export type Allocation = {
+  offerId: string
+  revisionId: string
+  qtyPacks: number
+  totalVnd: string | null
+}
+export type ComparedOffer = {
+  offerId: string
+  revisionId: string
+  supplierId: string
+  priceVnd: string
+  netVnd: string | null
+  taxVnd: string | null
+  shippingVnd: string | null
+  totalVnd: string | null
+  leadDays: number
+  validTo: string
+  availablePacks: number | null
+  requiresConfirmation: boolean
+  eligible: boolean
+  reason: string
+}
+export type CompareInput = {
+  skuId: string
+  qtyPacks: number
+  warehouseId: string
+  expectedRevisions?: Array<ExpectedRevision>
+}
+export type Comparison = {
+  skuId: string
+  qtyPacks: number
+  warehouseId: string
+  asOf: string
+  offers: Array<ComparedOffer>
+  allocations: Array<Allocation>
+  feasible: boolean
+}
 export class Client {
   constructor(private base: string) {}
   getProfile(options:Options={}) {
@@ -239,5 +504,228 @@ export class Client {
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  listSkus(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/skus`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createSku(body:SKUInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/skus`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getSku(id:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/skus/${encodeURIComponent(id)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  editSku(id:string, body:SKUInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/skus/${encodeURIComponent(id)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"PATCH",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listIngredients(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/ingredients`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createIngredient(body:TaxonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/ingredients`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listManufacturers(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/manufacturers`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createManufacturer(body:TaxonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/manufacturers`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listAliases(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/aliases`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createAlias(body:AliasInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/aliases`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listSuppliers(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/suppliers`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createSupplier(body:SupplierInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/suppliers`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getSupplier(id:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/suppliers/${encodeURIComponent(id)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  editSupplier(id:string, body:SupplierInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/suppliers/${encodeURIComponent(id)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"PATCH",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listOffers(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/offers`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createOffer(body:OfferInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/offers`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getOffer(id:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/offers/${encodeURIComponent(id)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  editOffer(id:string, body:OfferInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/offers/${encodeURIComponent(id)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"PATCH",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listMappings(id:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/suppliers/${encodeURIComponent(id)}/mappings`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createMapping(id:string, body:MappingInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/suppliers/${encodeURIComponent(id)}/mappings`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listSearch(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/search`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  listRevisions(id:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/skus/${encodeURIComponent(id)}/revisions`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  getRevision(id:string, revision:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/skus/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revision)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  archiveSku(id:string, body:Empty, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/skus/${encodeURIComponent(id)}/archive`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  approveAlias(id:string, body:Empty, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/aliases/${encodeURIComponent(id)}/approve`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  revokeAlias(id:string, body:Empty, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/aliases/${encodeURIComponent(id)}/revoke`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  createImport(body:ImportInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/imports`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getImport(id:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/imports/${encodeURIComponent(id)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createExport(body:ExportInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/exports`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getExport(id:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/exports/${encodeURIComponent(id)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  finalizeImport(id:string, body:Empty, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/imports/${encodeURIComponent(id)}/finalize`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  commitImport(id:string, body:ImportCommit, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/imports/${encodeURIComponent(id)}/commit`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  verifyMapping(id:string, mappingId:string, body:VerifyMapping, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/suppliers/${encodeURIComponent(id)}/mappings/${encodeURIComponent(mappingId)}/verify`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  compareOffers(body:CompareInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/offers/compare`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
   }
 }

@@ -68,6 +68,13 @@ func seed(ctx context.Context) error {
 				return err
 			}
 		}
+		if _, err = tx.Exec(ctx, `WITH actor AS (SELECT user_id FROM memberships WHERE tenant_id=$1 AND 'Admin'=ANY(roles) ORDER BY user_id LIMIT 1),
+    ingredients_seed AS (INSERT INTO ingredients(tenant_id,code,canonical_name,created_by)
+      SELECT $1,code,name,user_id FROM actor CROSS JOIN (VALUES ('ING-A','Paracetamol (synthetic)'),('ING-B','Caffeine (synthetic)')) v(code,name)
+      ON CONFLICT DO NOTHING)
+    INSERT INTO manufacturers(tenant_id,code,canonical_name,created_by) SELECT $1,'SYN-MFR-01','Synthetic Labs',user_id FROM actor ON CONFLICT DO NOTHING`, org.id); err != nil {
+			return err
+		}
 		if _, err = tx.Exec(ctx, "INSERT INTO warehouses(id,tenant_id,code,name,location) VALUES($1,$2,$3,$4,$4) ON CONFLICT(id) DO NOTHING", org.wh, org.id, strings.ToUpper(org.slug), org.location); err != nil {
 			return err
 		}

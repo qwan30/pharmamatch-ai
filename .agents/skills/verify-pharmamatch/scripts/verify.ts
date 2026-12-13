@@ -7,6 +7,8 @@ import assert from "node:assert/strict"
 import { resolveScopes } from "./scope.mjs"
 import { journey, VisualError, type Step } from "./journey.ts"
 
+import { catalogJourney } from "./catalog.ts"
+
 const skill = fileURLToPath(new URL("../", import.meta.url))
 const root = resolve(skill, "../../..")
 process.chdir(root)
@@ -40,7 +42,8 @@ assert(pending.length >= 8, "Missing pending WP01 scenarios")
 if (values["strict-release"] || target === "all") throw new Error("Release blocked by pending scenarios")
 const scopes = resolveScopes(manifest, target, values.scope)
 for (const [name, scope] of scopes) {
-  if (name !== "auth-and-tenant-isolation" || scope !== "wp01-foundation")
+  const catalog = name === "catalog-and-indexing" && scope === "wp02-catalog"
+  if (!catalog && (name !== "auth-and-tenant-isolation" || scope !== "wp01-foundation"))
     throw new Error("No implemented checks for requested scope")
   const out = join(root, "artifacts/verify", name)
   mkdirSync(out, { recursive: true })
@@ -76,30 +79,42 @@ for (const [name, scope] of scopes) {
     const win = process.platform === "win32"
     execFileSync(
       win ? "py" : "python3",
-      [...(win ? ["-3.12"] : []), "scripts/wp01/stack.py", "test-integration"],
+      [...(win ? ["-3.12"] : []), "scripts/wp01/stack.py", catalog ? "test-catalog" : "test-foundation"],
       { windowsHide: true, stdio: "inherit" },
     )
-    const evidence = join(root, "artifacts/wp01")
-    for (const fn of [
-      "rls-pgx-pool-reuse-01010.log",
-      "revocation-wp01-test.log",
-      "idempotency-conflict-test.log",
-    ]) {
-      assert(existsSync(join(evidence, fn)) && read(join(evidence, fn)).length > 50)
+    const evidence = join(root, catalog ? "artifacts/wp02" : "artifacts/wp01")
+    if (catalog) {
+      for (const fn of ["api-response.json", "db-invariants.json"]) save(fn, json(join(evidence, fn)))
+      for (const fn of [
+        "at02-sku-revision-collision.log",
+        "at03-bulk-import-resume.log",
+        "catalog-export-formula-check.log",
+      ])
+        assert(read(join(evidence, fn)).length > 50)
+    } else {
+      for (const fn of [
+        "rls-pgx-pool-reuse-01010.log",
+        "revocation-wp01-test.log",
+        "idempotency-conflict-test.log",
+      ]) {
+        assert(existsSync(join(evidence, fn)) && read(join(evidence, fn)).length > 50)
+      }
+      save(
+        "api-response.json",
+        ["isolation", "concurrency"].flatMap((f) => json(join(evidence, f + ".json"))),
+      )
     }
-    save(
-      "api-response.json",
-      ["isolation", "concurrency"].flatMap((f) => json(join(evidence, f + ".json"))),
-    )
     steps.push({
-      name: "AT-01, AT-36, AT-39, INV-04, INV-10 API and SQL assertions",
+      name: catalog
+        ? "AT-02, AT-03, AT-16 and AT-35 catalog API and SQL assertions"
+        : "AT-01, AT-36, AT-39, INV-04, INV-10 API and SQL assertions",
       status: "passed",
       ms: Date.now() - now,
     })
     phase = "browser"
-    const observed = await journey(out, values.locale, !!values.headed, steps)
+    const observed = await (catalog ? catalogJourney : journey)(out, values.locale, !!values.headed, steps)
     Object.assign(results, { axe: observed.scans, consoleErrors: observed.errors, status: "passed" })
-    console.log("WP01 foundation passed.", pending.length, "deferred assertions.")
+    console.log(scope + " passed.", pending.length, "deferred assertions.")
   } catch (e) {
     results.phase = phase
     results.error = (e instanceof Error ? e.message : "Unknown failure").split("\n")[0].slice(0, 180)

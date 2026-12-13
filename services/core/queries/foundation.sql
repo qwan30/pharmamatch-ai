@@ -11,7 +11,13 @@ SELECT jsonb_build_object('id', id, 'version', version, 'name',name,'threshold',
 WHERE id > sqlc.arg(after_id)::uuid ORDER BY id LIMIT sqlc.arg(page_size)::int;
 
 -- name: ListAudit :many
-SELECT jsonb_build_object('id', id, 'version', version, 'actorId',actor_id,'entityId',entity_id,'entity',entity,'action',action,'reason',reason,'diff',diff,'requestId',request_id,'traceId',trace_id,'createdAt',created_at)::jsonb AS item FROM audit_events
+SELECT jsonb_build_object('id', id, 'version', version, 'actorId',actor_id,'entityId',entity_id,'entity',
+ CASE WHEN entity <> '' THEN entity
+      WHEN action IN ('createSupplier','editSupplier') THEN 'suppliers'
+      WHEN action IN ('createOffer','editOffer') THEN 'offers'
+      WHEN action='compareOffers' THEN 'sku'
+      ELSE entity END,
+ 'action',action,'reason',reason,'diff',diff,'requestId',request_id,'traceId',trace_id,'createdAt',created_at)::jsonb AS item FROM audit_events
 WHERE id > sqlc.arg(after_id)::uuid ORDER BY id LIMIT sqlc.arg(page_size)::int;
 
 -- name: Settings :one
