@@ -33,6 +33,18 @@ EXPECTED_VERIFY_FEATURES: tuple[str, ...] = (
     "08-procurement-copilot-and-ai-ops.md",
 )
 
+REQUIRED_LOCKFILES: tuple[str, ...] = (
+    "services/core/go.sum",
+    "services/ai/uv.lock",
+    "apps/web/pnpm-lock.yaml",
+    ".agents/skills/verify-pharmamatch/pnpm-lock.yaml",
+)
+
+REQUIRED_ACCEPTANCE_SCENARIOS: tuple[str, ...] = tuple(f"AT-{i:02d}" for i in range(1, 41))
+AT_ID_RE = re.compile(r"\bAT-(?:0[1-9]|[1-3][0-9]|40)\b")
+PENDING_WP_RE = re.compile(r"\bpending_wp\b", re.IGNORECASE)
+TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
+
 
 def _configure_stdio() -> None:
     for stream in (sys.stdout, sys.stderr):
@@ -177,12 +189,13 @@ def _detect_manifests(repo_root: Path) -> tuple[dict[str, Any], list[str]]:
     has_lockfiles = any(
         _is_non_empty_file(repo_root / lockfile)
         for lockfile in (
-            "services/core/go.sum",
-            "services/ai/uv.lock",
-            "apps/web/pnpm-lock.yaml",
+            *REQUIRED_LOCKFILES,
             "apps/web/package-lock.json",
             "apps/web/yarn.lock",
         )
+    )
+    has_all_lockfiles = all(
+        _is_non_empty_file(repo_root / lockfile) for lockfile in REQUIRED_LOCKFILES
     )
 
     verify_dir = repo_root / ".agents" / "skills" / "verify-pharmamatch"
@@ -247,6 +260,7 @@ def _detect_manifests(repo_root: Path) -> tuple[dict[str, Any], list[str]]:
         and verify_manifest_ok
         and has_compose_targets
     )
+    verify_full_ready = bool(has_verify_skill and verify_full_ready)
     if has_verify_skill:
         verify_scope = "all" if verify_full_ready else "enabled"
 
@@ -258,6 +272,8 @@ def _detect_manifests(repo_root: Path) -> tuple[dict[str, Any], list[str]]:
             f"Fault injection suite present but Makefile missing required targets: {', '.join(missing_t)}"
         )
     has_fault_suite = has_fault_files and fault_required_targets.issubset(make_targets)
+
+    checklist_complete, _, _ = _inspect_release_checklist(repo_root)
 
     manifests: dict[str, Any] = {
         "has_contracts": has_contracts,
@@ -271,13 +287,44 @@ def _detect_manifests(repo_root: Path) -> tuple[dict[str, Any], list[str]]:
         "has_eval_full": has_eval_full,
         "has_eval": has_eval,
         "has_lockfiles": has_lockfiles,
+        "has_all_lockfiles": has_all_lockfiles,
         "has_verify_skill_doc": has_verify_skill_doc,
         "has_verify_skill": has_verify_skill,
         "verify_skill_full_ready": verify_full_ready,
         "verify_skill_scope": verify_scope,
         "has_fault_suite": has_fault_suite,
+        "has_release_checklist_complete": checklist_complete,
     }
     return manifests, activation_errors
+
+
+def _inspect_release_checklist(repo_root: Path) -> tuple[bool, int, list[str]]:
+    checklist_path = repo_root / "docs" / "release-checklist.md"
+    if not _is_non_empty_file(checklist_path):
+        return False, 0, list(REQUIRED_ACCEPTANCE_SCENARIOS)
+
+    pending_wp_rows = 0
+    covered: set[str] = set()
+    for raw_line in checklist_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        stripped = raw_line.strip()
+        if not stripped.startswith("|") or TABLE_SEP_RE.match(stripped):
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if not cells:
+            continue
+        if PENDING_WP_RE.search(stripped):
+            pending_wp_rows += 1
+            continue
+        first_cell = cells[0]
+        if first_cell.lower() in ("scenario", "id"):
+            continue
+        row_ids = AT_ID_RE.findall(first_cell)
+        if row_ids and any(cell for cell in cells[1:]):
+            covered.update(row_ids)
+
+    missing_scenarios = sorted(set(REQUIRED_ACCEPTANCE_SCENARIOS) - covered)
+    complete = pending_wp_rows == 0 and len(missing_scenarios) == 0
+    return complete, pending_wp_rows, missing_scenarios
 
 
 def _missing_release_manifests(repo_root: Path, manifests: dict[str, Any]) -> list[str]:
@@ -289,15 +336,33 @@ def _missing_release_manifests(repo_root: Path, manifests: dict[str, Any]) -> li
         elif kind == "non_empty_sql_dir" and not _dir_has_files(target, suffix=".sql"):
             missing.append(f"{rel_path}/*.sql")
 
+    for lockfile in REQUIRED_LOCKFILES:
+        if not _is_non_empty_file(repo_root / lockfile):
+            missing.append(f"required lockfile: {lockfile}")
+
     for flag, label in (
-        ("has_lockfiles", "pinned dependency lockfiles (go.sum / uv.lock / pnpm-lock.yaml)"),
         ("has_e2e", "runnable Playwright E2E harness + Makefile test-e2e"),
         ("has_eval_full", "runnable full M09 evaluation harness + frozen-test.sha256"),
-        ("verify_skill_full_ready", "full 8-journey verify-pharmamatch harness"),
+        ("verify_skill_full_ready", "full 8-journey verify-pharmamatch harness (full_ready=true)"),
         ("has_fault_suite", "runnable fault-injection suite + Makefile test-faults"),
     ):
         if not manifests.get(flag):
             missing.append(label)
+
+    checklist_path = repo_root / "docs" / "release-checklist.md"
+    if not _is_non_empty_file(checklist_path):
+        missing.append("docs/release-checklist.md (all AT-01..AT-40 passing with 0 pending_wp)")
+    else:
+        _, pending_wp_rows, missing_scenarios = _inspect_release_checklist(repo_root)
+        if pending_wp_rows > 0:
+            missing.append(
+                f"docs/release-checklist.md has {pending_wp_rows} pending_wp row(s) (must be 0 for release)"
+            )
+        if missing_scenarios:
+            missing.append(
+                f"docs/release-checklist.md missing passing scenario(s): {', '.join(missing_scenarios)}"
+            )
+
     return missing
 
 
@@ -659,11 +724,13 @@ def _write_github_output(output_path: Path, payload: dict[str, Any]) -> None:
         "has_eval_full",
         "has_eval",
         "has_lockfiles",
+        "has_all_lockfiles",
         "has_verify_skill_doc",
         "has_verify_skill",
         "verify_skill_full_ready",
         "verify_skill_scope",
         "has_fault_suite",
+        "has_release_checklist_complete",
         "run_plan_ci_gate",
         "run_contracts",
         "run_core_go",

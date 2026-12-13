@@ -49,7 +49,11 @@ jobs:
       target_env: ${{ steps.resolve.outputs.target_env }}
       skip_cloud_apply: ${{ steps.resolve.outputs.skip_cloud_apply }}
       resolved_eval_run_id: ${{ steps.resolve.outputs.resolved_eval_run_id }}
+      eval_artifact_id: ${{ steps.resolve.outputs.eval_artifact_id }}
+      eval_artifact_digest: ${{ steps.resolve.outputs.eval_artifact_digest }}
       resolved_staging_run_id: ${{ steps.resolve.outputs.resolved_staging_run_id }}
+      staging_artifact_id: ${{ steps.resolve.outputs.staging_artifact_id }}
+      staging_artifact_digest: ${{ steps.resolve.outputs.staging_artifact_digest }}
       skip_build: ${{ steps.resolve.outputs.skip_build }}
     steps:
       - name: Checkout repository
@@ -104,16 +108,43 @@ jobs:
             SKIP_BUILD="true"
           fi
 
-          RESOLVED_EVAL_RUN_ID="${RAW_EVAL_RUN_ID}"
-          if [ "${SKIP_BUILD}" = "false" ] && [ -z "${RESOLVED_EVAL_RUN_ID}" ]; then
-            RESOLVED_EVAL_RUN_ID="$(python scripts/ci/release_gate.py resolve-eval-run --commit-sha "${COMMIT_SHA}")"
+          if [ "${SKIP_BUILD}" = "false" ]; then
+            RESOLVE_ARGS=(
+              --commit-sha "${COMMIT_SHA}"
+              --workflow-file evaluation.yml
+              --artifact-name eval-real-artifacts
+              --provenance-out artifacts/eval/eval-run-provenance.json
+              --github-output "${GITHUB_OUTPUT}"
+              --output-prefix eval
+            )
+            if [ -n "${RAW_EVAL_RUN_ID}" ]; then
+              RESOLVE_ARGS+=(--run-id "${RAW_EVAL_RUN_ID}")
+            fi
+            python scripts/ci/release_gate.py resolve-eval-run "${RESOLVE_ARGS[@]}" > /dev/null
+            {
+              echo "resolved_staging_run_id="
+              echo "staging_artifact_id="
+              echo "staging_artifact_digest="
+            } >> "${GITHUB_OUTPUT}"
+          else
+            python scripts/ci/release_gate.py resolve-eval-run \
+              --commit-sha "${COMMIT_SHA}" \
+              --workflow-file deploy.yml \
+              --run-id "${RAW_STAGING_RUN_ID}" \
+              --artifact-name staging-release-manifest \
+              --provenance-out artifacts/release/staging-run-provenance.json \
+              --github-output "${GITHUB_OUTPUT}" \
+              --output-prefix staging > /dev/null
+            {
+              echo "resolved_eval_run_id="
+              echo "eval_artifact_id="
+              echo "eval_artifact_digest="
+            } >> "${GITHUB_OUTPUT}"
           fi
 
           {
             echo "target_env=${RAW_TARGET_ENV}"
             echo "skip_cloud_apply=${RAW_SKIP_APPLY}"
-            echo "resolved_eval_run_id=${RESOLVED_EVAL_RUN_ID}"
-            echo "resolved_staging_run_id=${RAW_STAGING_RUN_ID}"
             echo "skip_build=${SKIP_BUILD}"
           } >> "${GITHUB_OUTPUT}"
 
@@ -140,6 +171,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           COMMIT_SHA: ${{ github.sha }}
           SKIP_BUILD: ${{ steps.resolve.outputs.skip_build }}
+          REGISTRY_REPO: ${{ vars.GCP_ARTIFACT_REGISTRY }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           python scripts/ci/preflight.py \
@@ -149,14 +182,31 @@ jobs:
 
           python scripts/ci/verify_plan_and_cicd.py --repo-root "."
 
+          CANDIDATE_CONFIG=""
+          for candidate_path in evaluation/configs/release.yaml evaluation/configs/release.yml evaluation/configs/release.json; do
+            if [ -s "${candidate_path}" ]; then
+              CANDIDATE_CONFIG="${candidate_path}"
+              break
+            fi
+          done
+          if [ -z "${CANDIDATE_CONFIG}" ]; then
+            echo "Missing frozen release candidate config under evaluation/configs/release.{yaml,yml,json}" >&2
+            exit 1
+          fi
+
           if [ "${SKIP_BUILD}" = "true" ]; then
             python scripts/ci/release_gate.py validate-manifest \
               --manifest artifacts/release/staging-release-manifest.json \
-              --expected-commit "${COMMIT_SHA}"
+              --expected-commit "${COMMIT_SHA}" \
+              --expected-registry "${REGISTRY_REPO}" \
+              --expected-repository "${GITHUB_REPOSITORY}" \
+              --candidate-config "${CANDIDATE_CONFIG}" \
+              --require-provenance
           else
             python scripts/ci/release_gate.py validate-eval \
               --eval-manifest artifacts/eval/release-evidence.json \
-              --expected-commit "${COMMIT_SHA}"
+              --expected-commit "${COMMIT_SHA}" \
+              --candidate-config "${CANDIDATE_CONFIG}"
           fi
 
   build-and-attest-images:
@@ -359,12 +409,18 @@ jobs:
           cluster_name: ${{ vars.GKE_CLUSTER_NAME }}
           location: ${{ vars.GCP_REGION }}
 
-      - name: Validate Terraform, inject digests, migrate, rollout, smoke, and emit verified staging manifest
+      - name: Validate Terraform, verify rendered staging images before apply, migrate, rollout, smoke, and emit verified staging manifest
         env:
           APP_ENV: staging
           SKIP_CLOUD_APPLY: ${{ needs.release-readiness-gate.outputs.skip_cloud_apply }}
           COMMIT_SHA: ${{ github.sha }}
           REGISTRY_REPO: ${{ vars.GCP_ARTIFACT_REGISTRY }}
+          RESOLVED_EVAL_RUN_ID: ${{ needs.release-readiness-gate.outputs.resolved_eval_run_id }}
+          EXPECTED_EVAL_ARTIFACT_ID: ${{ needs.release-readiness-gate.outputs.eval_artifact_id }}
+          EXPECTED_EVAL_ARTIFACT_DIGEST: ${{ needs.release-readiness-gate.outputs.eval_artifact_digest }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           ls -la artifacts/release
@@ -375,17 +431,61 @@ jobs:
             exit 0
           fi
 
+          CANDIDATE_CONFIG=""
+          for candidate_path in evaluation/configs/release.yaml evaluation/configs/release.yml evaluation/configs/release.json; do
+            if [ -s "${candidate_path}" ]; then
+              CANDIDATE_CONFIG="${candidate_path}"
+              break
+            fi
+          done
+          if [ -z "${CANDIDATE_CONFIG}" ]; then
+            echo "Missing frozen release candidate config under evaluation/configs/release.{yaml,yml,json}" >&2
+            exit 1
+          fi
+
+          python scripts/ci/release_gate.py resolve-eval-run \
+            --commit-sha "${COMMIT_SHA}" \
+            --workflow-file evaluation.yml \
+            --run-id "${RESOLVED_EVAL_RUN_ID}" \
+            --artifact-name eval-real-artifacts \
+            --expected-artifact-id "${EXPECTED_EVAL_ARTIFACT_ID}" \
+            --expected-artifact-digest "${EXPECTED_EVAL_ARTIFACT_DIGEST}" \
+            --provenance-out artifacts/eval/eval-run-provenance.json > /dev/null
+
+          python scripts/ci/release_gate.py validate-eval \
+            --eval-manifest artifacts/eval/release-evidence.json \
+            --expected-commit "${COMMIT_SHA}" \
+            --candidate-config "${CANDIDATE_CONFIG}"
+
           terraform -chdir=infra/terraform/environments/staging init -input=false
           terraform -chdir=infra/terraform/environments/staging plan -input=false -out=tfplan
 
-          for digest_file in artifacts/release/*.digest; do
-            entry="$(cat "${digest_file}")"
+          python scripts/ci/release_gate.py build-image-map \
+            --digest-dir artifacts/release \
+            --commit-sha "${COMMIT_SHA}" \
+            --expected-registry "${REGISTRY_REPO}" \
+            --output artifacts/release/staging-expected-images.json
+
+          while IFS= read -r entry; do
             (cd infra/k8s/overlays/staging && kustomize edit set image "${entry}")
-          done
+          done < <(
+            python scripts/ci/release_gate.py emit-kustomize-args \
+              --image-map artifacts/release/staging-expected-images.json \
+              --expected-commit "${COMMIT_SHA}" \
+              --expected-registry "${REGISTRY_REPO}"
+          )
+
+          kustomize build infra/k8s/overlays/staging > artifacts/release/staging-rendered.yaml
+
+          python scripts/ci/release_gate.py verify-rendered \
+            --image-map artifacts/release/staging-expected-images.json \
+            --rendered-yaml artifacts/release/staging-rendered.yaml \
+            --expected-commit "${COMMIT_SHA}" \
+            --expected-registry "${REGISTRY_REPO}"
 
           kubectl apply -k infra/k8s/overlays/staging/migration-job
           kubectl wait --for=condition=complete job/pharmamatch-migrate --timeout=300s
-          kubectl apply -k infra/k8s/overlays/staging
+          kubectl apply -f artifacts/release/staging-rendered.yaml
 
           for deploy_name in web core-api core-dispatcher ai-api worker-scan worker-ocr worker-extract worker-match worker-index worker-general; do
             kubectl rollout status "deployment/${deploy_name}" --timeout=300s
@@ -397,13 +497,21 @@ jobs:
             --digest-dir artifacts/release \
             --commit-sha "${COMMIT_SHA}" \
             --eval-manifest artifacts/eval/release-evidence.json \
+            --candidate-config "${CANDIDATE_CONFIG}" \
+            --eval-provenance artifacts/eval/eval-run-provenance.json \
+            --rendered-yaml artifacts/release/staging-rendered.yaml \
+            --expected-registry "${REGISTRY_REPO}" \
+            --expected-repository "${GITHUB_REPOSITORY}" \
             --smoke-passed \
             --output artifacts/release/staging-release-manifest.json
 
           python scripts/ci/release_gate.py validate-manifest \
             --manifest artifacts/release/staging-release-manifest.json \
             --expected-commit "${COMMIT_SHA}" \
-            --expected-registry "${REGISTRY_REPO}"
+            --expected-registry "${REGISTRY_REPO}" \
+            --expected-repository "${GITHUB_REPOSITORY}" \
+            --candidate-config "${CANDIDATE_CONFIG}" \
+            --require-provenance
 
       - name: Upload verified 10-service staging release manifest
         if: needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
@@ -479,9 +587,16 @@ jobs:
         env:
           APP_ENV: production
           DEMO_MODE: "true"
+          SKIP_BUILD: ${{ needs.release-readiness-gate.outputs.skip_build }}
           SKIP_CLOUD_APPLY: ${{ needs.release-readiness-gate.outputs.skip_cloud_apply }}
           COMMIT_SHA: ${{ github.sha }}
           REGISTRY_REPO: ${{ vars.GCP_ARTIFACT_REGISTRY }}
+          RESOLVED_STAGING_RUN_ID: ${{ needs.release-readiness-gate.outputs.resolved_staging_run_id }}
+          EXPECTED_STAGING_ARTIFACT_ID: ${{ needs.release-readiness-gate.outputs.staging_artifact_id }}
+          EXPECTED_STAGING_ARTIFACT_DIGEST: ${{ needs.release-readiness-gate.outputs.staging_artifact_digest }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           if [ "${SKIP_CLOUD_APPLY}" = "true" ]; then
@@ -491,12 +606,38 @@ jobs:
             exit 0
           fi
 
+          CANDIDATE_CONFIG=""
+          for candidate_path in evaluation/configs/release.yaml evaluation/configs/release.yml evaluation/configs/release.json; do
+            if [ -s "${candidate_path}" ]; then
+              CANDIDATE_CONFIG="${candidate_path}"
+              break
+            fi
+          done
+          if [ -z "${CANDIDATE_CONFIG}" ]; then
+            echo "Missing frozen release candidate config under evaluation/configs/release.{yaml,yml,json}" >&2
+            exit 1
+          fi
+
+          if [ "${SKIP_BUILD}" = "true" ]; then
+            python scripts/ci/release_gate.py resolve-eval-run \
+              --commit-sha "${COMMIT_SHA}" \
+              --workflow-file deploy.yml \
+              --run-id "${RESOLVED_STAGING_RUN_ID}" \
+              --artifact-name staging-release-manifest \
+              --expected-artifact-id "${EXPECTED_STAGING_ARTIFACT_ID}" \
+              --expected-artifact-digest "${EXPECTED_STAGING_ARTIFACT_DIGEST}" \
+              --provenance-out artifacts/release/staging-run-provenance.json > /dev/null
+          fi
+
           MANIFEST_FILE="artifacts/release/staging-release-manifest.json"
 
           python scripts/ci/release_gate.py validate-manifest \
             --manifest "${MANIFEST_FILE}" \
             --expected-commit "${COMMIT_SHA}" \
-            --expected-registry "${REGISTRY_REPO}"
+            --expected-registry "${REGISTRY_REPO}" \
+            --expected-repository "${GITHUB_REPOSITORY}" \
+            --candidate-config "${CANDIDATE_CONFIG}" \
+            --require-provenance
 
           while IFS= read -r entry; do
             (cd infra/k8s/overlays/production-demo && kustomize edit set image "${entry}")
@@ -504,7 +645,8 @@ jobs:
             python scripts/ci/release_gate.py emit-kustomize-args \
               --manifest "${MANIFEST_FILE}" \
               --expected-commit "${COMMIT_SHA}" \
-              --expected-registry "${REGISTRY_REPO}"
+              --expected-registry "${REGISTRY_REPO}" \
+              --candidate-config "${CANDIDATE_CONFIG}"
           )
 
           mkdir -p artifacts/release
@@ -512,7 +654,10 @@ jobs:
 
           python scripts/ci/release_gate.py verify-rendered \
             --manifest "${MANIFEST_FILE}" \
-            --rendered-yaml artifacts/release/production-demo-rendered.yaml
+            --rendered-yaml artifacts/release/production-demo-rendered.yaml \
+            --expected-commit "${COMMIT_SHA}" \
+            --expected-registry "${REGISTRY_REPO}" \
+            --candidate-config "${CANDIDATE_CONFIG}"
 
           kubectl apply -k infra/k8s/overlays/production-demo/migration-job
           kubectl wait --for=condition=complete job/pharmamatch-migrate --timeout=300s

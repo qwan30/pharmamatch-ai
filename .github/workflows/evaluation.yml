@@ -120,13 +120,17 @@ jobs:
           esac
 
           RELEASE_ELIGIBLE="false"
-          if [ "${RAW_RELEASE_CANDIDATE}" = "true" ] || [ "${RAW_CONFIG}" = "release" ]; then
+          if [ "${RAW_CONFIG}" = "baseline-exact" ]; then
+            if [ "${RAW_RELEASE_CANDIDATE}" = "true" ]; then
+              echo "baseline-exact is a non-release comparison baseline and cannot certify releases (release_eligible must remain false)" >&2
+              exit 1
+            fi
+            RELEASE_ELIGIBLE="false"
+          elif [ "${RAW_RELEASE_CANDIDATE}" = "true" ] || [ "${RAW_CONFIG}" = "release" ]; then
             if [ "${RAW_MODEL_MODE}" != "real" ] || [ "${RAW_SPLIT}" != "test" ] || [ "${RAW_SUITE}" != "all" ]; then
               echo "Release-gating evaluation requires model_mode=real, split=test, and eval_suite=all (smoke/stub/validation runs cannot certify releases)" >&2
               exit 1
             fi
-            RELEASE_ELIGIBLE="true"
-          elif [ "${RAW_MODEL_MODE}" = "real" ] && [ "${RAW_SPLIT}" = "test" ] && [ "${RAW_SUITE}" = "all" ]; then
             RELEASE_ELIGIBLE="true"
           fi
 
@@ -241,19 +245,41 @@ jobs:
           fi
           make eval EVAL_SUITE="${EVAL_SUITE}" SPLIT="${SPLIT}" CONFIG="${CONFIG}"
           if [ "${RELEASE_ELIGIBLE}" = "true" ]; then
+            CANDIDATE_CONFIG=""
+            for candidate_path in evaluation/configs/release.yaml evaluation/configs/release.yml evaluation/configs/release.json; do
+              if [ -s "${candidate_path}" ]; then
+                CANDIDATE_CONFIG="${candidate_path}"
+                break
+              fi
+            done
+            if [ -z "${CANDIDATE_CONFIG}" ]; then
+              echo "Missing frozen release candidate config under evaluation/configs/release.{yaml,yml,json}" >&2
+              exit 1
+            fi
             python scripts/ci/release_gate.py validate-eval \
               --eval-manifest artifacts/eval/release-evidence.json \
-              --expected-commit "${COMMIT_SHA}"
+              --expected-commit "${COMMIT_SHA}" \
+              --expected-config "${CONFIG}" \
+              --candidate-config "${CANDIDATE_CONFIG}"
           fi
 
-      - name: Upload versioned real-provider evaluation artifacts
-        if: always()
+      - name: Upload versioned real-provider release evaluation artifacts
+        if: success() && needs.eval-preflight.outputs.release_eligible == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: eval-real-artifacts
           path: artifacts/eval/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 90
+
+      - name: Upload non-release real-provider comparison artifacts
+        if: always() && needs.eval-preflight.outputs.release_eligible != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: eval-real-comparison-artifacts
+          path: artifacts/eval/
+          if-no-files-found: warn
+          retention-days: 30
 
   eval-summary:
     name: Evaluation Gate Verdict
