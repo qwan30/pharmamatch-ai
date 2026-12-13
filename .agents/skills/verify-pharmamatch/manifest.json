@@ -3,13 +3,15 @@
     "auth-and-tenant-isolation",
     "catalog-and-indexing",
     "document-ingestion-ocr",
-    "entity-resolution-review"
+    "entity-resolution-review",
+    "procurement-sourcing-approvals"
   ],
   "scopes": {
     "auth-and-tenant-isolation": "wp01-foundation",
     "catalog-and-indexing": "wp05-index",
     "document-ingestion-ocr": "full",
-    "entity-resolution-review": "wp06-review"
+    "entity-resolution-review": "wp06-review",
+    "procurement-sourcing-approvals": "wp07-procurement"
   },
   "full_ready": false
 }

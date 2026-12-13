@@ -1,0 +1,59 @@
+.proc-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.proc-filters .search-control {
+  width: 100%;
+  max-width: 440px;
+  border-color: var(--input);
+}
+.proc-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 10px;
+}
+.proc-metric {
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  background: var(--muted);
+}
+.proc-metric-inner {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 2px;
+}
+.proc-metric-value {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.proc-card {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--card);
+  display: grid;
+  gap: 12px;
+}
+.proc-card-inset {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+.proc-mono {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 720px) {
+  .proc-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

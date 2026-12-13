@@ -44,7 +44,7 @@ function SearchDialog({ close }: { close: () => void }) {
   const results = all
     .filter(
       (item) =>
-        (session.demo ? allowed(actor, item.href) : servicePage(item.href.slice(1), w.permissions)) &&
+        (session.demo ? allowed(actor, item.href) : servicePage(item.href.slice(1), w.permissions, actor.roles)) &&
         (item.name + " " + item.id).toLowerCase().includes(term.trim().toLowerCase()),
     )
     .slice(0, 20)

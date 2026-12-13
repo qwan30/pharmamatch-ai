@@ -88,7 +88,7 @@ const groups: [string, string, Entry[]][] = [
 ]
 const settings: Entry = ["settings", "Settings", "Cài đặt", Settings2]
 export const entries = [...groups.flatMap((g) => g[2]), settings]
-export function servicePage(key: string, permissions?: string[]) {
+export function servicePage(key: string, permissions?: string[], actorRoles: string[] = []) {
   if (key === "settings") return true
   if (["catalog", "suppliers", "offers"].includes(key)) return !!permissions?.includes("catalog.read")
   if (key === "documents") return !!(permissions?.includes("document.read") || permissions?.includes("document.upload"))
@@ -97,6 +97,21 @@ export function servicePage(key: string, permissions?: string[]) {
       permissions?.includes("review.read") ||
       permissions?.includes("review.decide") ||
       permissions?.includes("review.apply")
+    )
+  if (key === "purchase-requests")
+    return !!(
+      permissions?.some((p) => p === "procurement.read" || p === "procurement.write" || p === "pr.read") ||
+      actorRoles.some((r) => ["Admin", "Buyer", "Approver", "Finance", "Auditor"].includes(r))
+    )
+  if (key === "purchase-orders")
+    return !!(
+      permissions?.some((p) => p === "procurement.read" || p === "po.read" || p === "po.approve") ||
+      actorRoles.some((r) => ["Admin", "Buyer", "Approver", "Finance", "Warehouse", "Auditor"].includes(r))
+    )
+  if (key === "approvals")
+    return !!(
+      permissions?.some((p) => p === "po.approve" || p === "procurement.approve") ||
+      actorRoles.some((r) => ["Admin", "Approver"].includes(r))
     )
   if (key === "operations/jobs") return !!(permissions?.includes("job.inspect") || permissions?.includes("job.retry"))
   return false
@@ -213,7 +228,7 @@ export function Sidebar({
   }, [path])
   const [hidden, setHidden] = useState<string[]>([])
   const visible = ([key]: Entry) =>
-    session.demo ? allowed(actor, "/" + key) : servicePage(key, w.permissions)
+    session.demo ? allowed(actor, "/" + key) : servicePage(key, w.permissions, actor.roles)
   function link([key, en, vi, Icon]: Entry) {
     const href = "/" + key
     return (

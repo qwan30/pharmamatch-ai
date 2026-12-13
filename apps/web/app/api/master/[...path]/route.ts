@@ -14,8 +14,10 @@ const lists = [
   "suppliers",
   "suppliers/:id/mappings",
   "offers",
+  "purchase-requests",
+  "purchase-orders",
 ]
-const details = ["catalog/skus/:id", "suppliers/:id", "offers/:id"]
+const details = ["catalog/skus/:id", "suppliers/:id", "offers/:id", "purchase-orders/:id"]
 const transitions = [
   "catalog/skus/:id/archive",
   "catalog/aliases/:id/approve",
@@ -32,6 +34,14 @@ const transitions = [
   "review/tasks/:id/release",
   "review/tasks/:id/correct",
   "review/tasks/:id/decide",
+  "purchase-requests/:id/sourcing/commit",
+  "purchase-requests/:id/cancel",
+  "purchase-orders/:id/submit",
+  "purchase-orders/:id/approve",
+  "purchase-orders/:id/reject",
+  "purchase-orders/:id/revise",
+  "purchase-orders/:id/dispatch",
+  "purchase-orders/:id/cancel",
   "jobs/:id/retry",
   "jobs/:id/cancel",
 ]
@@ -52,6 +62,9 @@ const reads = [
   "documents/:id/pages/:revision/image-url",
   "review/tasks",
   "review/tasks/:id",
+  "purchase-requests/:id",
+  "purchase-orders/:id/revisions",
+  "approvals",
   "jobs",
   "jobs/:id",
   "ai/usage",
@@ -63,12 +76,16 @@ const creates = [
   "catalog/index/rebuild",
   "offers/compare",
   "documents/upload-url",
+  "purchase-requests/:id/sourcing/preview",
 ]
 const filters: Record<string, string[]> = {
   "catalog/aliases": ["skuId"],
   offers: ["skuId", "supplierId"],
   documents: ["status", "declaredType", "supplierId", "q"],
   "review/tasks": ["status", "documentId", "assignedToMe", "q"],
+  "purchase-requests": ["status", "warehouseId", "q"],
+  "purchase-orders": ["status", "supplierId", "warehouseId", "requestId", "q"],
+  approvals: ["status"],
   jobs: ["state", "stage", "entityId"],
   "ai/usage": ["day", "stage"],
   "catalog/skus": [

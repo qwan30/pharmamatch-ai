@@ -91,6 +91,18 @@ func Permissions(roles []string) []string {
 			break
 		}
 	}
+	for _, role := range roles {
+		if slices.Contains([]string{"Admin", "Buyer", "Approver", "Finance", "Auditor", "Warehouse", "Reviewer"}, role) {
+			result = append(result, "procurement.read")
+			break
+		}
+	}
+	if admin || slices.Contains(roles, "Buyer") {
+		result = append(result, "procurement.write", "po.dispatch")
+	}
+	if admin || slices.Contains(roles, "Approver") {
+		result = append(result, "po.approve")
+	}
 	return result
 }
 

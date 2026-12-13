@@ -16,6 +16,7 @@ import (
 	"pharmamatch/core/internal/matching"
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
+	"pharmamatch/core/internal/procurement"
 	"pharmamatch/core/internal/review"
 	"pharmamatch/core/internal/supplier"
 )
@@ -79,6 +80,24 @@ var MasterRoutes = []Route{
 	{"POST", "/review/tasks/{id}/release", "releaseReviewTask", "review.decide", "", 200, true},
 	{"POST", "/review/tasks/{id}/correct", "correctReviewRow", "review.decide", "", 200, true},
 	{"POST", "/review/tasks/{id}/decide", "decideReviewTask", "review.decide", "", 200, true},
+	{"GET", "/purchase-requests", "listPurchaseRequests", "procurement.read", "status warehouseId q", 200, false},
+	{"POST", "/purchase-requests", "createPurchaseRequest", "procurement.write", "", 201, false},
+	{"GET", "/purchase-requests/{id}", "getPurchaseRequest", "procurement.read", "", 200, false},
+	{"POST", "/purchase-requests/{id}/sourcing/preview", "previewSourcingPlan", "procurement.read", "", 200, false},
+	{"POST", "/purchase-requests/{id}/sourcing/commit", "commitSourcingPlan", "procurement.write", "", 201, true},
+	{"POST", "/purchase-requests/{id}/cancel", "cancelPurchaseRequest", "procurement.write", "", 200, true},
+	{"GET", "/purchase-orders", "listPurchaseOrders", "procurement.read", "status supplierId warehouseId requestId q", 200, false},
+	{"POST", "/purchase-orders", "createPurchaseOrder", "procurement.write", "", 201, false},
+	{"GET", "/purchase-orders/{id}", "getPurchaseOrder", "procurement.read", "", 200, false},
+	{"PATCH", "/purchase-orders/{id}", "updatePurchaseOrder", "procurement.write", "", 200, true},
+	{"GET", "/purchase-orders/{id}/revisions", "listPurchaseOrderRevisions", "procurement.read", "", 200, false},
+	{"POST", "/purchase-orders/{id}/submit", "submitPurchaseOrder", "procurement.write", "", 200, true},
+	{"POST", "/purchase-orders/{id}/approve", "approvePurchaseOrder", "po.approve", "", 200, true},
+	{"POST", "/purchase-orders/{id}/reject", "rejectPurchaseOrder", "po.approve", "", 200, true},
+	{"POST", "/purchase-orders/{id}/revise", "revisePurchaseOrder", "procurement.write", "", 200, true},
+	{"POST", "/purchase-orders/{id}/dispatch", "dispatchPurchaseOrder", "po.dispatch", "", 200, true},
+	{"POST", "/purchase-orders/{id}/cancel", "cancelPurchaseOrder", "procurement.write", "", 200, true},
+	{"GET", "/approvals", "listPendingApprovals", "procurement.read", "status", 200, false},
 	{"GET", "/catalog/index/status", "getCatalogIndexStatus", "catalog.read", "", 200, false},
 	{"POST", "/catalog/index/rebuild", "rebuildCatalogIndex", "org.manage", "", 202, false},
 	{"GET", "/jobs", "listJobs", "job.inspect", "state stage entityId", 200, false},
@@ -100,6 +119,12 @@ func (m Route) Entity() string {
 	if strings.HasPrefix(m.Path, "/review/") {
 		return "review_task"
 	}
+	if strings.HasPrefix(m.Path, "/purchase-requests") {
+		return "purchase_request"
+	}
+	if strings.HasPrefix(m.Path, "/purchase-orders") || m.Path == "/approvals" {
+		return "purchase_order"
+	}
 	if strings.Contains(m.Path, "mappings") {
 		return "supplier_mapping"
 	}
@@ -114,6 +139,8 @@ func (r Request) master(ctx context.Context, t *db.TenantTx, after string, s *Se
 	req := command.Request{Operation: r.Operation, Actor: r.User.ID, ID: r.ID, MappingID: r.MappingID, Version: r.Version, Revision: r.Revision, Limit: r.Limit, After: after, Filters: url.Values(r.Filters), Body: r.Body}
 	route, _ := Master(r.Operation)
 	switch {
+	case strings.HasPrefix(route.Path, "/purchase-requests") || strings.HasPrefix(route.Path, "/purchase-orders") || route.Path == "/approvals":
+		return procurement.Run(ctx, t, req, r.Traceparent)
 	case strings.HasPrefix(route.Path, "/review/") || r.Operation == "applyDocument":
 		return review.Run(ctx, t, req, r.TraceID, r.Traceparent)
 	case r.Operation == "getDocumentMatches" || r.Operation == "rematchDocument" || r.Operation == "getCatalogIndexStatus" || r.Operation == "rebuildCatalogIndex":

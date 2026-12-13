@@ -9,6 +9,7 @@ import { journey, VisualError, type Step } from "./journey.ts"
 import { catalogJourney } from "./catalog.ts"
 import { documentsJourney } from "./documents.ts"
 import { reviewJourney } from "./review.ts"
+import { procurementJourney } from "./procurement.ts"
 
 const skill = fileURLToPath(new URL("../", import.meta.url))
 const root = resolve(skill, "../../..")
@@ -66,8 +67,9 @@ for (const [name, scope] of scopes) {
     name === "document-ingestion-ocr" &&
     (scope === "wp03-async" || scope === "wp04-extraction" || scope === "full")
   const review = name === "entity-resolution-review" && scope === "wp06-review"
+  const procurement = name === "procurement-sourcing-approvals" && scope === "wp07-procurement"
   const foundation = name === "auth-and-tenant-isolation" && scope === "wp01-foundation"
-  if (!catalog && !documents && !review && !foundation)
+  if (!catalog && !documents && !review && !procurement && !foundation)
     throw new Error("No implemented checks for requested scope")
   const out = join(root, "artifacts/verify", name)
   mkdirSync(out, { recursive: true })
@@ -193,6 +195,32 @@ for (const [name, scope] of scopes) {
         assert(existsSync(p) && read(p).length > 50, "Missing WP06 evidence log: " + fn)
       }
       await new Promise((done) => setTimeout(done, 65000))
+    } else if (procurement) {
+      execFileSync(
+        "uv",
+        [
+          "run",
+          "--frozen",
+          "--project",
+          "services/ai",
+          "pytest",
+          "-v",
+          "tests/integration/test_wp07_procurement.py",
+        ],
+        { windowsHide: true, stdio: "inherit", env },
+      )
+      for (const fn of [
+        "at15-purchase-list-apply.log",
+        "at16-split-sourcing.log",
+        "at17-concurrent-allocation.log",
+        "at18-sod-and-two-step-approvals.log",
+        "at19-approval-invalidation.log",
+        "at20-at01-dispatch-isolation-and-rls.log",
+      ]) {
+        const p = join(root, "artifacts/wp07", fn)
+        assert(existsSync(p) && read(p).length > 50, "Missing WP07 evidence log: " + fn)
+      }
+      await new Promise((done) => setTimeout(done, 65000))
     } else {
       execFileSync(
         win ? "py" : "python3",
@@ -231,9 +259,11 @@ for (const [name, scope] of scopes) {
             : "AT-06 quarantine matrix and AT-01 document/job/signed-URL/SSE isolation assertions"
         : review
           ? "AT-12, AT-13, INV-14, AT-14, AT-15, AT-36 and AT-01 HITL review center, zero-override, correction, apply and 43 FORCE RLS assertions"
-          : catalog
-            ? "AT-02, AT-03, AT-16, AT-35 catalog & WP05 index API and SQL assertions"
-            : "AT-01, AT-36, AT-39, INV-04, INV-10 API and SQL assertions",
+          : procurement
+            ? "AT-15..AT-20 and AT-01 procurement, split sourcing, concurrent allocation, SoD 2-step approvals, invalidation, simulated dispatch and 52 FORCE RLS assertions"
+            : catalog
+              ? "AT-02, AT-03, AT-16, AT-35 catalog & WP05 index API and SQL assertions"
+              : "AT-01, AT-36, AT-39, INV-04, INV-10 API and SQL assertions",
       status: "passed",
       ms: Date.now() - now,
     })
@@ -242,9 +272,11 @@ for (const [name, scope] of scopes) {
       ? documentsJourney
       : review
         ? reviewJourney
-        : catalog
-          ? catalogJourney
-          : journey
+        : procurement
+          ? procurementJourney
+          : catalog
+            ? catalogJourney
+            : journey
     const observed = await runJourney(out, values.locale, !!values.headed, steps)
     Object.assign(results, { axe: observed.scans, consoleErrors: observed.errors, status: "passed" })
     console.log(scope + " passed.", pending.length, "deferred assertions.")

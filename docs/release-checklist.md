@@ -1,6 +1,6 @@
 # Release evidence by scenario
 
-WP01 through WP06 use synthetic accounts and real local services. Every row below requires a passing result at the same revision as the code. Pending items block release.
+WP01 through WP07 use synthetic accounts and real local services. Every row below requires a passing result at the same revision as the code. Pending items block release.
 
 | Scenario | Scope | Evidence |
 |---|---|---|
@@ -8,6 +8,7 @@ WP01 through WP06 use synthetic accounts and real local services. Every row belo
 | AT-01, AT-02 | SKU isolation, components, pack hierarchy, identifiers and revision history | WP02 live API, PostgreSQL checks and catalog browser journey |
 | AT-01 (WP03) | Documents, object keys, capability URLs and SSE isolation | `artifacts/wp03/at01-documents-isolation.log`, `artifacts/verify/document-ingestion-ocr/db-invariants.json` (41 FORCE RLS tables, 0 BYPASSRLS) |
 | AT-01 (WP05) | Vector retrieval and match results isolation | `artifacts/wp05/at34-at01-index-and-vector-isolation.log` (Qdrant `tenant_id` filter 0 cross-tenant hits, `/matches` 404, 41 FORCE RLS tables) |
+| AT-01 (WP07) | Purchase request and purchase order isolation | `artifacts/wp07/at20-at01-dispatch-isolation-and-rls.log`, `artifacts/verify/procurement-sourcing-approvals/db-invariants.json` (cross-tenant PO/PR 404, 52 FORCE RLS tables, 0 BYPASSRLS) |
 | AT-03 | CSV and XLSX validation and resumable commits | Preview, selected row replay and interruption between committed chunks |
 | AT-04 | XLSX upload with repeated headers, VI money, blank qty and formula non-execution | `artifacts/wp04/at04-xlsx-extraction.log` (`openpyxl read_only=True, data_only=True`, integer VND, cell anchors, cross-tenant 404) |
 | AT-05 | Native PDF, scanned PDF, mixed PDF and rotated photo routing with evidence anchors | `artifacts/wp04/at05-pdf-photo-routing.log`, `artifacts/verify/document-ingestion-ocr/` (per-page routing, sanitized PNG preview, 0 axe violations) |
@@ -20,7 +21,12 @@ WP01 through WP06 use synthetic accounts and real local services. Every row belo
 | AT-12 | Two reviewers claim and edit same row concurrently (CAS/lease conflict, isolation, 43 FORCE RLS) | `artifacts/wp06/at12-claim-cas-and-rls.log`, `artifacts/verify/entity-resolution-review/` (15m lease, `409 CLAIM_CONFLICT`, `review_actions` append-only trigger, 43 FORCE RLS tables, 0 BYPASSRLS) |
 | AT-13, INV-14 | Zero-override hard gate block and immutable OCR row correction + rematch | `artifacts/wp06/at13-inv14-correction-and-zero-override.log` (`422 HARD_GATE_CONFLICT` via SQL `G01`..`G11`, `/correct` immutable `row_revision + 1` -> `MATCH_ROWS` -> `CONFIRM_MATCH`) |
 | AT-14 | Exclude unresolved row and block all-excluded or unresolved document apply | `artifacts/wp06/at14-at15-exclusion-and-apply.log` (`422 ALL_ROWS_EXCLUDED`, `422 UNRESOLVED_REVIEW_TASKS`) |
-| AT-15 (WP06 slice) | Supplier quote apply to provenance-linked `supplier_offers`/`offer_revisions` with zero-dup replay | `artifacts/wp06/at14-at15-exclusion-and-apply.log` (`offer_revisions.price_vnd_per_order_pack=88000` with `(source_document_id, source_row_id)` FKs; purchase list WP07 and invoice WP08 slices remain pending) |
+| AT-15 (WP06-WP07 slices) | Supplier quote apply to offers (WP06) and purchase list apply to purchase request (WP07) with zero-dup replay | `artifacts/wp06/at14-at15-exclusion-and-apply.log`, `artifacts/wp07/at15-purchase-list-apply.log` (invoice apply slice remains pending in WP08) |
+| AT-16 | Offer compare (expired, MOQ, unknown availability) and split sourcing plan across suppliers | `artifacts/wp07/at16-split-sourcing.log`, `artifacts/verify/procurement-sourcing-approvals/` (2 split DRAFT POs, server integer VND totals) |
+| AT-17 | Concurrent source request allocation exceeding desired qty blocked via UUID-ordered `FOR UPDATE` | `artifacts/wp07/at17-concurrent-allocation.log` (2-actor race `[201, 409]`, sequential over-allocation `409`) |
+| AT-18 | PO submit immutable snapshot; self-approval denied; 2 distinct approvers >= 20,000,000 VND | `artifacts/wp07/at18-sod-and-two-step-approvals.log` (`po_revisions` + 64-hex `snapshotHash`, `403 SELF_APPROVAL_DENIED`, `409 DUPLICATE_APPROVER`, 2 distinct approvers) |
+| AT-19 | Modify approved price/qty or expire backing offer before dispatch invalidates approval | `artifacts/wp07/at19-approval-invalidation.log` (`revise` + `PATCH` -> `INVALIDATED`; expired offer `dispatch` -> `409 APPROVAL_INVALIDATED`) |
+| AT-20 | Dispatch simulation timeout and repeated request reconciles one synthetic `SIM-PO-*` ref | `artifacts/wp07/at20-at01-dispatch-isolation-and-rls.log` (`simulation=true`, `DISPATCH_PENDING` -> `DISPATCHED`, `unique_refs=1`, zero real supplier calls) |
 | AT-16, AT-35 | WP02 comparison and catalog CSV only | Integer VND split preview, stale revision rejection and expiring filtered CSV. Later purchasing and report checks remain pending. |
 | AT-30 (WP04 slice) | Prompt injection embedded in uploaded document flagged and routed to review | `artifacts/wp04/at30-doc-prompt-injection.log` (`promptInjectionFlags` + `NEEDS_REVIEW`; Copilot chat slice remains pending in WP09) |
 | AT-31 | Kill worker before commit and after commit before broker ack | `artifacts/wp03/at31-worker-kill-recovery.log` (real SIGKILL recovery + duplicate dispatch zero-dup check) |
@@ -33,18 +39,13 @@ WP01 through WP06 use synthetic accounts and real local services. Every row belo
 | INV-06 | VND integers | Overflow and half-up rounding tests |
 | INV-10 | Audit | Append-only and transaction failure checks |
 
-Use [the roadmap](plan/03-work-packages-execution-roadmap.md) for dependencies and [the verification plan](plan/05-verification-and-recheck-loop.md) for release gates. R4 through R7 in the [readiness review](plan/10-plan-recheck.md) are resolved locally on `feat/full-release-wp03-wp12`. WP07 through WP12 remain pending.
+Use [the roadmap](plan/03-work-packages-execution-roadmap.md) for dependencies and [the verification plan](plan/05-verification-and-recheck-loop.md) for release gates. R4 through R7 in the [readiness review](plan/10-plan-recheck.md) are resolved locally on `feat/full-release-wp03-wp12`. WP08 through WP12 remain pending.
 
 ## Pending scenarios
 
 | ID | Scope | Status | Owner | First runnable |
 |---|---|---|---|---|
-| AT-15 | Purchase list -> purchase request (WP07); supplier invoice -> invoice draft (WP08 closeout with zero-dup replay) | pending_wp | WP07 | WP07 |
-| AT-16 | Offer compare (expired, MOQ, unknown availability) & split sourcing plan | pending_wp | WP07 | WP07 |
-| AT-17 | Concurrent source request allocation exceeding desired qty blocked | pending_wp | WP07 | WP07 |
-| AT-18 | PO submit immutable snapshot; self-approval denied; independent approval | pending_wp | WP07 | WP07 |
-| AT-19 | Modify approved price/qty or expired offer before dispatch invalidates approval | pending_wp | WP07 | WP07 |
-| AT-20 | Dispatch simulation timeout and repeated request reconciles one synthetic ref | pending_wp | WP07 | WP07 |
+| AT-15 | Supplier invoice -> invoice draft (WP08 closeout with zero-dup replay) | pending_wp | WP08 | WP08 |
 | AT-21 | Partial receipt 12 of 20 packs then 8 packs updates lots and stock ledger | pending_wp | WP08 | WP08 |
 | AT-22 | Concurrent receipts exceeding remaining qty & double-click post rollback | pending_wp | WP08 | WP08 |
 | AT-23 | Expired/damaged/quarantined lot unavailable; governed release and return | pending_wp | WP08 | WP08 |
@@ -58,7 +59,6 @@ Use [the roadmap](plan/03-work-packages-execution-roadmap.md) for dependencies a
 | AT-35 | Report/catalog export escapes malicious spreadsheet formulas & tenant filters | pending_wp | WP10 | WP10 |
 | AT-37 | Backup restore SQL + MinIO objects + rebuild Qdrant + reconcile jobs/stock | pending_wp | WP12 | WP12 |
 | AT-38 | Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly | pending_wp | WP11 | WP11 |
-| AT-01 | Purchase order isolation | pending_wp | WP07 | WP07 |
 | AT-01 | Receipt, inventory and invoice isolation | pending_wp | WP08 | WP08 |
 | AT-36 | Revocation with a pending Copilot proposal | pending_wp | WP09 | WP09 |
 | AT-40 | Mobile, SSE reconnect and full workspace history | pending_wp | WP10 | WP10 |

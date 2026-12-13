@@ -101,4 +101,8 @@ export const statuses: Record<
   CLAIM: ["Claimed", "Nhận duyệt", "info"],
   RELEASE: ["Released", "Trả lại hàng đợi", "neutral"],
   HUMAN_CORRECTED: ["Human corrected", "Người dùng sửa", "success"],
+  PARTIALLY_ALLOCATED: ["Partially allocated", "Phân bổ một phần", "info"],
+  ALLOCATED: ["Allocated", "Đã phân bổ", "success"],
+  DISPATCH_PENDING: ["Dispatch pending", "Đang chờ gửi", "warning"],
+  INVALIDATED: ["Invalidated", "Đã hủy hiệu lực", "danger"],
 }

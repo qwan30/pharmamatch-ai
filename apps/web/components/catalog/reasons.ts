@@ -155,6 +155,38 @@ const reasons: Record<string, [string, string]> = {
     "Document apply for this type is not enabled yet.",
     "Chưa hỗ trợ áp dụng cho loại chứng từ này.",
   ],
+  ALLOCATION_EXCEEDED: [
+    "Allocated quantity exceeds remaining requested packs.",
+    "Số lượng phân bổ vượt quá số hộp còn lại của yêu cầu mua.",
+  ],
+  OVER_ALLOCATED: [
+    "Allocated quantity exceeds remaining requested packs.",
+    "Số lượng phân bổ vượt quá số hộp còn lại của yêu cầu mua.",
+  ],
+  SELF_APPROVAL_DENIED: [
+    "Separation of duties: creator, submitter, or last editor cannot approve this purchase order.",
+    "Tách biệt nhiệm vụ: người tạo, người trình hoặc người sửa cuối không được tự phê duyệt đơn này.",
+  ],
+  SOD_VIOLATION: [
+    "Separation of duties requires an independent authorized approver.",
+    "Quy tắc tách biệt nhiệm vụ yêu cầu người phê duyệt độc lập có thẩm quyền.",
+  ],
+  DUPLICATE_APPROVER: [
+    "A different authorized approver is required for the second approval step.",
+    "Cần một người phê duyệt độc lập khác cho bước duyệt thứ hai.",
+  ],
+  OFFER_EXPIRED: [
+    "Backing supplier offer has expired; revise and re-approve before dispatch.",
+    "Báo giá nhà cung cấp đã hết hạn; cần chỉnh sửa và phê duyệt lại trước khi gửi.",
+  ],
+  APPROVAL_INVALIDATED: [
+    "Approval was invalidated due to revision change or expired offer. Re-submit for approval.",
+    "Phê duyệt đã bị hủy hiệu lực do thay đổi phiên bản hoặc báo giá hết hạn. Hãy trình duyệt lại.",
+  ],
+  SNAPSHOT_MISMATCH: [
+    "Purchase order snapshot changed since it was loaded. Reload before approving.",
+    "Bản chụp đơn mua hàng đã thay đổi. Tải lại trước khi phê duyệt.",
+  ],
 }
 export function reason(code: string, t: Translate) {
   const label = reasons[code]

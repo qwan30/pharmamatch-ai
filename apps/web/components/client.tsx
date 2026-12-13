@@ -23,6 +23,7 @@ const Records = dynamic(() => import("@/features/records"))
 const Catalog = dynamic(() => import("./catalog"))
 const Documents = dynamic(() => import("./documents"))
 const Review = dynamic(() => import("./review"))
+const Procurement = dynamic(() => import("./procurement"))
 const Operations = dynamic(() => import("./operations"))
 const Purchasing = dynamic(() => import("@/features/purchasing"))
 const Insights = dynamic(() => import("@/features/insights"))
@@ -166,6 +167,9 @@ function Provider() {
             return (
               url.startsWith("documents") ||
               url.startsWith("review/") ||
+              url.startsWith("purchase-requests") ||
+              url.startsWith("purchase-orders") ||
+              url.startsWith("approvals") ||
               url.startsWith("jobs") ||
               url.startsWith("offers") ||
               url.startsWith("ai/usage") ||
@@ -189,6 +193,9 @@ function Provider() {
       "catalog.index.promoted.v1",
       "review.task.decided.v1",
       "document.applied.v1",
+      "purchase_order.submitted.v1",
+      "purchase_order.approved.v1",
+      "purchase_order.dispatched.v1",
       "job.dead_lettered.v1",
     ]) {
       events.addEventListener(type, listener)
@@ -463,6 +470,10 @@ function Provider() {
         <Shell>
           <Review key={w.id + path} />
         </Shell>
+      ) : !session.demo && /^\/(purchase-requests|purchase-orders|approvals)(\/|$)/.test(path) ? (
+        <Shell>
+          <Procurement key={w.id + path} />
+        </Shell>
       ) : !session.demo && /^\/operations\/jobs(\/|$)/.test(path) ? (
         <Shell>
           <Operations key={w.id + path} />
@@ -491,6 +502,23 @@ function Provider() {
                 w.permissions?.includes("review.apply")) && (
                 <Button variant="outline" asChild>
                   <Link href="/review">{t("Review queue", "Cần xem xét")}</Link>
+                </Button>
+              )}
+              {(actor.roles.some((r) => ["Admin", "Buyer", "Approver", "Finance", "Warehouse", "Auditor"].includes(r)) ||
+                w.permissions?.some((p) => p.startsWith("procurement.") || p.startsWith("po."))) && (
+                <>
+                  <Button variant="outline" asChild>
+                    <Link href="/purchase-requests">{t("Purchase requests", "Yêu cầu mua")}</Link>
+                  </Button>
+                  <Button variant="outline" asChild>
+                    <Link href="/purchase-orders">{t("Purchase orders", "Đơn mua hàng")}</Link>
+                  </Button>
+                </>
+              )}
+              {(actor.roles.some((r) => ["Admin", "Approver"].includes(r)) ||
+                w.permissions?.some((p) => p === "po.approve" || p === "procurement.approve")) && (
+                <Button variant="outline" asChild>
+                  <Link href="/approvals">{t("Approvals", "Phê duyệt")}</Link>
                 </Button>
               )}
               {(w.permissions?.includes("job.inspect") || w.permissions?.includes("job.retry")) && (

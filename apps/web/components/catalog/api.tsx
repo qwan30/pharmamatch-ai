@@ -204,7 +204,11 @@ export function useSave() {
         body: JSON.stringify(body),
       })
       retry.current = undefined
-      if (path !== "offers/compare" && path !== "catalog/exports") {
+      if (
+        path !== "offers/compare" &&
+        path !== "catalog/exports" &&
+        !path.endsWith("/sourcing/preview")
+      ) {
         const resource = path
           .split("/")
           .slice(0, path.startsWith("catalog/") ? 2 : 1)
@@ -220,12 +224,23 @@ export function useSave() {
                 url.startsWith("catalog/search") ||
                 url.startsWith("catalog/aliases")
               )
+            if (
+              path.startsWith("purchase-requests") ||
+              path.startsWith("purchase-orders") ||
+              path.startsWith("approvals")
+            )
+              return (
+                url.startsWith("purchase-requests") ||
+                url.startsWith("purchase-orders") ||
+                url.startsWith("approvals")
+              )
             if (path.startsWith("review/") || path.endsWith("/apply"))
               return (
                 url.startsWith("review/") ||
                 url.startsWith("documents") ||
                 url.startsWith("jobs") ||
-                url.startsWith("offers")
+                url.startsWith("offers") ||
+                url.startsWith("purchase-requests")
               )
             if (path === "catalog/index/rebuild")
               return url.startsWith("catalog/index") || url.startsWith("jobs")

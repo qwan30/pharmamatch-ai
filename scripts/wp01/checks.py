@@ -172,6 +172,7 @@ def lint_all():
         "scripts/catalog.ts",
         "scripts/documents.ts",
         "scripts/review.ts",
+        "scripts/procurement.ts",
         cwd=ROOT / SKILL,
     )
     (OUT / "lint-summary.json").write_text(

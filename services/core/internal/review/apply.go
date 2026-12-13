@@ -17,24 +17,28 @@ import (
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
 	q "pharmamatch/core/internal/platform/db/queries"
+	"pharmamatch/core/internal/procurement"
 )
 
 type DocumentApplyInput struct {
-	Reason    string  `json:"reason"`
-	ValidFrom *string `json:"validFrom"`
-	ValidTo   *string `json:"validTo"`
-	LeadDays  *int32  `json:"leadDays"`
+	Reason      string  `json:"reason"`
+	ValidFrom   *string `json:"validFrom"`
+	ValidTo     *string `json:"validTo"`
+	LeadDays    *int32  `json:"leadDays"`
+	WarehouseID *string `json:"warehouseId"`
+	NeedByDate  *string `json:"needByDate"`
 }
 
 type DocumentApplyResultView struct {
-	DocumentID       string   `json:"documentId"`
-	DocumentStatus   string   `json:"documentStatus"`
-	DeclaredType     string   `json:"declaredType"`
-	AppliedRowCount  int64    `json:"appliedRowCount"`
-	ExcludedRowCount int64    `json:"excludedRowCount"`
-	CreatedOfferIDs  []string `json:"createdOfferIds"`
-	UpdatedOfferIDs  []string `json:"updatedOfferIds"`
-	AlreadyApplied   bool     `json:"alreadyApplied"`
+	DocumentID               string   `json:"documentId"`
+	DocumentStatus           string   `json:"documentStatus"`
+	DeclaredType             string   `json:"declaredType"`
+	AppliedRowCount          int64    `json:"appliedRowCount"`
+	ExcludedRowCount         int64    `json:"excludedRowCount"`
+	CreatedOfferIDs          []string `json:"createdOfferIds"`
+	UpdatedOfferIDs          []string `json:"updatedOfferIds"`
+	AlreadyApplied           bool     `json:"alreadyApplied"`
+	CreatedPurchaseRequestID *string  `json:"createdPurchaseRequestId,omitempty"`
 }
 
 func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, traceparent string) (command.Result, []events.Event, error) {
@@ -76,15 +80,23 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 				excludedCount++
 			}
 		}
+		var existingPRID *string
+		if doc.DeclaredType == "PURCHASE_LIST" {
+			if prRow, perr := tx.Queries().GetPurchaseRequestBySourceDocument(ctx, pgUUIDFromStr(doc.ID)); perr == nil {
+				pid := prRow.ID
+				existingPRID = &pid
+			}
+		}
 		res, ierr := command.Item(doc.ID, doc.Version, DocumentApplyResultView{
-			DocumentID:       doc.ID,
-			DocumentStatus:   doc.Status,
-			DeclaredType:     doc.DeclaredType,
-			AppliedRowCount:  appliedCount,
-			ExcludedRowCount: excludedCount,
-			CreatedOfferIDs:  existingOffers,
-			UpdatedOfferIDs:  []string{},
-			AlreadyApplied:   true,
+			DocumentID:               doc.ID,
+			DocumentStatus:           doc.Status,
+			DeclaredType:             doc.DeclaredType,
+			AppliedRowCount:          appliedCount,
+			ExcludedRowCount:         excludedCount,
+			CreatedOfferIDs:          existingOffers,
+			UpdatedOfferIDs:          []string{},
+			AlreadyApplied:           true,
+			CreatedPurchaseRequestID: existingPRID,
 		})
 		return res, nil, ierr
 	}
@@ -120,6 +132,7 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 
 	createdOfferIDs := []string{}
 	updatedOfferIDs := []string{}
+	var createdPurchaseRequestID *string
 
 	if doc.DeclaredType == "SUPPLIER_QUOTE" {
 		if !doc.SupplierID.Valid {
@@ -280,6 +293,37 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 		}
 	}
 
+	if doc.DeclaredType == "PURCHASE_LIST" {
+		prLines := make([]procurement.DocumentPRLine, 0, len(matchedRows))
+		for _, row := range matchedRows {
+			skuID := uuidVal(row.SelectedSkuID)
+			sku, skerr := tx.Queries().GetCurrentSkuForGateEval(ctx, skuID)
+			if skerr != nil {
+				return command.Result{}, nil, skerr
+			}
+			if sku.Status != "ACTIVE" {
+				return command.Result{}, nil, command.Problem("SKU_INACTIVE", 409)
+			}
+			qty := int32(1)
+			if row.QtyPacks.Valid && row.QtyPacks.Int32 > 0 {
+				qty = row.QtyPacks.Int32
+			}
+			prLines = append(prLines, procurement.DocumentPRLine{
+				SkuID:          sku.SkuID,
+				SkuRevisionID:  sku.SkuRevisionID,
+				OrderUnit:      sku.OrderUnit,
+				BaseUnitsPack:  sku.BaseUnitsPerOrderPack,
+				RequestedPacks: qty,
+				SourceRowID:    row.RowID,
+			})
+		}
+		prID, prerr := procurement.CreatePurchaseRequestFromDocument(ctx, tx, req.Actor, doc.ID, doc.Filename, in.WarehouseID, in.NeedByDate, prLines)
+		if prerr != nil {
+			return command.Result{}, nil, prerr
+		}
+		createdPurchaseRequestID = &prID
+	}
+
 	updDoc, err := tx.Queries().UpdateDocumentStatus(ctx, q.UpdateDocumentStatusParams{
 		Status:          "APPLIED",
 		RejectionReason: pgtype.Text{},
@@ -302,14 +346,15 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 	}
 
 	res, err := command.Item(updDoc.ID, updDoc.Version, DocumentApplyResultView{
-		DocumentID:       updDoc.ID,
-		DocumentStatus:   updDoc.Status,
-		DeclaredType:     doc.DeclaredType,
-		AppliedRowCount:  int64(len(matchedRows)),
-		ExcludedRowCount: excludedCount,
-		CreatedOfferIDs:  createdOfferIDs,
-		UpdatedOfferIDs:  updatedOfferIDs,
-		AlreadyApplied:   false,
+		DocumentID:               updDoc.ID,
+		DocumentStatus:           updDoc.Status,
+		DeclaredType:             doc.DeclaredType,
+		AppliedRowCount:          int64(len(matchedRows)),
+		ExcludedRowCount:         excludedCount,
+		CreatedOfferIDs:          createdOfferIDs,
+		UpdatedOfferIDs:          updatedOfferIDs,
+		AlreadyApplied:           false,
+		CreatedPurchaseRequestID: createdPurchaseRequestID,
 	})
 	return res, []events.Event{outbox.ToSSEEvent(obRow)}, err
 }

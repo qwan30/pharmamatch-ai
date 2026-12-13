@@ -592,6 +592,8 @@ function DocumentDetailView({ id }: { id: string }) {
                     const validFrom = String(fd.get("validFrom") ?? "").trim()
                     const validTo = String(fd.get("validTo") ?? "").trim()
                     const leadRaw = String(fd.get("leadDays") ?? "").trim()
+                    const warehouseId = String(fd.get("warehouseId") ?? "").trim()
+                    const needByDate = String(fd.get("needByDate") ?? "").trim()
                     const result = await saveApply<DocumentApplyResult>({
                       path: "documents/" + doc.id + "/apply",
                       version: doc.version,
@@ -600,6 +602,8 @@ function DocumentDetailView({ id }: { id: string }) {
                         validFrom: validFrom || null,
                         validTo: validTo || null,
                         leadDays: leadRaw ? Number(leadRaw) : null,
+                        warehouseId: warehouseId || null,
+                        needByDate: needByDate || null,
                       },
                     })
                     if (result) {
@@ -620,6 +624,26 @@ function DocumentDetailView({ id }: { id: string }) {
                       <label className="field">
                         {t("Lead days (optional)", "Số ngày giao (tùy chọn)")}
                         <input type="number" name="leadDays" min={0} max={365} disabled={applying} />
+                      </label>
+                    </div>
+                  )}
+                  {doc.declaredType === "PURCHASE_LIST" && (
+                    <div className="fields">
+                      <label className="field">
+                        {t("Warehouse", "Kho nhận hàng")}
+                        <select name="warehouseId" required disabled={applying}>
+                          {w.warehouses
+                            .filter((wh) => wh.active)
+                            .map((wh) => (
+                              <option key={wh.id} value={wh.id}>
+                                {wh.name} ({wh.code})
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <label className="field">
+                        {t("Need-by date (optional)", "Ngày cần hàng (tùy chọn)")}
+                        <input type="date" name="needByDate" disabled={applying} />
                       </label>
                     </div>
                   )}
