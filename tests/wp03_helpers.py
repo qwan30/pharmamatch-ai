@@ -22,6 +22,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS_WP03 = ROOT / "artifacts/wp03"
 ARTIFACTS_WP04 = ROOT / "artifacts/wp04"
+ARTIFACTS_WP05 = ROOT / "artifacts/wp05"
 ENV_FILE = ROOT / ".env.wp01"
 
 CORE_ORIGIN = "http://127.0.0.1:8181"
@@ -50,11 +51,19 @@ WP03_RLS_TABLES = (
 
 WP04_RLS_TABLES = (
     "document_runs",
+    "document_artifacts",
     "document_headers",
     "extracted_rows",
     "row_revisions",
     "ai_usage_events",
     "ai_daily_budgets",
+)
+
+WP05_RLS_TABLES = (
+    "catalog_index_generations",
+    "match_runs",
+    "match_candidates",
+    "match_decisions",
 )
 
 CLEAN_POST_SCAN_STATUSES = (
@@ -65,6 +74,8 @@ CLEAN_POST_SCAN_STATUSES = (
     "READY",
     "APPLIED",
 )
+
+MATCH_TERMINAL_STATUSES = ("NEEDS_REVIEW", "READY", "APPLIED", "FAILED")
 
 
 def ensure_no_proxy() -> None:
@@ -527,6 +538,41 @@ def write_wp04_log(filename: str, lines: list[str]) -> Path:
     path = ARTIFACTS_WP04 / filename
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
+
+
+def write_wp05_log(filename: str, lines: list[str]) -> Path:
+    ARTIFACTS_WP05.mkdir(parents=True, exist_ok=True)
+    path = ARTIFACTS_WP05 / filename
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def wait_for_document_matches(
+    token: str,
+    tenant: str,
+    document_id: str,
+    *,
+    timeout_s: float = 90.0,
+    poll_s: float = 0.6,
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout_s
+    last: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        st, _, body = api_request(
+            "GET",
+            f"/api/v1/documents/{document_id}/matches",
+            token=token,
+            tenant=tenant,
+            expected_status=(200, 404),
+        )
+        if st == 200 and isinstance(body, dict):
+            last = body["data"]
+            if last.get("runId") and len(last.get("rows") or []) > 0:
+                return last
+        time.sleep(poll_s)
+    raise TimeoutError(
+        f"Matches for document {document_id} not ready within {timeout_s}s; last={last!r}"
+    )
 
 
 # ---------------------------------------------------------------------------

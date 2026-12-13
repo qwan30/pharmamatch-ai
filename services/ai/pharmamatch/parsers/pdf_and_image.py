@@ -23,6 +23,7 @@ from pharmamatch.parsers.money_and_fields import (
     parse_positive_qty,
     parse_vnd_money,
 )
+from pharmamatch.parsers.spreadsheet import detect_header_map
 
 EXIF_ORIENTATION_TO_DEG = {
     1: 0,
@@ -31,7 +32,6 @@ EXIF_ORIENTATION_TO_DEG = {
     8: 270,
 }
 
-PIPE_OR_TAB_SPLIT_RE = re.compile(r"\s*\|\s*|\t+")
 SUPPLIER_LINE_RE = re.compile(r"(?:supplier|nhà cung cấp|ncc)[:\s]+(.+)", re.IGNORECASE)
 REF_LINE_RE = re.compile(
     r"(?:ref|reference|số|invoice no|quote no)[:\s#]+([A-Za-z0-9._/-]{3,40})",
@@ -92,6 +92,7 @@ def _parse_text_lines_to_rows(
     ordinal = start_ordinal
     offset = 0
     total_lines = max(len(lines), 1)
+    col_map: dict[str, int] = {}
 
     for line_idx, raw_line in enumerate(lines):
         line = raw_line.strip()
@@ -106,18 +107,18 @@ def _parse_text_lines_to_rows(
             if flag not in injections:
                 injections.append(flag)
 
-        sup_m = SUPPLIER_LINE_RE.search(line)
-        if sup_m and supplier_name is None:
-            supplier_name = normalize_text(sup_m.group(1))
-        ref_m = REF_LINE_RE.search(line)
-        if ref_m and ref_no is None:
-            ref_no = normalize_text(ref_m.group(1))
-
-        parts = [p.strip() for p in PIPE_OR_TAB_SPLIT_RE.split(line) if p.strip()]
-        if len(parts) < 3:
+        delimiter = "|" if "|" in raw_line else "\t"
+        parts = [part.strip() for part in raw_line.split(delimiter)]
+        if mapping := detect_header_map(parts):
+            col_map = mapping
             continue
-        lower_joined = line.lower()
-        if "sku" in lower_joined and ("price" in lower_joined or "giá" in lower_joined):
+        if len(parts) < 3:
+            sup_m = SUPPLIER_LINE_RE.search(line)
+            if sup_m and supplier_name is None:
+                supplier_name = normalize_text(sup_m.group(1))
+            ref_m = REF_LINE_RE.search(line)
+            if ref_m and ref_no is None:
+                ref_no = normalize_text(ref_m.group(1))
             continue
 
         ordinal += 1
@@ -140,11 +141,21 @@ def _parse_text_lines_to_rows(
             )
         )
 
-        sku = normalize_text(parts[0]) if len(parts) >= 4 else None
-        name = normalize_text(parts[1] if len(parts) >= 4 else parts[0])
-        pack = normalize_text(parts[2]) if len(parts) >= 5 else None
-        qty_raw = parts[-2] if len(parts) >= 3 else None
-        price_raw = parts[-1] if len(parts) >= 3 else None
+        if col_map:
+            fields = {
+                key: normalize_text(parts[idx])
+                for key, idx in col_map.items()
+                if idx < len(parts)
+            }
+            sku, name = fields.get("sku"), fields.get("name")
+            pack, manufacturer = fields.get("pack"), fields.get("manufacturer")
+            qty_raw, price_raw = fields.get("qty"), fields.get("price")
+        else:
+            sku = normalize_text(parts[0]) if len(parts) >= 4 else None
+            name = normalize_text(parts[1] if len(parts) >= 4 else parts[0])
+            pack = normalize_text(parts[2]) if len(parts) >= 5 else None
+            manufacturer = None
+            qty_raw, price_raw = parts[-2], parts[-1]
 
         row_issues: list[str] = []
         qty_val, qty_err = parse_positive_qty(qty_raw)
@@ -195,7 +206,7 @@ def _parse_text_lines_to_rows(
                 dosage_form=attrs.dosage_form,
                 route=None,
                 release_type=None,
-                manufacturer=None,
+                manufacturer=manufacturer,
                 pack_raw=pack or attrs.pack_raw,
                 lot_number=attrs.lot_number,
                 expiry_date=attrs.expiry_date,

@@ -78,6 +78,12 @@ function queryDbInvariants(cleanDocId: string, maliciousDocId: string): Record<s
         WHERE relnamespace='public'::regnamespace
           AND relname IN ('document_runs','document_artifacts','document_headers','extracted_rows','row_revisions','ai_usage_events','ai_daily_budgets')
       ),
+      'wp05_rls_tables', (
+        SELECT json_agg(json_build_object('table', relname, 'rls', relrowsecurity, 'force', relforcerowsecurity) ORDER BY relname)
+        FROM pg_class
+        WHERE relnamespace='public'::regnamespace
+          AND relname IN ('catalog_index_generations','match_runs','match_candidates','match_decisions')
+      ),
       'bypass_roles', (
         SELECT json_agg(json_build_object('role', rolname, 'bypassrls', rolbypassrls) ORDER BY rolname)
         FROM pg_roles WHERE rolname IN ('pharmamatch_app','pharmamatch_login')
@@ -96,6 +102,10 @@ function queryDbInvariants(cleanDocId: string, maliciousDocId: string): Record<s
       'clean_extracted_rows_count', (SELECT count(*) FROM extracted_rows WHERE document_id = '${cleanDocId}'),
       'clean_row_revisions_count', (
         SELECT count(*) FROM row_revisions WHERE row_id IN (SELECT id FROM extracted_rows WHERE document_id = '${cleanDocId}')
+      ),
+      'clean_match_runs_count', (SELECT count(*) FROM match_runs WHERE document_id = '${cleanDocId}'),
+      'clean_match_decisions_count', (
+        SELECT count(*) FROM match_decisions WHERE match_run_id IN (SELECT id FROM match_runs WHERE document_id = '${cleanDocId}')
       ),
       'malicious_document', (
         SELECT row_to_json(d) FROM (
@@ -337,6 +347,21 @@ export async function documentsJourney(
       assert(extBody.data.extractedRows.length >= 1, "Expected >= 1 extracted row")
       assert(extBody.data.evidenceAnchors.length >= 1, "Expected >= 1 evidence anchor")
 
+      // Wait for WP05 hybrid matching to complete on the extracted quote PDF
+      await expect
+        .poll(
+          async () => {
+            const mRes = await page.request.get(`${SITE}/api/master/documents/${cleanDocId}/matches`, {
+              headers: { "X-Tenant": TENANT_A },
+            })
+            if (!mRes.ok()) return 0
+            const mBody = (await mRes.json()) as { data: { rows: unknown[] } }
+            return mBody.data.rows.length
+          },
+          { timeout: 60000, intervals: [500, 1000] },
+        )
+        .toBeGreaterThanOrEqual(1)
+
       await page.reload()
       await expect(page.locator("main")).toContainText(cleanName)
       await expect(page.locator("main")).toContainText(cleanSha.slice(0, 12))
@@ -344,7 +369,9 @@ export async function documentsJourney(
       const detailPng = await snap("doc-detail-after")
       mkdirSync("artifacts/wp04", { recursive: true })
       copyFileSync(detailPng, "artifacts/wp04/doc-extraction-ui.png")
-      await scan("document detail extracted")
+      mkdirSync("artifacts/wp05", { recursive: true })
+      copyFileSync(detailPng, "artifacts/wp05/doc-matches-ui.png")
+      await scan("document detail extracted and matched")
     })
 
     await step("AT-06 upload malicious active-JS PDF -> QUARANTINED -> REJECTED UX", async () => {
@@ -387,15 +414,18 @@ export async function documentsJourney(
       await snap("mobile")
     })
 
-    await step("Verify PostgreSQL WP03 & WP04 FORCE RLS and extraction DB invariants", async () => {
+    await step("Verify PostgreSQL WP03–WP05 FORCE RLS, extraction, and matching DB invariants", async () => {
       const invariants = queryDbInvariants(cleanDocId, maliciousDocId)
-      assert(Number(invariants.restricted_tables) >= 37, `Expected >=37 RLS tables: ${invariants.restricted_tables}`)
+      assert(Number(invariants.restricted_tables) >= 41, `Expected >=41 RLS tables: ${invariants.restricted_tables}`)
       const wp03Tables = invariants.wp03_rls_tables as { table: string; rls: boolean; force: boolean }[]
       assert.equal(wp03Tables.length, 6)
       assert(wp03Tables.every((row) => row.rls && row.force))
       const wp04Tables = invariants.wp04_rls_tables as { table: string; rls: boolean; force: boolean }[]
       assert.equal(wp04Tables.length, 7)
       assert(wp04Tables.every((row) => row.rls && row.force))
+      const wp05Tables = invariants.wp05_rls_tables as { table: string; rls: boolean; force: boolean }[]
+      assert.equal(wp05Tables.length, 4)
+      assert(wp05Tables.every((row) => row.rls && row.force))
       const bypass = invariants.bypass_roles as { role: string; bypassrls: boolean }[]
       assert(bypass.every((row) => !row.bypassrls))
       const cleanDoc = invariants.clean_document as { status: string; sha256: string }
@@ -404,6 +434,8 @@ export async function documentsJourney(
       assert(Number(invariants.clean_runs_count) >= 1, "Expected >=1 document_runs row")
       assert(Number(invariants.clean_extracted_rows_count) >= 1, "Expected >=1 extracted_rows row")
       assert(Number(invariants.clean_row_revisions_count) >= 1, "Expected >=1 row_revisions row")
+      assert(Number(invariants.clean_match_runs_count) >= 1, "Expected >=1 match_runs row")
+      assert(Number(invariants.clean_match_decisions_count) >= 1, "Expected >=1 match_decisions row")
       const badDoc = invariants.malicious_document as { status: string }
       assert.equal(badDoc.status, "REJECTED")
       assert.equal(Number(invariants.malicious_non_scan_jobs), 0)

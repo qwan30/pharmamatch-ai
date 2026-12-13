@@ -61,9 +61,11 @@ services:
       PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
       CELERY_BROKER_URL: redis://broker:6379/0
       CORE_INTERNAL_URL: http://keycloak:8181
+      QDRANT_URL: http://qdrant:6333
     depends_on:
       broker: {condition: service_healthy}
       core: {condition: service_healthy}
+      qdrant: {condition: service_healthy}
     healthcheck:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8182/health/ready')"]
       interval: 5s
@@ -100,6 +102,26 @@ services:
     depends_on:
       broker: {condition: service_healthy}
       core: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD",".venv/bin/python","-c","import os, redis; assert os.path.exists('/proc/1/cmdline'); r=redis.Redis.from_url(os.environ['CELERY_BROKER_URL'], socket_connect_timeout=2); assert r.ping()"]
+      interval: 5s
+      retries: 30
+  worker-match:
+    build: ./services/ai
+    command: [".venv/bin/celery","-A","pharmamatch.workers.celery_app","worker","-Q","match,index","--concurrency=2","--without-gossip","--without-mingle","--loglevel=info"]
+    environment:
+      MODEL_MODE: stub
+      CALIBRATED_AUTO_ENABLED: "false"
+      PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
+      CELERY_BROKER_URL: redis://broker:6379/0
+      CORE_INTERNAL_URL: http://keycloak:8181
+      QDRANT_URL: http://qdrant:6333
+      PM_JOB_LEASE_SECONDS: "90"
+      PM_HEARTBEAT_INTERVAL_SECONDS: "20"
+    depends_on:
+      broker: {condition: service_healthy}
+      core: {condition: service_healthy}
+      qdrant: {condition: service_healthy}
     healthcheck:
       test: ["CMD",".venv/bin/python","-c","import os, redis; assert os.path.exists('/proc/1/cmdline'); r=redis.Redis.from_url(os.environ['CELERY_BROKER_URL'], socket_connect_timeout=2); assert r.ping()"]
       interval: 5s

@@ -363,6 +363,37 @@ class StubCoreForExtract:
         self.failures.append({"job_id": job_id, "error_code": error_code})
         return {"jobId": job_id, "state": "RETRY_WAIT"}
 
+    def get_catalog_index_snapshot(
+        self,
+        *,
+        tenant_id: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        return {}
+
+    def record_match_result(
+        self,
+        *,
+        document_id: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        return {}
+
+    def promote_catalog_index_generation(
+        self,
+        *,
+        generation_id: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        return {}
+
 
 def test_at04_xlsx_repeated_headers_vi_money_blank_qty_and_formula_non_execution() -> (
     None

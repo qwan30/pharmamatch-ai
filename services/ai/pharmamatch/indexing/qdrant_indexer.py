@@ -1,0 +1,269 @@
+from __future__ import annotations
+
+import hashlib
+import os
+from typing import Any, cast
+
+import httpx
+
+from pharmamatch.clients.core_internal import CoreInternalProtocol
+from pharmamatch.matching.engine import (
+    DENSE_DIM,
+    build_dense_vector,
+    build_sparse_vector,
+    sku_search_text,
+)
+
+DEFAULT_QDRANT_URL = "http://qdrant:6333"
+EMBEDDING_MODEL = "BAAI/bge-m3@stub-v1"
+SPARSE_MODEL = "bm25-vi-en-v1"
+RERANKER_MODEL = "BAAI/bge-reranker-v2-m3@stub-v1"
+
+
+def active_alias_name(tenant_id: str) -> str:
+    short = tenant_id.replace("-", "")[:12].lower()
+    return f"pm_catalog_v1_active_{short}"
+
+
+def generation_collection_name(generation_id: str) -> str:
+    short = generation_id.replace("-", "")[:12].lower()
+    return f"pm_catalog_v1_gen_{short}"
+
+
+class QdrantRestClient:
+    def __init__(
+        self, base_url: str | None = None, timeout_seconds: float = 10.0
+    ) -> None:
+        self.base_url = (
+            base_url or os.getenv("QDRANT_URL") or DEFAULT_QDRANT_URL
+        ).rstrip("/")
+        self.timeout_seconds = timeout_seconds
+
+    def create_generation_collection(self, collection_name: str) -> None:
+        with httpx.Client(timeout=self.timeout_seconds, trust_env=False) as client:
+            resp = client.put(
+                f"{self.base_url}/collections/{collection_name}",
+                json={
+                    "vectors": {
+                        "dense_bge_m3": {"size": DENSE_DIM, "distance": "Cosine"}
+                    },
+                    "sparse_vectors": {"sparse_bm25": {}},
+                },
+            )
+            resp.raise_for_status()
+            idx_resp = client.put(
+                f"{self.base_url}/collections/{collection_name}/index",
+                json={"field_name": "tenant_id", "field_schema": "keyword"},
+            )
+            idx_resp.raise_for_status()
+
+    def upsert_points(self, collection_name: str, points: list[dict[str, Any]]) -> None:
+        if not points:
+            return
+        with httpx.Client(
+            timeout=max(self.timeout_seconds, 20.0), trust_env=False
+        ) as client:
+            resp = client.put(
+                f"{self.base_url}/collections/{collection_name}/points",
+                params={"wait": "true"},
+                json={"points": points},
+            )
+            resp.raise_for_status()
+
+    def swap_alias(self, alias_name: str, collection_name: str) -> None:
+        with httpx.Client(timeout=self.timeout_seconds, trust_env=False) as client:
+            resp = client.post(
+                f"{self.base_url}/collections/aliases",
+                json={
+                    "actions": [
+                        {"delete_alias": {"alias_name": alias_name}},
+                        {
+                            "create_alias": {
+                                "collection_name": collection_name,
+                                "alias_name": alias_name,
+                            }
+                        },
+                    ]
+                },
+            )
+            if not resp.is_success:
+                resp2 = client.post(
+                    f"{self.base_url}/collections/aliases",
+                    json={
+                        "actions": [
+                            {
+                                "create_alias": {
+                                    "collection_name": collection_name,
+                                    "alias_name": alias_name,
+                                }
+                            }
+                        ]
+                    },
+                )
+                resp2.raise_for_status()
+
+    def search_dense_for_tenant(
+        self,
+        *,
+        tenant_id: str,
+        vector: list[float],
+        limit: int = 50,
+    ) -> dict[str, int]:
+        alias = active_alias_name(tenant_id)
+        with httpx.Client(timeout=self.timeout_seconds, trust_env=False) as client:
+            resp = client.post(
+                f"{self.base_url}/collections/{alias}/points/search",
+                json={
+                    "vector": {"name": "dense_bge_m3", "vector": vector},
+                    "filter": {
+                        "must": [
+                            {"key": "tenant_id", "match": {"value": tenant_id}},
+                            {"key": "status", "match": {"value": "ACTIVE"}},
+                        ]
+                    },
+                    "limit": limit,
+                    "with_payload": ["sku_id", "tenant_id"],
+                },
+            )
+            resp.raise_for_status()
+            raw_result = resp.json().get("result")
+            hits: list[dict[str, Any]] = (
+                cast(list[dict[str, Any]], raw_result)
+                if isinstance(raw_result, list)
+                else []
+            )
+        ranks: dict[str, int] = {}
+        for rank, hit in enumerate(hits, start=1):
+            raw_payload = hit.get("payload")
+            payload: dict[str, Any] = (
+                cast(dict[str, Any], raw_payload)
+                if isinstance(raw_payload, dict)
+                else {}
+            )
+            if payload.get("tenant_id") != tenant_id:
+                continue
+            sku_id = str(payload.get("sku_id") or "")
+            if sku_id:
+                ranks[sku_id] = rank
+        return ranks
+
+
+def _compute_items_checksum(active_items: list[dict[str, Any]]) -> str:
+    ordered = sorted(
+        f"{i['skuId']}:{i['skuRevisionId']}:{i.get('identitySignature', '')}"
+        for i in active_items
+    )
+    return hashlib.sha256("\n".join(ordered).encode("utf-8")).hexdigest()
+
+
+def run_index_rebuild(
+    *,
+    core: CoreInternalProtocol,
+    tenant_id: str,
+    job_id: str,
+    generation_id: str,
+    worker_id: str,
+    fence_token: int,
+    request_id: str,
+    traceparent: str,
+    simulate_interrupt: bool = False,
+    simulate_count_mismatch: bool = False,
+    qdrant_enabled: bool = True,
+) -> dict[str, Any]:
+    snapshot = core.get_catalog_index_snapshot(
+        tenant_id=tenant_id,
+        request_id=request_id,
+        traceparent=traceparent,
+    )
+    all_items: list[dict[str, Any]] = list(snapshot.get("items") or [])
+    active_items = [
+        item for item in all_items if str(item.get("status", "")).upper() == "ACTIVE"
+    ]
+    expected_active = int(snapshot.get("activeSkuCount", len(active_items)))
+    checksum = str(snapshot.get("checksum") or _compute_items_checksum(active_items))
+    collection = generation_collection_name(generation_id)
+
+    is_stub = os.getenv("MODEL_MODE", "stub") == "stub"
+    if is_stub and simulate_interrupt:
+        return {
+            "tenantId": tenant_id,
+            "generationId": generation_id,
+            "collectionName": collection,
+            "status": "FAILED",
+            "expectedActiveCount": expected_active,
+            "indexedCount": 0,
+            "checksum": checksum,
+            "preservedPrevious": True,
+        }
+
+    points: list[dict[str, Any]] = []
+    for item in active_items:
+        text = sku_search_text(item)
+        dense = build_dense_vector(text)
+        sp_indices, sp_values = build_sparse_vector(text)
+        points.append(
+            {
+                "id": str(item["skuId"]),
+                "vector": {
+                    "dense_bge_m3": dense,
+                    "sparse_bm25": {"indices": sp_indices, "values": sp_values},
+                },
+                "payload": {
+                    "tenant_id": tenant_id,
+                    "sku_id": str(item["skuId"]),
+                    "sku_revision_id": str(item["skuRevisionId"]),
+                    "sku_code": str(item["skuCode"]),
+                    "status": "ACTIVE",
+                    "generation_id": generation_id,
+                },
+            }
+        )
+
+    if qdrant_enabled:
+        qdrant = QdrantRestClient()
+        qdrant.create_generation_collection(collection)
+        qdrant.upsert_points(collection, points)
+
+    reported_indexed = (
+        max(expected_active - 1, 0)
+        if (is_stub and simulate_count_mismatch)
+        else len(points)
+    )
+    if is_stub and simulate_count_mismatch and reported_indexed == expected_active:
+        reported_indexed = expected_active + 1
+
+    promoted = core.promote_catalog_index_generation(
+        generation_id=generation_id,
+        payload={
+            "tenantId": tenant_id,
+            "jobId": job_id,
+            "workerId": worker_id,
+            "fenceToken": fence_token,
+            "collectionName": collection,
+            "expectedActiveCount": expected_active,
+            "indexedCount": reported_indexed,
+            "checksum": checksum,
+            "embeddingModel": EMBEDDING_MODEL,
+            "sparseModel": SPARSE_MODEL,
+            "rerankerModel": RERANKER_MODEL,
+        },
+        idempotency_key=f"promote:{generation_id}:{fence_token}"[:128],
+        request_id=request_id,
+        traceparent=traceparent,
+    )
+
+    status = str(promoted.get("status") or "FAILED")
+    preserved_prev = bool(promoted.get("preservedPrevious", status != "ACTIVE"))
+    if status == "ACTIVE" and qdrant_enabled:
+        QdrantRestClient().swap_alias(active_alias_name(tenant_id), collection)
+
+    return {
+        "tenantId": tenant_id,
+        "generationId": generation_id,
+        "collectionName": collection,
+        "status": status,
+        "expectedActiveCount": expected_active,
+        "indexedCount": reported_indexed,
+        "checksum": checksum,
+        "preservedPrevious": preserved_prev,
+    }

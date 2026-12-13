@@ -173,6 +173,34 @@ class CoreInternalProtocol(Protocol):
         traceparent: str,
     ) -> dict[str, Any]: ...
 
+    def get_catalog_index_snapshot(
+        self,
+        *,
+        tenant_id: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]: ...
+
+    def record_match_result(
+        self,
+        *,
+        document_id: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]: ...
+
+    def promote_catalog_index_generation(
+        self,
+        *,
+        generation_id: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]: ...
+
 
 def _extract_problem(response: httpx.Response) -> tuple[str, str]:
     try:
@@ -619,6 +647,90 @@ class CoreInternalClient:
                 url,
                 headers=self._headers(
                     scope="documents.extract",
+                    request_id=request_id,
+                    traceparent=traceparent,
+                    idempotency_key=idempotency_key,
+                ),
+                json=payload,
+            )
+            _raise_for_status(resp)
+            data: dict[str, Any] = resp.json()["data"]
+            return data
+
+    def get_catalog_index_snapshot(
+        self,
+        *,
+        tenant_id: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        url = f"{self.base_url}/internal/v1/catalog/index-snapshot"
+        with httpx.Client(
+            timeout=max(self.timeout_seconds, 30.0), trust_env=False
+        ) as client:
+            resp = client.get(
+                url,
+                params={"tenantId": tenant_id, "limit": "500"},
+                headers=self._headers(
+                    scope="catalog.index",
+                    request_id=request_id,
+                    traceparent=traceparent,
+                ),
+            )
+            _raise_for_status(resp)
+            data: dict[str, Any] = resp.json()["data"]
+            return data
+
+    def record_match_result(
+        self,
+        *,
+        document_id: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        url = (
+            f"{self.base_url}/internal/v1/documents/"
+            f"{quote(document_id, safe='')}/match-result"
+        )
+        with httpx.Client(
+            timeout=max(self.timeout_seconds, 30.0), trust_env=False
+        ) as client:
+            resp = client.post(
+                url,
+                headers=self._headers(
+                    scope="documents.match",
+                    request_id=request_id,
+                    traceparent=traceparent,
+                    idempotency_key=idempotency_key,
+                ),
+                json=payload,
+            )
+            _raise_for_status(resp)
+            data: dict[str, Any] = resp.json()["data"]
+            return data
+
+    def promote_catalog_index_generation(
+        self,
+        *,
+        generation_id: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        url = (
+            f"{self.base_url}/internal/v1/catalog/index/generations/"
+            f"{quote(generation_id, safe='')}/promote"
+        )
+        with httpx.Client(
+            timeout=max(self.timeout_seconds, 20.0), trust_env=False
+        ) as client:
+            resp = client.post(
+                url,
+                headers=self._headers(
+                    scope="catalog.index",
                     request_id=request_id,
                     traceparent=traceparent,
                     idempotency_key=idempotency_key,

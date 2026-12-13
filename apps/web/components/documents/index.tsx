@@ -3,7 +3,14 @@ import { useState } from "react"
 import Link from "next/link"
 import { ArrowUpRight, Download, FileText, ShieldAlert, UploadCloud } from "lucide-react"
 import { z } from "zod"
-import type { CapabilityDownload, Document, DocumentDetail, DocumentExtracted, Supplier } from "@/lib/core.generated"
+import type {
+  CapabilityDownload,
+  Document,
+  DocumentDetail,
+  DocumentExtracted,
+  DocumentMatches,
+  Supplier,
+} from "@/lib/core.generated"
 import { useApp } from "@/lib/app"
 import { Badge, Button, Empty, PageHeader, Search, Status, Tabs } from "@/components/ui"
 import { Feedback, Results, send, useDirectory, useList, useResource } from "@/components/catalog/api"
@@ -11,6 +18,7 @@ import { Back, Confirm, Grid } from "@/components/catalog/shared"
 import { reason } from "@/components/catalog/reasons"
 import { UploadModal } from "./upload-modal"
 import { ExtractedWorkspace } from "./extracted"
+import { MatchesPanel } from "./matches"
 import { DECLARED_TYPES, declaredTypeLabel, formatBytes, isDocumentActive } from "./upload"
 import "../catalog/catalog.css"
 import "./documents.css"
@@ -288,12 +296,16 @@ function DocumentDetailView({ id }: { id: string }) {
   const doc = detail?.document
   const hasExtraction =
     !!doc && ["PROCESSING", "QUEUED_FOR_MATCH", "NEEDS_REVIEW", "READY", "APPLIED"].includes(doc.status)
+  const hasMatches =
+    !!doc && ["QUEUED_FOR_MATCH", "NEEDS_REVIEW", "READY", "APPLIED"].includes(doc.status)
   const extractedQuery = useResource<DocumentExtracted>("documents/" + id + "/extracted", {}, hasExtraction)
+  const matchesQuery = useResource<DocumentMatches>("documents/" + id + "/matches", {}, hasMatches)
   const canUpload = !!w.permissions?.includes("document.upload")
   const canInspectJobs = !!(w.permissions?.includes("job.inspect") || w.permissions?.includes("job.retry"))
   const canPreview = !!doc && !["UPLOADING", "QUARANTINED", "REJECTED"].includes(doc.status)
   const canCancel = canUpload && !!doc && ["UPLOADING", "QUARANTINED", "QUEUED", "PROCESSING"].includes(doc.status)
   const canRetry = canUpload && !!doc && ["FAILED", "QUARANTINED"].includes(doc.status)
+  const canRematch = canUpload && !!doc && ["QUEUED_FOR_MATCH", "NEEDS_REVIEW", "READY"].includes(doc.status)
 
   async function openOriginal() {
     if (!doc || previewing) return
@@ -359,6 +371,19 @@ function DocumentDetailView({ id }: { id: string }) {
                   description={t(
                     "Schedule a fresh quarantine scan or recoverable stage attempt.",
                     "Lên lịch quét cách ly hoặc thử lại bước có thể khôi phục.",
+                  )}
+                  reason
+                />
+              )}
+              {canRematch && (
+                <Confirm
+                  label={t("Rematch", "Đối khớp lại")}
+                  target={doc.filename}
+                  path={"documents/" + doc.id + "/rematch"}
+                  version={doc.version}
+                  description={t(
+                    "Re-run hybrid retrieval and G01–G11 identity gates against current catalog SKU revisions.",
+                    "Chạy lại truy hồi lai và các cổng định danh G01–G11 với phiên bản SKU danh mục hiện tại.",
                   )}
                   reason
                 />
@@ -442,6 +467,10 @@ function DocumentDetailView({ id }: { id: string }) {
 
             {hasExtraction && extractedQuery.data?.data && (
               <ExtractedWorkspace data={extractedQuery.data.data} />
+            )}
+
+            {hasMatches && matchesQuery.data?.data && (
+              <MatchesPanel data={matchesQuery.data.data} />
             )}
 
             <section className="panel stack">

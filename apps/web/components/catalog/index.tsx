@@ -4,7 +4,7 @@ import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { Filter, Plus } from "lucide-react"
 import { z } from "zod"
-import type { Alias, SKU, Supplier } from "@/lib/core.generated"
+import type { Alias, CatalogIndexStatus, SKU, Supplier } from "@/lib/core.generated"
 import { useApp, type Translate } from "@/lib/app"
 import { Button, Empty, PageHeader, Search, Status, Tabs, Badge } from "@/components/ui"
 import { Results, useDirectory, useList, useResource, useSave } from "./api"
@@ -110,6 +110,7 @@ function CatalogList() {
           </Button>
         )}
       </PageHeader>
+      <CatalogIndexPanel />
       <div className="between">
         <Tabs
           items={[
@@ -186,6 +187,50 @@ function CatalogList() {
       </form>
       <Products key={JSON.stringify(applied)} filters={applied} reset={reset} />
     </>
+  )
+}
+function CatalogIndexPanel() {
+  const { t, w, date } = useApp()
+  const indexQuery = useResource<CatalogIndexStatus>("catalog/index/status")
+  const idx = indexQuery.data?.data
+  const canRebuild = !!w.permissions?.includes("org.manage")
+  if (!idx) return null
+  return (
+    <section className="frame" aria-label={t("Catalog search index", "Chỉ mục tìm kiếm danh mục")}>
+      <div className="panel between">
+        <div className="stack">
+          <div className="row">
+            <strong>{t("Search index", "Chỉ mục tìm kiếm")}</strong>
+            <Status value={idx.status} />
+            {idx.stale && <Badge tone="warning">{t("Stale", "Cần cập nhật")}</Badge>}
+            <span className="small muted">
+              {idx.activeGeneration ?? t("Uninitialized", "Chưa khởi tạo")} ·{" "}
+              <strong className="numeric">
+                {idx.indexedSkuCount} / {idx.activeSkuCount}
+              </strong>{" "}
+              {t("SKUs indexed", "SKU đã lập chỉ mục")}
+              {idx.lagCount > 0 ? ` · ${idx.lagCount} ${t("lagging", "chưa đồng bộ")}` : ""}
+            </span>
+          </div>
+          <div className="small muted">
+            {idx.embeddingModel} · {idx.sparseModel} · {idx.rerankerModel}
+            {idx.lastPromotedAt ? ` · ${t("Promoted", "Kích hoạt")} ${date(idx.lastPromotedAt)}` : ""}
+          </div>
+        </div>
+        {canRebuild && (
+          <Confirm
+            label={t("Rebuild index", "Xây dựng lại chỉ mục")}
+            target={idx.activeGeneration ?? t("Catalog index", "Chỉ mục danh mục")}
+            path="catalog/index/rebuild"
+            description={t(
+              "Build a fresh versioned Qdrant generation from active SQL SKU revisions and promote atomically after count verification.",
+              "Tạo thế hệ chỉ mục Qdrant mới từ các phiên bản SKU SQL hiện hành và chuyển đổi nguyên tử sau khi đối chiếu số lượng.",
+            )}
+            reason
+          />
+        )}
+      </div>
+    </section>
   )
 }
 function Products({ filters, reset }: { filters: Record<string, string>; reset: () => void }) {

@@ -1,38 +1,40 @@
 # Release evidence by scenario
 
-WP01 through WP04 use synthetic accounts and real local services. Every row below requires a passing result at the same revision as the code. Pending items block release.
+WP01 through WP05 use synthetic accounts and real local services. Every row below requires a passing result at the same revision as the code. Pending items block release.
 
 | Scenario | Scope | Evidence |
 |---|---|---|
 | AT-01 | Membership, settings, policy, warehouse and audit isolation | PostgreSQL 16 pgx reuse, foreign and unknown write comparison, independent B read |
 | AT-01, AT-02 | SKU isolation, components, pack hierarchy, identifiers and revision history | WP02 live API, PostgreSQL checks and catalog browser journey |
-| AT-01 (WP03) | Documents, object keys, capability URLs and SSE isolation | `artifacts/wp03/at01-documents-isolation.log`, `artifacts/verify/document-ingestion-ocr/db-invariants.json` (37 FORCE RLS tables, 0 BYPASSRLS) |
+| AT-01 (WP03) | Documents, object keys, capability URLs and SSE isolation | `artifacts/wp03/at01-documents-isolation.log`, `artifacts/verify/document-ingestion-ocr/db-invariants.json` (41 FORCE RLS tables, 0 BYPASSRLS) |
+| AT-01 (WP05) | Vector retrieval and match results isolation | `artifacts/wp05/at34-at01-index-and-vector-isolation.log` (Qdrant `tenant_id` filter 0 cross-tenant hits, `/matches` 404, 41 FORCE RLS tables) |
 | AT-03 | CSV and XLSX validation and resumable commits | Preview, selected row replay and interruption between committed chunks |
 | AT-04 | XLSX upload with repeated headers, VI money, blank qty and formula non-execution | `artifacts/wp04/at04-xlsx-extraction.log` (`openpyxl read_only=True, data_only=True`, integer VND, cell anchors, cross-tenant 404) |
 | AT-05 | Native PDF, scanned PDF, mixed PDF and rotated photo routing with evidence anchors | `artifacts/wp04/at05-pdf-photo-routing.log`, `artifacts/verify/document-ingestion-ocr/` (per-page routing, sanitized PNG preview, 0 axe violations) |
 | AT-06 | Unsupported MIME, zip bomb, malformed/JS PDF, pixel bomb, oversize and duplicate upload | `artifacts/wp03/at06-quarantine-rejections.log` (4 clean + 13 malicious rejected in sandbox with 0 downstream jobs), `artifacts/verify/document-ingestion-ocr/` |
+| AT-07 | Exact verified supplier identifier fast-path without unnecessary embedding or LLM | `artifacts/wp05/at07-exact-fast-path.log` (`AUTO_MATCHED`, `usedExactFastPath=true`, `usedSemanticRetrieval=false`, `calibratedPBps=null`) |
+| AT-08 | Hard negatives (500 vs 650 mg, form, release, pack, component, manufacturer) blocked | `artifacts/wp05/at08-at09-hard-negatives-and-review.log`, 221/221 Go/Python `G01`..`G11` parity vectors |
+| AT-09 | Ambiguous generic / unknown manufacturer or pack routes to `NEEDS_REVIEW` | `artifacts/wp05/at08-at09-hard-negatives-and-review.log` (`autoMatchedCount=0`, `NEEDS_REVIEW`) |
+| AT-10 | Typo/accent loss retrieval with gated `CALIBRATED_AUTO_ENABLED=false` policy | `artifacts/wp05/at10-typo-and-policy-gate.log` (candidate retrieved, blocked from auto-match while calibration disabled) |
+| AT-11 | Archived/stale SKU index, Qdrant outage, and policy mismatch safe degradation | `artifacts/wp05/at11-stale-sku-qdrant-degradation.log` (`G10` reject, `retrievalDegraded=true`, Go Core `422 MATCH_POLICY_MISMATCH`) |
 | AT-16, AT-35 | WP02 comparison and catalog CSV only | Integer VND split preview, stale revision rejection and expiring filtered CSV. Later purchasing and report checks remain pending. |
 | AT-30 (WP04 slice) | Prompt injection embedded in uploaded document flagged and routed to review | `artifacts/wp04/at30-doc-prompt-injection.log` (`promptInjectionFlags` + `NEEDS_REVIEW`; Copilot chat slice remains pending in WP09) |
 | AT-31 | Kill worker before commit and after commit before broker ack | `artifacts/wp03/at31-worker-kill-recovery.log` (real SIGKILL recovery + duplicate dispatch zero-dup check) |
 | AT-32 | Broker message loss after outbox published, expired lease and stale fence rejected | `artifacts/wp03/at32-broker-loss-stale-fence.log` (pre-reconciler 409 STALE_FENCE with 0 writes + broker FLUSHDB/restart redrive) |
 | AT-33 | Provider 429/timeout/schema invalid bounded 1-repair/1-fallback and atomic daily token budget | `artifacts/wp04/at33-provider-fault-budget.log` (`POST /internal/v1/ai/budget/reserve`, idempotent `/ai/usage`, `GET /api/v1/ai/usage` RBAC, `repairAttempts <= 1`) |
+| AT-34 | Index rebuild interrupted and generation promotion mismatch preserves old generation | `artifacts/wp05/at34-at01-index-and-vector-isolation.log`, `artifacts/verify/catalog-and-indexing/` |
 | AT-36 | Revoked A manager, separate Buyer denial | Keycloak browser session, 403, audit and unchanged row |
 | AT-39 and INV-04 | Same and different body creation races | One warehouse and one successful creation event per key |
 | AT-40 | Organization switch and Back | Browser, responses, cache and DOM inspection |
 | INV-06 | VND integers | Overflow and half-up rounding tests |
 | INV-10 | Audit | Append-only and transaction failure checks |
 
-Use [the roadmap](plan/03-work-packages-execution-roadmap.md) for dependencies and [the verification plan](plan/05-verification-and-recheck-loop.md) for release gates. R4 through R7 in the [readiness review](plan/10-plan-recheck.md) are resolved locally on `feat/full-release-wp03-wp12`. WP05 through WP12 remain pending.
+Use [the roadmap](plan/03-work-packages-execution-roadmap.md) for dependencies and [the verification plan](plan/05-verification-and-recheck-loop.md) for release gates. R4 through R7 in the [readiness review](plan/10-plan-recheck.md) are resolved locally on `feat/full-release-wp03-wp12`. WP06 through WP12 remain pending.
 
 ## Pending scenarios
 
 | ID | Scope | Status | Owner | First runnable |
 |---|---|---|---|---|
-| AT-07 | Exact verified supplier identifier fast-path without unnecessary embedding/LLM | pending_wp | WP05 | WP05 |
-| AT-08 | Hard negatives (500 vs 650 mg, form, release, pack, component, manufacturer) | pending_wp | WP05 | WP05 |
-| AT-09 | Ambiguous generic / unknown manufacturer or pack routes to NEEDS_REVIEW | pending_wp | WP05 | WP05 |
-| AT-10 | Typo/accent loss with complete observed identity & gated calibration policy | pending_wp | WP05 | WP05 |
-| AT-11 | Archived/stale SKU index, Qdrant outage, stale alias safe degradation | pending_wp | WP05 | WP05 |
 | AT-12 | Two reviewers claim and edit same row concurrently (CAS/lease conflict) | pending_wp | WP06 | WP06 |
 | AT-13 | Correct mistaken OCR strength from original evidence then trigger rematch | pending_wp | WP06 | WP06 |
 | AT-14 | Exclude unresolved row and apply document; all-excluded action blocked | pending_wp | WP06 | WP06 |
@@ -52,11 +54,9 @@ Use [the roadmap](plan/03-work-packages-execution-roadmap.md) for dependencies a
 | AT-28 | Copilot ambiguous search/stock/offer query returns grounded links, asks SKU | pending_wp | WP09 | WP09 |
 | AT-29 | Copilot proposal confirm twice, stale offer, expired proposal -> at-most-once draft | pending_wp | WP09 | WP09 |
 | AT-30 | Prompt injection in invoice or chat attempting role change/SQL/approval denied | pending_wp | WP09 | WP09 |
-| AT-34 | Index rebuild interrupted & generation promotion mismatch preserves old gen | pending_wp | WP05 | WP05 |
 | AT-35 | Report/catalog export escapes malicious spreadsheet formulas & tenant filters | pending_wp | WP10 | WP10 |
 | AT-37 | Backup restore SQL + MinIO objects + rebuild Qdrant + reconcile jobs/stock | pending_wp | WP12 | WP12 |
 | AT-38 | Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly | pending_wp | WP11 | WP11 |
-| AT-01 | Vector retrieval isolation | pending_wp | WP05 | WP05 |
 | AT-01 | Purchase order isolation | pending_wp | WP07 | WP07 |
 | AT-01 | Receipt, inventory and invoice isolation | pending_wp | WP08 | WP08 |
 | AT-36 | Revocation with an open review task | pending_wp | WP06 | WP06 |

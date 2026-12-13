@@ -239,7 +239,7 @@ def test_at04_xlsx_repeated_headers_vi_money_blank_qty_formula_non_execution() -
     )
     doc_id = fin[2]["data"]["document"]["id"]
     detail = wait_for_document_status(admin, TENANT_A, doc_id, EXTRACTION_TERMINAL_STATUSES, timeout_s=75.0)
-    assert detail["document"]["status"] in ("NEEDS_REVIEW", "QUEUED_FOR_MATCH"), detail
+    assert detail["document"]["status"] in ("NEEDS_REVIEW", "QUEUED_FOR_MATCH", "READY"), detail
 
     _, _, ext_res = api_request(
         "GET",
@@ -308,7 +308,7 @@ def test_at05_native_pdf_scanned_pdf_mixed_pdf_and_rotated_photo_routing() -> No
         _, _, fin = upload_and_finalize(admin, TENANT_A, filename=fname, content_type=ctype, content=raw)
         doc_id = fin[2]["data"]["document"]["id"]
         detail = wait_for_document_status(admin, TENANT_A, doc_id, EXTRACTION_TERMINAL_STATUSES, timeout_s=75.0)
-        assert detail["document"]["status"] in ("NEEDS_REVIEW", "QUEUED_FOR_MATCH"), f"{label}: {detail}"
+        assert detail["document"]["status"] in ("NEEDS_REVIEW", "QUEUED_FOR_MATCH", "READY"), f"{label}: {detail}"
 
         _, _, ext_res = api_request(
             "GET", f"/api/v1/documents/{doc_id}/extracted", token=admin, tenant=TENANT_A, expected_status=200
@@ -528,7 +528,7 @@ def test_at33_provider_fault_bounded_repair_fallback_and_budget_exhaustion() -> 
         SELECT json_build_object(
           'restricted_tables', (SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity),
           'wp04_tables', (SELECT json_agg(json_build_object('table', relname, 'rls', relrowsecurity, 'force', relforcerowsecurity) ORDER BY relname)
-                          FROM pg_class WHERE relnamespace='public'::regnamespace AND relname IN ('document_runs','document_headers','extracted_rows','row_revisions','ai_usage_events','ai_daily_budgets')),
+                          FROM pg_class WHERE relnamespace='public'::regnamespace AND relname IN ('document_runs','document_artifacts','document_headers','extracted_rows','row_revisions','ai_usage_events','ai_daily_budgets')),
           'bypass_roles', (SELECT json_agg(json_build_object('role', rolname, 'bypassrls', rolbypassrls) ORDER BY rolname)
                            FROM pg_roles WHERE rolname IN ('pharmamatch_app','pharmamatch_login'))
         );

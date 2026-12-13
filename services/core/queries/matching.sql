@@ -1,0 +1,248 @@
+-- name: NextCatalogIndexGenerationNo :one
+SELECT COALESCE(MAX(generation_no), 0)::int + 1 AS next_gen_no FROM catalog_index_generations;
+
+-- name: InsertCatalogIndexGeneration :one
+INSERT INTO catalog_index_generations(
+ id, tenant_id, generation_no, collection_name, status, expected_count, indexed_count,
+ embedding_model, sparse_model, reranker_model
+) VALUES (
+ $1, $2, $3, $4, 'BUILDING', $5, 0, $6, $7, $8
+) RETURNING id, generation_no, collection_name, status, expected_count, indexed_count, checksum,
+ embedding_model, sparse_model, reranker_model, failure_reason, activated_at, created_at, updated_at, version;
+
+-- name: GetActiveCatalogIndexGeneration :one
+SELECT id, generation_no, collection_name, status, expected_count, indexed_count, checksum,
+ embedding_model, sparse_model, reranker_model, failure_reason, activated_at, created_at, updated_at, version
+FROM catalog_index_generations
+WHERE status = 'ACTIVE'
+ORDER BY generation_no DESC
+LIMIT 1;
+
+-- name: GetLatestCatalogIndexGeneration :one
+SELECT id, generation_no, collection_name, status, expected_count, indexed_count, checksum,
+ embedding_model, sparse_model, reranker_model, failure_reason, activated_at, created_at, updated_at, version
+FROM catalog_index_generations
+ORDER BY generation_no DESC
+LIMIT 1;
+
+-- name: LockCatalogIndexGeneration :one
+SELECT id, generation_no, collection_name, status, expected_count, indexed_count, checksum,
+ embedding_model, sparse_model, reranker_model, failure_reason, activated_at, created_at, updated_at, version
+FROM catalog_index_generations
+WHERE id = $1 FOR UPDATE;
+
+-- name: SupersedeActiveCatalogIndexGenerations :exec
+UPDATE catalog_index_generations
+SET status = 'SUPERSEDED', updated_at = now(), version = version + 1
+WHERE status = 'ACTIVE' AND id <> $1;
+
+-- name: ActivateCatalogIndexGeneration :one
+UPDATE catalog_index_generations
+SET status = 'ACTIVE',
+    expected_count = $1,
+    indexed_count = $2,
+    checksum = $3,
+    embedding_model = $4,
+    sparse_model = $5,
+    reranker_model = $6,
+    failure_reason = NULL,
+    activated_at = clock_timestamp(),
+    updated_at = clock_timestamp(),
+    version = version + 1
+WHERE id = $7
+RETURNING id, generation_no, collection_name, status, expected_count, indexed_count, checksum, activated_at, version;
+
+-- name: FailCatalogIndexGeneration :one
+UPDATE catalog_index_generations
+SET status = 'FAILED',
+    expected_count = $1,
+    indexed_count = $2,
+    checksum = $3,
+    failure_reason = $4,
+    updated_at = clock_timestamp(),
+    version = version + 1
+WHERE id = $5
+RETURNING id, generation_no, collection_name, status, failure_reason, version;
+
+-- name: CountCatalogSkusByStatus :one
+SELECT
+ COUNT(*) FILTER (WHERE status = 'ACTIVE')::bigint AS active_count,
+ COUNT(*) FILTER (WHERE status = 'ARCHIVED')::bigint AS archived_count
+FROM product_skus;
+
+-- name: ListCatalogSnapshotSkus :many
+SELECT
+ p.id AS sku_id,
+ p.current_revision_id AS sku_revision_id,
+ r.revision_no AS sku_revision_no,
+ p.sku_code,
+ r.brand,
+ r.generic_name,
+ r.dosage_form,
+ r.route,
+ r.release_type,
+ COALESCE(m.code, '') AS manufacturer_code,
+ r.order_unit,
+ r.base_unit,
+ r.base_units_per_order_pack,
+ p.status,
+ r.identity_signature
+FROM product_skus p
+JOIN sku_revisions r ON r.tenant_id = p.tenant_id AND r.id = p.current_revision_id
+LEFT JOIN manufacturers m ON m.tenant_id = r.tenant_id AND m.id = r.manufacturer_id
+WHERE p.id > sqlc.arg(after_id)::uuid
+ORDER BY p.id ASC
+LIMIT sqlc.arg(page_size)::int;
+
+-- name: ListSkuComponentsForRevisions :many
+SELECT
+ c.revision_id,
+ i.code AS ingredient_code,
+ c.amount::text AS amount,
+ c.unit,
+ c.denominator_amount::text AS denominator_amount,
+ c.denominator_unit
+FROM sku_components c
+JOIN ingredients i ON i.tenant_id = c.tenant_id AND i.id = c.ingredient_id
+WHERE c.revision_id = ANY(sqlc.arg(revision_ids)::uuid[])
+ORDER BY c.revision_id, c.ordinal ASC;
+
+-- name: ListVerifiedIdentifiersForSkus :many
+SELECT sku_id, value FROM product_identifiers
+WHERE sku_id = ANY(sqlc.arg(sku_ids)::uuid[])
+  AND verified = true
+  AND revoked_at IS NULL
+UNION
+SELECT sku_id, supplier_sku_code AS value FROM supplier_sku_mappings
+WHERE sku_id = ANY(sqlc.arg(sku_ids)::uuid[])
+  AND status = 'VERIFIED'
+ORDER BY sku_id, value;
+
+-- name: ListVerifiedAliasesForSkus :many
+SELECT sku_id, raw_alias, normalized_alias FROM product_aliases
+WHERE sku_id = ANY(sqlc.arg(sku_ids)::uuid[])
+  AND status = 'VERIFIED'
+ORDER BY sku_id, raw_alias;
+
+-- name: GetSkuRevisionForGateCheck :one
+SELECT
+ p.id AS sku_id,
+ r.id AS sku_revision_id,
+ r.revision_no,
+ p.sku_code,
+ r.brand,
+ r.dosage_form,
+ r.route,
+ r.release_type,
+ COALESCE(m.code, '') AS manufacturer_code,
+ r.order_unit,
+ r.base_unit,
+ r.base_units_per_order_pack,
+ p.status,
+ r.active AS revision_active,
+ (p.current_revision_id = r.id)::boolean AS is_current_revision
+FROM product_skus p
+JOIN sku_revisions r ON r.tenant_id = p.tenant_id AND r.sku_id = p.id
+LEFT JOIN manufacturers m ON m.tenant_id = r.tenant_id AND m.id = r.manufacturer_id
+WHERE p.id = $1 AND r.id = $2;
+
+-- name: GetCurrentExtractedRowRevision :one
+SELECT
+ r.id AS row_id,
+ v.id AS row_revision_id,
+ r.source_row_key,
+ v.raw_name,
+ v.normalized_name,
+ v.supplier_sku,
+ v.barcode,
+ v.brand,
+ v.ingredients_raw,
+ v.strength_raw,
+ v.dosage_form,
+ v.route,
+ v.release_type,
+ v.manufacturer,
+ v.pack_raw,
+ v.order_unit,
+ v.evidence_ids,
+ v.issues
+FROM extracted_rows r
+JOIN row_revisions v ON v.tenant_id = r.tenant_id AND v.row_id = r.id AND v.revision_no = r.current_revision_no
+WHERE r.id = $1 AND v.id = $2;
+
+-- name: ClearCurrentMatchRuns :exec
+UPDATE match_runs SET is_current = false WHERE document_id = $1 AND is_current = true;
+
+-- name: ClearCurrentMatchDecisionsForDocument :exec
+UPDATE match_decisions
+SET is_current = false
+WHERE row_id IN (SELECT id FROM extracted_rows WHERE document_id = $1) AND is_current = true;
+
+-- name: InsertMatchRun :one
+INSERT INTO match_runs(
+ id, tenant_id, document_id, document_run_id, job_id, policy_version, index_generation,
+ model_version, calibrated_auto_enabled, retrieval_degraded, status, is_current,
+ total_rows, auto_matched_count, needs_review_count, unmatched_count,
+ rejected_conflict_count, manual_matched_count, excluded_count, completed_at
+) VALUES (
+ $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'COMPLETED', true,
+ $11, $12, $13, $14, $15, $16, $17, clock_timestamp()
+) RETURNING id, document_id, document_run_id, policy_version, index_generation, calibrated_auto_enabled,
+ retrieval_degraded, total_rows, auto_matched_count, needs_review_count, unmatched_count,
+ rejected_conflict_count, manual_matched_count, excluded_count, created_at, completed_at;
+
+-- name: InsertMatchCandidate :exec
+INSERT INTO match_candidates(
+ tenant_id, match_run_id, row_id, row_revision_id, sku_id, sku_revision_id,
+ sku_code, sku_revision_no, brand, exact_match, bm25_rank, dense_rank, fuzzy_rank,
+ rrf_score_bps, reranker_score_bps, calibrated_p_bps, gates, eligible_for_auto,
+ rejection_reasons, rank_ordinal
+) VALUES (
+ $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20
+);
+
+-- name: InsertMatchDecision :exec
+INSERT INTO match_decisions(
+ tenant_id, match_run_id, row_id, row_revision_id, source_row_key, decision,
+ decision_reason, selected_sku_id, selected_sku_revision_id, calibrated_p_bps,
+ used_exact_fast_path, used_semantic_retrieval, reason_codes, policy_version, is_current
+) VALUES (
+ $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, true
+);
+
+-- name: UpdateExtractedRowDisposition :exec
+UPDATE extracted_rows
+SET disposition = $1, updated_at = now()
+WHERE id = $2;
+
+-- name: GetCurrentMatchRun :one
+SELECT id, document_id, document_run_id, policy_version, index_generation, calibrated_auto_enabled,
+ retrieval_degraded, total_rows, auto_matched_count, needs_review_count, unmatched_count,
+ rejected_conflict_count, manual_matched_count, excluded_count, created_at, completed_at
+FROM match_runs
+WHERE document_id = $1 AND is_current = true
+ORDER BY created_at DESC
+LIMIT 1;
+
+-- name: ListMatchDecisionsByRun :many
+SELECT id, row_id, row_revision_id, source_row_key, decision, decision_reason,
+ selected_sku_id, selected_sku_revision_id, calibrated_p_bps, used_exact_fast_path,
+ used_semantic_retrieval, reason_codes
+FROM match_decisions
+WHERE match_run_id = $1
+ORDER BY created_at ASC, id ASC;
+
+-- name: ListMatchCandidatesByRun :many
+SELECT id, row_id, row_revision_id, sku_id, sku_revision_id, sku_code, sku_revision_no,
+ brand, exact_match, bm25_rank, dense_rank, fuzzy_rank, rrf_score_bps, reranker_score_bps,
+ calibrated_p_bps, gates, eligible_for_auto, rejection_reasons, rank_ordinal
+FROM match_candidates
+WHERE match_run_id = $1
+ORDER BY row_id, rank_ordinal ASC;
+
+-- name: ListExtractedRowsWithRevisionIDByRun :many
+SELECT r.id AS row_id, v.id AS row_revision_id, r.source_row_key, r.ordinal
+FROM extracted_rows r
+JOIN row_revisions v ON v.tenant_id = r.tenant_id AND v.row_id = r.id AND v.revision_no = r.current_revision_no
+WHERE r.run_id = $1
+ORDER BY r.ordinal ASC;

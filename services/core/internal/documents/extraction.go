@@ -19,6 +19,7 @@ import (
 
 	"pharmamatch/core/internal/events"
 	"pharmamatch/core/internal/jobs"
+	"pharmamatch/core/internal/matching"
 	"pharmamatch/core/internal/outbox"
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
@@ -928,6 +929,11 @@ func RecordExtractionResult(ctx context.Context, tx *db.TenantTx, docID, request
 		return ExtractionRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
 	emitted = append(emitted, outbox.ToSSEEvent(obRow))
+	if nextDocStatus == "QUEUED_FOR_MATCH" && len(in.Rows) > 0 {
+		if _, err := matching.EnqueueMatchJob(ctx, tx, docID, runRow.ID, updatedDoc.Version, curJob.RequestedBy, curJob.TraceID, tp, 1); err != nil {
+			return ExtractionRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
+		}
+	}
 
 	diff, _ := json.Marshal(map[string]any{"run_id": runRow.ID, "method": in.ExtractionMethod, "status": nextDocStatus, "rows": len(in.Rows)})
 	if err := tx.Queries().RecordSystemAudit(ctx, q.RecordSystemAuditParams{

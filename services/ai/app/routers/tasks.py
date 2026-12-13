@@ -11,9 +11,11 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.schemas import (
+    AiIndexRebuildRequest,
     ExtractRequest,
     JobDispatchAck,
     JobDispatchInput,
+    MatchRequest,
     ScanReport,
     ScanRequest,
 )
@@ -23,6 +25,8 @@ from pharmamatch.clients.core_internal import (
     StaleFenceError,
 )
 from pharmamatch.extraction.pipeline import run_extraction_pipeline
+from pharmamatch.indexing.qdrant_indexer import run_index_rebuild
+from pharmamatch.matching.engine import match_document_rows
 from pharmamatch.security.sandbox_scanner import (
     HARD_MAX_FILE_BYTES,
     SCANNER_VERSION,
@@ -401,6 +405,166 @@ def extract_document(payload: ExtractRequest, request: Request) -> JSONResponse:
     return JSONResponse(
         {
             "data": output.to_extract_report_dict(),
+            "meta": {"request_id": request_id, "version": 1},
+        },
+        status_code=200,
+        headers=headers,
+    )
+
+
+@router.post("/ai/v1/match")
+def match_rows_endpoint(payload: MatchRequest, request: Request) -> JSONResponse:
+    request_id, out_trace, headers = extract_correlation(request)
+    try:
+        verify_workload_token(
+            authorization=request.headers.get("authorization"),
+            secret=os.getenv("PM_WORKLOAD_KEY", ""),
+            expected_audience=AI_AUDIENCE,
+            required_scope="documents.match",
+        )
+    except WorkloadAuthError as exc:
+        return problem_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            title=exc.title,
+            request_id=request_id,
+            headers=headers,
+        )
+
+    if _require_idempotency_key(request) is None:
+        return problem_response(
+            status_code=400,
+            code="BAD_REQUEST",
+            title="Valid Idempotency-Key header is required",
+            request_id=request_id,
+            headers=headers,
+        )
+
+    core = build_core_client()
+    try:
+        snapshot = core.get_catalog_index_snapshot(
+            tenant_id=str(payload.tenantId),
+            request_id=request_id,
+            traceparent=out_trace,
+        )
+    except StaleFenceError:
+        return problem_response(
+            status_code=409,
+            code="STALE_FENCE",
+            title="Job lease expired or fence token is stale",
+            request_id=request_id,
+            headers=headers,
+        )
+    except CoreInternalError as exc:
+        return problem_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            title=exc.message[:160],
+            request_id=request_id,
+            headers=headers,
+        )
+    except (httpx.HTTPError, OSError, RuntimeError, ValueError):
+        return problem_response(
+            status_code=503,
+            code="CORE_UNAVAILABLE",
+            title="Catalog snapshot unavailable",
+            request_id=request_id,
+            headers=headers,
+        )
+
+    report = match_document_rows(
+        document_id=str(payload.documentId),
+        run_id=str(payload.runId),
+        tenant_id=str(payload.tenantId),
+        policy_version=payload.policyVersion,
+        calibrated_auto_enabled=payload.calibratedAutoEnabled,
+        rows=[],
+        snapshot=snapshot,
+        simulate_qdrant_outage=payload.simulateQdrantOutage,
+    )
+    return JSONResponse(
+        {
+            "data": report,
+            "meta": {"request_id": request_id, "version": 1},
+        },
+        status_code=200,
+        headers=headers,
+    )
+
+
+@router.post("/ai/v1/index/rebuild")
+def rebuild_index_endpoint(
+    payload: AiIndexRebuildRequest, request: Request
+) -> JSONResponse:
+    request_id, out_trace, headers = extract_correlation(request)
+    try:
+        verify_workload_token(
+            authorization=request.headers.get("authorization"),
+            secret=os.getenv("PM_WORKLOAD_KEY", ""),
+            expected_audience=AI_AUDIENCE,
+            required_scope="catalog.index",
+        )
+    except WorkloadAuthError as exc:
+        return problem_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            title=exc.title,
+            request_id=request_id,
+            headers=headers,
+        )
+
+    if _require_idempotency_key(request) is None:
+        return problem_response(
+            status_code=400,
+            code="BAD_REQUEST",
+            title="Valid Idempotency-Key header is required",
+            request_id=request_id,
+            headers=headers,
+        )
+
+    core = build_core_client()
+    try:
+        report = run_index_rebuild(
+            core=core,
+            tenant_id=str(payload.tenantId),
+            job_id=str(payload.jobId),
+            generation_id=str(payload.generationId),
+            worker_id=payload.workerId,
+            fence_token=payload.fenceToken,
+            request_id=request_id,
+            traceparent=out_trace,
+            simulate_interrupt=payload.simulateInterrupt,
+            simulate_count_mismatch=payload.simulateCountMismatch,
+            qdrant_enabled=bool(os.getenv("QDRANT_URL")),
+        )
+    except StaleFenceError:
+        return problem_response(
+            status_code=409,
+            code="STALE_FENCE",
+            title="Job lease expired or fence token is stale",
+            request_id=request_id,
+            headers=headers,
+        )
+    except CoreInternalError as exc:
+        return problem_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            title=exc.message[:160],
+            request_id=request_id,
+            headers=headers,
+        )
+    except (httpx.HTTPError, OSError, RuntimeError, ValueError):
+        return problem_response(
+            status_code=503,
+            code="INDEX_UNAVAILABLE",
+            title="Index rebuild infrastructure unavailable",
+            request_id=request_id,
+            headers=headers,
+        )
+
+    return JSONResponse(
+        {
+            "data": report,
             "meta": {"request_id": request_id, "version": 1},
         },
         status_code=200,

@@ -79,4 +79,12 @@ export const statuses: Record<
   BUDGET_EXCEEDED: ["Budget exceeded", "Vượt ngân sách", "warning"],
   DETERMINISTIC: ["Deterministic", "Xác định", "neutral"],
   AI_FALLBACK: ["AI extracted", "AI trích xuất", "ai"],
+  NO_MATCH: ["Unmatched", "Chưa khớp", "warning"],
+  PASS: ["Pass", "Đạt", "success"],
+  FAIL: ["Fail", "Không đạt", "danger"],
+  UNKNOWN: ["Unknown", "Chưa rõ", "warning"],
+  NOT_APPLICABLE: ["N/A", "Không áp dụng", "neutral"],
+  DEGRADED: ["Degraded", "Suy giảm", "warning"],
+  REBUILDING: ["Rebuilding", "Đang lập chỉ mục", "info"],
+  UNINITIALIZED: ["Uninitialized", "Chưa khởi tạo", "neutral"],
 }

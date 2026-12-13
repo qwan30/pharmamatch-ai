@@ -112,7 +112,7 @@ export function Confirm({
   label: string
   target: string
   path: string
-  version: number
+  version?: number
   description: string
   danger?: boolean
   reason?: boolean
@@ -139,7 +139,8 @@ export function Confirm({
           }}
         >
           <strong>
-            {target} · v{version}
+            {target}
+            {version ? " · v" + version : ""}
           </strong>
           <p>{description}</p>
           {reason && (

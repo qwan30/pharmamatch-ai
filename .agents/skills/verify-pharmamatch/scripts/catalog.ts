@@ -1,6 +1,6 @@
 import { chromium, expect, type Response } from "@playwright/test"
 import { AxeBuilder } from "@axe-core/playwright"
-import { readFileSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseEnv } from "node:util"
 import assert from "node:assert/strict"
@@ -252,6 +252,20 @@ export async function catalogJourney(out: string, locale: string, headed: boolea
       await page.locator("main table a").first().waitFor()
       await snap("after")
       await scan("committed")
+    })
+    await step("WP05 catalog Qdrant index status and generation check", async () => {
+      await page.goto(site + "/catalog")
+      await page.locator("main table").first().waitFor()
+      const idxRes = await page.request.get(site + "/api/master/catalog/index/status", {
+        headers: { "X-Tenant": "11111111-1111-4111-8111-111111111111" },
+      })
+      assert.equal(idxRes.status(), 200, `GET /catalog/index/status failed: ${idxRes.status()}`)
+      const idxBody = (await idxRes.json()) as { data: { status: string } }
+      assert(idxBody.data.status.length > 0)
+      await snap("catalog-index")
+      mkdirSync("artifacts/wp05", { recursive: true })
+      copyFileSync(join(out, "catalog-index.png"), "artifacts/wp05/catalog-index-ui.png")
+      await scan("catalog index status")
     })
     await step("Authorized download and mobile layout", async () => {
       await page.goto(site + "/catalog")

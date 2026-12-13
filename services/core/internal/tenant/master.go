@@ -13,6 +13,7 @@ import (
 	"pharmamatch/core/internal/documents"
 	"pharmamatch/core/internal/events"
 	"pharmamatch/core/internal/jobs"
+	"pharmamatch/core/internal/matching"
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
 	"pharmamatch/core/internal/supplier"
@@ -64,10 +65,14 @@ var MasterRoutes = []Route{
 	{"GET", "/documents", "listDocuments", "document.read", "status declaredType supplierId q", 200, false},
 	{"GET", "/documents/{id}", "getDocument", "document.read", "", 200, false},
 	{"GET", "/documents/{id}/extracted", "getDocumentExtracted", "document.read", "", 200, false},
+	{"GET", "/documents/{id}/matches", "getDocumentMatches", "document.read", "", 200, false},
+	{"POST", "/documents/{id}/rematch", "rematchDocument", "document.upload", "", 202, true},
 	{"GET", "/documents/{id}/pages/{revision}/image-url", "getDocumentPageImageUrl", "document.read", "", 200, false},
 	{"GET", "/documents/{id}/preview-url", "getDocumentPreviewUrl", "document.read", "", 200, false},
 	{"POST", "/documents/{id}/cancel", "cancelDocument", "document.upload", "", 200, true},
 	{"POST", "/documents/{id}/retry", "retryDocument", "document.upload", "", 202, true},
+	{"GET", "/catalog/index/status", "getCatalogIndexStatus", "catalog.read", "", 200, false},
+	{"POST", "/catalog/index/rebuild", "rebuildCatalogIndex", "org.manage", "", 202, false},
 	{"GET", "/jobs", "listJobs", "job.inspect", "state stage entityId", 200, false},
 	{"GET", "/jobs/{id}", "getJob", "job.inspect", "", 200, false},
 	{"POST", "/jobs/{id}/retry", "retryJob", "job.retry", "", 202, true},
@@ -98,6 +103,8 @@ func (r Request) master(ctx context.Context, t *db.TenantTx, after string, s *Se
 	req := command.Request{Operation: r.Operation, Actor: r.User.ID, ID: r.ID, MappingID: r.MappingID, Version: r.Version, Revision: r.Revision, Limit: r.Limit, After: after, Filters: url.Values(r.Filters), Body: r.Body}
 	route, _ := Master(r.Operation)
 	switch {
+	case r.Operation == "getDocumentMatches" || r.Operation == "rematchDocument" || r.Operation == "getCatalogIndexStatus" || r.Operation == "rebuildCatalogIndex":
+		return matching.Run(ctx, t, req, r.TraceID, r.Traceparent)
 	case strings.HasPrefix(route.Path, "/catalog/"):
 		res, err := catalog.Run(ctx, t, req)
 		return res, nil, err

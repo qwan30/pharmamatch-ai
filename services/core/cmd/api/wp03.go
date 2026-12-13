@@ -41,6 +41,7 @@ func (h handler) mountWP03Internal(m chi.Router) {
 		r.Post("/documents/{documentId}/scan-result", h.internalDocumentScanResult)
 		r.Get("/documents/{documentId}/quarantine-content", h.internalDocumentQuarantineContent)
 		h.mountWP04Internal(r)
+		h.mountWP05Internal(r)
 	})
 }
 

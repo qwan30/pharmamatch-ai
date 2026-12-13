@@ -59,9 +59,11 @@ if ((values["strict-release"] || target === "all") && pending.length > 0)
   throw new Error("Release blocked by pending scenarios")
 const scopes = resolveScopes(manifest, target, values.scope)
 for (const [name, scope] of scopes) {
-  const catalog = name === "catalog-and-indexing" && scope === "wp02-catalog"
+  const catalog =
+    name === "catalog-and-indexing" && (scope === "wp02-catalog" || scope === "wp05-index")
   const documents =
-    name === "document-ingestion-ocr" && (scope === "wp03-async" || scope === "wp04-extraction")
+    name === "document-ingestion-ocr" &&
+    (scope === "wp03-async" || scope === "wp04-extraction" || scope === "full")
   const foundation = name === "auth-and-tenant-isolation" && scope === "wp01-foundation"
   if (!catalog && !documents && !foundation)
     throw new Error("No implemented checks for requested scope")
@@ -115,7 +117,7 @@ for (const [name, scope] of scopes) {
         const p = join(root, "artifacts/wp03", fn)
         assert(existsSync(p) && read(p).length > 50, "Missing WP03 evidence log: " + fn)
       }
-      if (scope === "wp04-extraction") {
+      if (scope === "wp04-extraction" || scope === "full") {
         execFileSync(
           "uv",
           [
@@ -137,6 +139,31 @@ for (const [name, scope] of scopes) {
         ]) {
           const p = join(root, "artifacts/wp04", fn)
           assert(existsSync(p) && read(p).length > 50, "Missing WP04 evidence log: " + fn)
+        }
+      }
+      if (scope === "full") {
+        execFileSync(
+          "uv",
+          [
+            "run",
+            "--frozen",
+            "--project",
+            "services/ai",
+            "pytest",
+            "-v",
+            "tests/integration/test_wp05_matching.py",
+          ],
+          { windowsHide: true, stdio: "inherit", env },
+        )
+        for (const fn of [
+          "at34-at01-index-and-vector-isolation.log",
+          "at07-exact-fast-path.log",
+          "at08-at09-hard-negatives-and-review.log",
+          "at10-typo-and-policy-gate.log",
+          "at11-stale-sku-qdrant-degradation.log",
+        ]) {
+          const p = join(root, "artifacts/wp05", fn)
+          assert(existsSync(p) && read(p).length > 50, "Missing WP05 evidence log: " + fn)
         }
       }
       await new Promise((done) => setTimeout(done, 65000))
@@ -171,11 +198,13 @@ for (const [name, scope] of scopes) {
     }
     steps.push({
       name: documents
-        ? scope === "wp04-extraction"
-          ? "AT-04, AT-05, AT-06, AT-30, AT-33 and AT-01 extraction, quarantine, budget and isolation assertions"
-          : "AT-06 quarantine matrix and AT-01 document/job/signed-URL/SSE isolation assertions"
+        ? scope === "full"
+          ? "AT-01, AT-04..AT-11, AT-30, AT-33, AT-34 quarantine, extraction, hybrid matching, G01-G11 gates and Qdrant index assertions"
+          : scope === "wp04-extraction"
+            ? "AT-04, AT-05, AT-06, AT-30, AT-33 and AT-01 extraction, quarantine, budget and isolation assertions"
+            : "AT-06 quarantine matrix and AT-01 document/job/signed-URL/SSE isolation assertions"
         : catalog
-          ? "AT-02, AT-03, AT-16 and AT-35 catalog API and SQL assertions"
+          ? "AT-02, AT-03, AT-16, AT-35 catalog & WP05 index API and SQL assertions"
           : "AT-01, AT-36, AT-39, INV-04, INV-10 API and SQL assertions",
       status: "passed",
       ms: Date.now() - now,

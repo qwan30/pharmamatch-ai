@@ -108,6 +108,28 @@ const reasons: Record<string, [string, string]> = {
     "Extraction incomplete; inspect flagged fields before proceeding.",
     "Trích xuất chưa đầy đủ; kiểm tra các trường được gắn cờ trước khi tiếp tục.",
   ],
+  MATCH_POLICY_MISMATCH: [
+    "Core gate verification disagreed with proposed match policy.",
+    "Kiểm định cổng quy tắc tại Core không khớp với chính sách đề xuất.",
+  ],
+  STRENGTH_MISMATCH: ["Active ingredient strength does not match.", "Hàm lượng hoạt chất không khớp."],
+  FORM_MISMATCH: ["Dosage form does not match.", "Dạng bào chế không khớp."],
+  RELEASE_MISMATCH: ["Release type does not match.", "Kiểu giải phóng không khớp."],
+  COMPONENT_MISMATCH: ["Active ingredient components differ.", "Thành phần hoạt chất không khớp."],
+  MANUFACTURER_MISMATCH: ["Manufacturer does not match.", "Nhà sản xuất không khớp."],
+  VERIFIED_IDENTIFIER: [
+    "Matched via unique verified identifier with all identity gates passing.",
+    "Khớp qua mã định danh đã xác minh và vượt qua toàn bộ cổng quy tắc.",
+  ],
+  CALIBRATED_AUTO_DISABLED: [
+    "Calibrated auto-match is disabled; human review required.",
+    "Tự động khớp hiệu chuẩn đang tắt; cần kiểm duyệt thủ công.",
+  ],
+  INDEX_STALE: ["Catalog index is behind latest SKU revisions.", "Chỉ mục danh mục chưa cập nhật phiên bản SKU mới nhất."],
+  INDEX_UNAVAILABLE: [
+    "Vector index unavailable; exact verified SQL path only.",
+    "Chỉ mục vector tạm gián đoạn; chỉ dùng đối khớp SQL xác minh.",
+  ],
 }
 export function reason(code: string, t: Translate) {
   const label = reasons[code]

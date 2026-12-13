@@ -208,6 +208,37 @@ class StubCoreClient:
     ) -> dict[str, Any]:
         return {}
 
+    def get_catalog_index_snapshot(
+        self,
+        *,
+        tenant_id: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        return {}
+
+    def record_match_result(
+        self,
+        *,
+        document_id: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        return {}
+
+    def promote_catalog_index_generation(
+        self,
+        *,
+        generation_id: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        return {}
+
 
 def test_celery_configuration_matches_spec() -> None:
     assert celery_app.conf.task_acks_late is True

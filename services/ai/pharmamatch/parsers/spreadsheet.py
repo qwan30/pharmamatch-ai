@@ -4,6 +4,7 @@ import csv
 import io
 import re
 import zipfile
+from collections.abc import Sequence
 from typing import Any
 from xml.etree import ElementTree
 
@@ -26,26 +27,42 @@ from pharmamatch.parsers.money_and_fields import (
 )
 
 HEADER_SYNONYMS: dict[str, tuple[str, ...]] = {
-    "sku": ("sku", "mã", "ma hang", "mã hàng", "code", "supplier_sku", "item code"),
+    "sku": (
+        "sku",
+        "sku code",
+        "mã",
+        "ma hang",
+        "mã hàng",
+        "mã thuốc",
+        "code",
+        "supplier sku",
+        "item code",
+    ),
     "name": (
         "tên",
         "ten thuoc",
         "tên thuốc",
         "product",
+        "product name",
+        "tên sản phẩm",
+        "tên hàng",
         "name",
         "mô tả",
         "description",
     ),
     "pack": ("quy cách", "quy cach", "pack", "đóng gói", "unit", "đơn vị"),
-    "qty": ("số lượng", "so luong", "qty", "quantity", "sl"),
-    "price": ("đơn giá", "don gia", "unit_price", "unit price", "price", "giá"),
-    "total": ("thành tiền", "thanh tien", "line_total", "total", "tổng"),
+    "qty": ("số lượng", "so luong", "qty", "qty packs", "quantity", "sl"),
+    "price": ("đơn giá", "don gia", "unit price", "price", "giá"),
+    "total": ("thành tiền", "thanh tien", "line total", "total", "tổng"),
     "manufacturer": ("nhà sản xuất", "nsx", "manufacturer", "hãng"),
-    "lot": ("lô", "lot", "batch"),
-    "expiry": ("hsd", "hạn dùng", "expiry", "exp"),
+    "lot": ("lô", "số lô", "lot", "lot number", "batch"),
+    "expiry": ("hsd", "hạn dùng", "expiry", "expiry date", "exp"),
 }
 
 CELL_REF_RE = re.compile(r"^([A-Z]+)(\d+)$")
+HEADER_FIELDS = {
+    alias: key for key, aliases in HEADER_SYNONYMS.items() for alias in aliases
+}
 
 
 def _col_letter(index_zero_based: int) -> str:
@@ -57,69 +74,57 @@ def _col_letter(index_zero_based: int) -> str:
     return out
 
 
-def _detect_header_map(cells: list[object]) -> dict[str, int]:
+def detect_header_map(cells: Sequence[object]) -> dict[str, int]:
     mapping: dict[str, int] = {}
     for idx, val in enumerate(cells):
-        text = (normalize_text(str(val)) or "").lower() if val is not None else ""
-        if not text:
+        if not isinstance(val, str):
             continue
-        for field_name, aliases in HEADER_SYNONYMS.items():
-            if field_name in mapping:
-                continue
-            if any(alias in text for alias in aliases):
-                mapping[field_name] = idx
+        text = (normalize_text(val.replace("_", " ")) or "").lower().rstrip(":")
+        key = re.sub(r"\s*\(?(?:vn[dđ]|đ|₫)\)?$", "", text)
+        field = HEADER_FIELDS.get(key)
+        if field:
+            mapping.setdefault(field, idx)
+    if len(mapping) < 2 or not ("name" in mapping or "sku" in mapping):
+        return {}
     return mapping
 
 
-def _is_header_row(cells: list[object]) -> bool:
-    mapping = _detect_header_map(cells)
-    return len(mapping) >= 2 and ("name" in mapping or "sku" in mapping)
+def _column_index(letters: str) -> int:
+    value = 0
+    for ch in letters:
+        value = value * 26 + ord(ch) - 64
+    return value - 1
 
 
-def _extract_xlsx_formula_cells(data: bytes) -> dict[int, set[tuple[int, int]]]:
-    formula_map: dict[int, set[tuple[int, int]]] = {}
-    try:
-        with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
-            sheet_files = sorted(
-                n
-                for n in zf.namelist()
-                if n.lower().startswith("xl/worksheets/sheet")
-                and n.lower().endswith(".xml")
-            )
-            for sheet_idx, sheet_path in enumerate(sheet_files, start=1):
-                raw_xml = zf.read(sheet_path)
-                if b"<f" not in raw_xml:
-                    continue
-                root = ElementTree.fromstring(raw_xml)
-                coords: set[tuple[int, int]] = set()
-                for elem in root.iter():
-                    if elem.tag.endswith("}c") or elem.tag == "c":
-                        has_formula = any(
-                            child.tag.endswith("}f") or child.tag == "f"
-                            for child in elem
-                        )
-                        if not has_formula:
-                            continue
-                        ref = elem.attrib.get("r", "")
-                        match = CELL_REF_RE.fullmatch(ref)
-                        if not match:
-                            continue
-                        col_str, row_str = match.group(1), match.group(2)
-                        col_idx = 0
-                        for ch in col_str:
-                            col_idx = col_idx * 26 + (ord(ch) - 64)
-                        coords.add((int(row_str), col_idx - 1))
-                if coords:
-                    formula_map[sheet_idx] = coords
-    except (zipfile.BadZipFile, ElementTree.ParseError, OSError, ValueError):
-        return {}
-    return formula_map
+def _sheet_metadata(
+    archive: zipfile.ZipFile, path: str
+) -> tuple[set[tuple[int, int]], dict[tuple[int, int], str]]:
+    formulas: set[tuple[int, int]] = set()
+    merges: dict[tuple[int, int], str] = {}
+    with archive.open(path) as xml:
+        for _, elem in ElementTree.iterparse(xml, events=("end",)):
+            tag = elem.tag.rsplit("}", 1)[-1]
+            if tag == "mergeCell":
+                ref = elem.attrib.get("ref", "")
+                start, _, end = ref.partition(":")
+                first, last = CELL_REF_RE.fullmatch(start), CELL_REF_RE.fullmatch(end)
+                if first and last and first[2] == last[2] and first[1] != last[1]:
+                    merges[int(first[2]), _column_index(first[1])] = ref
+            elif tag == "c" and any(
+                child.tag.rsplit("}", 1)[-1] == "f" for child in elem
+            ):
+                cell = CELL_REF_RE.fullmatch(elem.attrib.get("r", ""))
+                if cell:
+                    formulas.add((int(cell[2]), _column_index(cell[1])))
+            elem.clear()
+    return formulas, merges
 
 
 def _parse_tabular_rows(
     *,
     sheets: list[tuple[int, str, list[list[object]]]],
     formula_cells: dict[int, set[tuple[int, int]]],
+    merged_cells: dict[int, dict[tuple[int, int], str]],
     artifact_sha256: str,
     filename: str,
 ) -> tuple[
@@ -158,10 +163,16 @@ def _parse_tabular_rows(
         )
         col_map: dict[str, int] = {}
         sheet_formulas = formula_cells.get(sheet_idx, set())
+        formula_rows = {r for r, _ in sheet_formulas}
+        sheet_merges = merged_cells.get(sheet_idx, {})
 
         for row_num, raw_cells in enumerate(grid, start=1):
-            non_empty = [c for c in raw_cells if c is not None and str(c).strip() != ""]
-            row_has_formula = any(r == row_num for r, _c in sheet_formulas)
+            non_empty = [
+                i
+                for i, c in enumerate(raw_cells)
+                if c is not None and str(c).strip() != ""
+            ]
+            row_has_formula = row_num in formula_rows
             if not non_empty and not row_has_formula:
                 continue
 
@@ -175,12 +186,23 @@ def _parse_tabular_rows(
                 if flag not in doc_injections:
                     doc_injections.append(flag)
 
-            if _is_header_row(raw_cells):
-                col_map = _detect_header_map(raw_cells)
+            if mapping := detect_header_map(raw_cells):
+                col_map = mapping
                 continue
 
-            if not col_map:
-                preamble_lines.append(joined_text)
+            footer = None
+            if (
+                col_map
+                and row_num == len(grid)
+                and len(non_empty) == 1
+                and not row_has_formula
+            ):
+                idx = non_empty[0]
+                if idx not in {
+                    col_map.get(k) for k in ("name", "sku", "qty", "price", "total")
+                }:
+                    footer = sheet_merges.get((row_num, idx))
+            if not col_map or footer:
                 ev_id = f"ev-sheet-{sheet_idx}-h{row_num}"
                 last_col = _col_letter(max(len(raw_cells) - 1, 0))
                 anchors.append(
@@ -191,13 +213,16 @@ def _parse_tabular_rows(
                         page_no=sheet_idx,
                         bbox_milli=[],
                         sheet_name=sheet_name,
-                        cell_ref=f"A{row_num}:{last_col}{row_num}",
+                        cell_ref=footer or f"A{row_num}:{last_col}{row_num}",
                         span_start=None,
                         span_end=None,
                         raw_text=joined_text[:2000],
                         artifact_sha256=artifact_sha256,
                     )
                 )
+                if footer:
+                    continue
+                preamble_lines.append(joined_text)
                 header_evidence_ids.append(ev_id)
                 if supplier_name is None and (
                     ":" in joined_text
@@ -399,21 +424,27 @@ def parse_xlsx(
     list[str],
     list[str],
 ]:
-    formula_cells = _extract_xlsx_formula_cells(data)
+    formula_cells: dict[int, set[tuple[int, int]]] = {}
+    merged_cells: dict[int, dict[tuple[int, int], str]] = {}
     wb: Any = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     sheets: list[tuple[int, str, list[list[object]]]] = []
     try:
-        for idx, sheet_name in enumerate(wb.sheetnames, start=1):
-            ws = wb[sheet_name]
-            grid: list[list[object]] = [
-                list(row) for row in ws.iter_rows(values_only=True)
-            ]
-            sheets.append((idx, str(sheet_name), grid))
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for idx, sheet_name in enumerate(wb.sheetnames, start=1):
+                ws = wb[sheet_name]
+                formula_cells[idx], merged_cells[idx] = _sheet_metadata(
+                    archive, ws._worksheet_path
+                )
+                grid: list[list[object]] = [
+                    list(row) for row in ws.iter_rows(values_only=True)
+                ]
+                sheets.append((idx, str(sheet_name), grid))
     finally:
         wb.close()
     return _parse_tabular_rows(
         sheets=sheets,
         formula_cells=formula_cells,
+        merged_cells=merged_cells,
         artifact_sha256=artifact_sha256,
         filename=filename,
     )
@@ -449,6 +480,7 @@ def parse_csv(
     return _parse_tabular_rows(
         sheets=[(1, "CSV", grid)],
         formula_cells={},
+        merged_cells={},
         artifact_sha256=artifact_sha256,
         filename=filename,
     )

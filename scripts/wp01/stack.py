@@ -83,6 +83,7 @@ def health(ready=True):
         "ai",
         "worker-scan",
         "worker-extract",
+        "worker-match",
         "web",
         "core",
         "dispatcher",
@@ -183,7 +184,7 @@ def recovery():
             "SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity",
             capture_output=True,
         )
-        assert count.stdout.strip() == b"37", count.stdout.strip()
+        assert count.stdout.strip() == b"41", count.stdout.strip()
     finally:
         compose(*cmd, "dropdb", "-U", "postgres", probe)
 
@@ -260,6 +261,19 @@ def integration():
             "-v",
             str(wp04_test),
             log="wp04-integration.log",
+        )
+    wp05_test = ROOT / "tests/integration/test_wp05_matching.py"
+    if wp05_test.exists():
+        run(
+            "uv",
+            "run",
+            "--frozen",
+            "--project",
+            "services/ai",
+            "pytest",
+            "-v",
+            str(wp05_test),
+            log="wp05-integration.log",
         )
 
 

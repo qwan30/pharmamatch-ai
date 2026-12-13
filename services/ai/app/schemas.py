@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 JobStage = Literal[
     "DOCUMENT_SCAN",
     "DOCUMENT_EXTRACT",
+    "MATCH_ROWS",
+    "CATALOG_INDEX_REBUILD",
     "DOCUMENT_PARSE_CHUNK",
     "DOCUMENT_EXTRACT_CHUNK",
     "DOCUMENT_MATCH_CHUNK",
@@ -92,3 +94,29 @@ class ExtractRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=255)
     declaredMime: str = Field(max_length=160)
     simulateFault: str | None = None
+
+
+class MatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    documentId: UUID
+    jobId: UUID
+    runId: UUID
+    tenantId: UUID
+    workerId: str = Field(min_length=1, max_length=160)
+    fenceToken: int = Field(ge=1)
+    policyVersion: str = Field(min_length=1, max_length=80)
+    calibratedAutoEnabled: bool
+    simulateQdrantOutage: bool = False
+
+
+class AiIndexRebuildRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tenantId: UUID
+    jobId: UUID
+    generationId: UUID
+    workerId: str = Field(min_length=1, max_length=160)
+    fenceToken: int = Field(ge=1)
+    simulateInterrupt: bool = False
+    simulateCountMismatch: bool = False

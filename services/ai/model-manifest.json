@@ -26,6 +26,30 @@
       "license": "internal-synthetic",
       "mode": "stub",
       "sha256": "stub-no-weights-required"
+    },
+    {
+      "role": "dense_embedding",
+      "name": "BAAI/bge-m3",
+      "pinned_version": "stub-v1",
+      "license": "MIT",
+      "mode": "stub",
+      "sha256": "stub-no-weights-required"
+    },
+    {
+      "role": "sparse_bm25",
+      "name": "bm25-vi-en-v1",
+      "pinned_version": "1.0.0",
+      "license": "internal-synthetic",
+      "mode": "stub",
+      "sha256": "stub-no-weights-required"
+    },
+    {
+      "role": "cross_encoder_reranker",
+      "name": "BAAI/bge-reranker-v2-m3",
+      "pinned_version": "stub-v1",
+      "license": "Apache-2.0",
+      "mode": "stub",
+      "sha256": "stub-no-weights-required"
     }
   ]
 }

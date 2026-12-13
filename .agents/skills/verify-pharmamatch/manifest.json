@@ -6,8 +6,8 @@
   ],
   "scopes": {
     "auth-and-tenant-isolation": "wp01-foundation",
-    "catalog-and-indexing": "wp02-catalog",
-    "document-ingestion-ocr": "wp04-extraction"
+    "catalog-and-indexing": "wp05-index",
+    "document-ingestion-ocr": "full"
   },
   "full_ready": false
 }

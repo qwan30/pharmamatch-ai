@@ -26,6 +26,7 @@ const transitions = [
   "documents/:id/finalize",
   "documents/:id/cancel",
   "documents/:id/retry",
+  "documents/:id/rematch",
   "jobs/:id/retry",
   "jobs/:id/cancel",
 ]
@@ -33,6 +34,7 @@ const reads = [
   ...lists,
   ...details,
   "catalog/search",
+  "catalog/index/status",
   "catalog/imports/:id",
   "catalog/exports/:id",
   "catalog/skus/:id/revisions",
@@ -41,12 +43,20 @@ const reads = [
   "documents/:id",
   "documents/:id/preview-url",
   "documents/:id/extracted",
+  "documents/:id/matches",
   "documents/:id/pages/:revision/image-url",
   "jobs",
   "jobs/:id",
   "ai/usage",
 ]
-const creates = [...lists, "catalog/imports", "catalog/exports", "offers/compare", "documents/upload-url"]
+const creates = [
+  ...lists,
+  "catalog/imports",
+  "catalog/exports",
+  "catalog/index/rebuild",
+  "offers/compare",
+  "documents/upload-url",
+]
 const filters: Record<string, string[]> = {
   "catalog/aliases": ["skuId"],
   offers: ["skuId", "supplierId"],

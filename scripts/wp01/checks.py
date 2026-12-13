@@ -169,6 +169,7 @@ def lint_all():
         "--allowImportingTsExtensions",
         "scripts/verify.ts",
         "scripts/journey.ts",
+        "scripts/catalog.ts",
         "scripts/documents.ts",
         cwd=ROOT / SKILL,
     )

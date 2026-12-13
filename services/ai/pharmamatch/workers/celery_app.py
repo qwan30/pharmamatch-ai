@@ -10,6 +10,8 @@ DEFAULT_BROKER_URL = "redis://broker:6379/0"
 STAGE_ROUTING: dict[str, tuple[str, str]] = {
     "DOCUMENT_SCAN": ("scan", "pharmamatch.scan.document"),
     "DOCUMENT_EXTRACT": ("extract", "pharmamatch.extract.document"),
+    "MATCH_ROWS": ("match", "pharmamatch.match.document"),
+    "CATALOG_INDEX_REBUILD": ("index", "pharmamatch.index.rebuild"),
     "DOCUMENT_PARSE_CHUNK": ("ocr", "pharmamatch.ocr.parse_chunk"),
     "DOCUMENT_EXTRACT_CHUNK": ("extract", "pharmamatch.extract.chunk"),
     "DOCUMENT_MATCH_CHUNK": ("match", "pharmamatch.match.chunk"),
@@ -36,6 +38,8 @@ def create_celery_app(broker_url: str | None = None) -> Any:
         include=[
             "pharmamatch.workers.scan_worker",
             "pharmamatch.workers.extract_worker",
+            "pharmamatch.workers.match_worker",
+            "pharmamatch.workers.index_worker",
         ],
     )
     app.conf.update(
