@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharmamatch.local/contracts/events/purchase_order.dispatched.v1.json",
+  "title": "purchase_order.dispatched.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "event_type",
+    "schema_version",
+    "tenant_id",
+    "aggregate_type",
+    "aggregate_id",
+    "aggregate_version",
+    "occurred_at",
+    "traceparent",
+    "data"
+  ],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "const": "purchase_order.dispatched.v1" },
+    "schema_version": { "const": 1 },
+    "tenant_id": { "type": "string", "format": "uuid" },
+    "aggregate_type": { "const": "PURCHASE_ORDER" },
+    "aggregate_id": { "type": "string", "format": "uuid" },
+    "aggregate_version": { "type": "integer", "minimum": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "traceparent": { "type": "string", "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$" },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "purchase_order_id",
+        "po_no",
+        "revision_id",
+        "attempt_id",
+        "external_ref",
+        "dispatch_status",
+        "simulation"
+      ],
+      "properties": {
+        "purchase_order_id": { "type": "string", "format": "uuid" },
+        "po_no": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "revision_id": { "type": "string", "format": "uuid" },
+        "attempt_id": { "type": "string", "format": "uuid" },
+        "external_ref": { "type": "string", "pattern": "^SIM-PO-[A-Za-z0-9_-]{6,64}$" },
+        "dispatch_status": { "type": "string", "enum": ["DISPATCH_PENDING", "DISPATCHED"] },
+        "simulation": { "const": true }
+      }
+    }
+  }
+}

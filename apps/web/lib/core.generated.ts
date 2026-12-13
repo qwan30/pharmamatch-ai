@@ -850,6 +850,8 @@ export type DocumentApplyInput = {
   validFrom?: string | null
   validTo?: string | null
   leadDays?: number | null
+  warehouseId?: string | null
+  needByDate?: string | null
 }
 export type DocumentApplyResult = {
   documentId: string
@@ -860,6 +862,343 @@ export type DocumentApplyResult = {
   createdOfferIds: Array<string>
   updatedOfferIds: Array<string>
   alreadyApplied: boolean
+  createdPurchaseRequestId?: string | null
+}
+export type ProcurementReasonInput = {
+  reason: string
+}
+export type PurchaseRequestLineInput = {
+  skuId: string
+  requestedPacks: number
+  needByDate?: string | null
+  notes?: string | null
+}
+export type CreatePurchaseRequestInput = {
+  warehouseId: string
+  title: string
+  needByDate?: string | null
+  notes?: string | null
+  sourceDocumentId?: string | null
+  lines: Array<PurchaseRequestLineInput>
+}
+export type PurchaseRequestLine = {
+  id: string
+  requestId: string
+  lineNo: number
+  skuId: string
+  skuRevisionId: string
+  skuCode: string
+  skuName: string
+  orderUnit: string
+  baseUnitsPerOrderPack: number
+  requestedPacks: number
+  allocatedPacks: number
+  remainingPacks: number
+  needByDate: string | null
+  sourceDocumentId: string | null
+  sourceRowId: string | null
+  notes: string | null
+}
+export type PurchaseRequest = {
+  id: string
+  requestNo: string
+  version: number
+  warehouseId: string
+  warehouseName: string
+  title: string
+  status: string
+  needByDate: string | null
+  sourceDocumentId: string | null
+  notes: string | null
+  lineCount: number
+  totalRequestedPacks: number
+  totalAllocatedPacks: number
+  createdBy: string
+  createdAt: string
+  updatedAt: string
+}
+export type SourcingCandidateOffer = {
+  offerId: string
+  offerRevisionId: string
+  supplierId: string
+  supplierCode: string
+  supplierName: string
+  skuId: string
+  skuRevisionId: string
+  orderUnit: string
+  baseUnitsPerOrderPack: number
+  priceVndPerOrderPack: string
+  taxBps: number
+  discountVnd: string
+  shippingVnd: string
+  moq: number
+  availableQtySnapshot: number | null
+  leadDays: number
+  validFrom: string
+  validTo: string
+  eligible: boolean
+  ineligibilityReasons: Array<string>
+  availabilityUnknown: boolean
+}
+export type SourcingAllocationItem = {
+  requestLineId: string
+  skuId: string
+  offerId: string
+  offerRevisionId: string
+  supplierId: string
+  supplierName: string
+  allocatedPacks: number
+  priceVndPerOrderPack: string
+  taxBps: number
+  lineSubtotalVnd: string
+  lineTaxVnd: string
+  lineTotalVnd: string
+  leadDays: number
+}
+export type SourcingPreviewLine = {
+  requestLineId: string
+  skuId: string
+  skuCode: string
+  skuName: string
+  requestedPacks: number
+  remainingPacks: number
+  candidates: Array<SourcingCandidateOffer>
+  proposedAllocations: Array<SourcingAllocationItem>
+  unallocatedPacks: number
+  warnings: Array<string>
+}
+export type SourcingPreviewAllocationOverride = {
+  requestLineId: string
+  offerId: string
+  offerRevisionId: string
+  allocatedPacks: number
+}
+export type SourcingPreviewInput = {
+  strategy: string
+  asOfDate?: string | null
+  allocations?: Array<SourcingPreviewAllocationOverride>
+}
+export type SourcingPlanPreview = {
+  requestId: string
+  strategy: string
+  asOfDate: string
+  lines: Array<SourcingPreviewLine>
+  subtotalVnd: string
+  discountVnd: string
+  netTotalVnd: string
+  taxVnd: string
+  shippingVnd: string
+  totalVnd: string
+  supplierCount: number
+  warnings: Array<string>
+}
+export type CommitSourcingAllocationInput = {
+  requestLineId: string
+  offerId: string
+  offerRevisionId: string
+  allocatedPacks: number
+}
+export type CommitSourcingPlanInput = {
+  strategy: string
+  notes?: string | null
+  allocations: Array<CommitSourcingAllocationInput>
+}
+export type SourcingPlanSummary = {
+  id: string
+  requestId: string
+  strategy: string
+  status: string
+  totalVnd: string
+  allocationCount: number
+  createdBy: string
+  createdAt: string
+}
+export type PurchaseOrderLineInput = {
+  skuId: string
+  offerId?: string | null
+  offerRevisionId?: string | null
+  sourceRequestLineId?: string | null
+  qtyPacks: number
+  unitPriceVnd: string
+  taxBps: number
+  discountVnd?: string
+  notes?: string | null
+}
+export type CreatePurchaseOrderInput = {
+  supplierId: string
+  warehouseId: string
+  sourceRequestId?: string | null
+  shippingVnd?: string
+  notes?: string | null
+  lines: Array<PurchaseOrderLineInput>
+}
+export type UpdatePurchaseOrderInput = {
+  warehouseId?: string | null
+  shippingVnd?: string | null
+  notes?: string | null
+  lines?: Array<PurchaseOrderLineInput>
+}
+export type PurchaseOrderLine = {
+  id: string
+  purchaseOrderId: string
+  revisionId: string
+  lineNo: number
+  skuId: string
+  skuRevisionId: string
+  skuCode: string
+  skuName: string
+  offerId: string | null
+  offerRevisionId: string | null
+  sourceRequestLineId: string | null
+  orderUnit: string
+  baseUnitsPerOrderPack: number
+  qtyPacks: number
+  baseUnits: number
+  unitPriceVnd: string
+  taxBps: number
+  discountVnd: string
+  lineSubtotalVnd: string
+  lineNetVnd: string
+  lineTaxVnd: string
+  lineTotalVnd: string
+  notes: string | null
+}
+export type PurchaseOrderRevision = {
+  id: string
+  purchaseOrderId: string
+  revisionNo: number
+  snapshotHash: string
+  formulaVersion: string
+  currency: "VND"
+  subtotalVnd: string
+  discountVnd: string
+  netTotalVnd: string
+  taxVnd: string
+  shippingVnd: string
+  totalVnd: string
+  requiredApprovals: number
+  approvalPolicyId: string | null
+  createdBy: string
+  createdAt: string
+}
+export type PurchaseOrderApprovalStep = {
+  id: string
+  purchaseOrderId: string
+  revisionId: string
+  stepNo: number
+  requiredRole: string
+  status: string
+  approverId: string | null
+  approverName: string | null
+  reason: string | null
+  decidedAt: string | null
+}
+export type DispatchAttempt = {
+  id: string
+  purchaseOrderId: string
+  revisionId: string
+  simulationKey: string
+  status: string
+  externalRef: string | null
+  payloadDigest: string
+  errorCode: string | null
+  simulation: boolean
+  attemptedBy: string
+  createdAt: string
+  updatedAt: string
+}
+export type PurchaseOrder = {
+  id: string
+  poNo: string
+  version: number
+  revisionNo: number
+  currentRevisionId: string
+  snapshotHash: string
+  supplierId: string
+  supplierCode: string
+  supplierName: string
+  warehouseId: string
+  warehouseName: string
+  sourceRequestId: string | null
+  status: string
+  currency: "VND"
+  subtotalVnd: string
+  discountVnd: string
+  netTotalVnd: string
+  taxVnd: string
+  shippingVnd: string
+  totalVnd: string
+  requiredApprovals: number
+  completedApprovals: number
+  externalRef: string | null
+  simulationBanner: string
+  createdBy: string
+  lastEditedBy: string
+  submittedBy: string | null
+  submittedAt: string | null
+  approvedAt: string | null
+  dispatchedAt: string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+}
+export type PurchaseOrderDetail = {
+  purchaseOrder: PurchaseOrder
+  currentRevision: PurchaseOrderRevision
+  lines: Array<PurchaseOrderLine>
+  approvalSteps: Array<PurchaseOrderApprovalStep>
+  dispatchAttempts: Array<DispatchAttempt>
+  simulationBanner: string
+}
+export type PurchaseRequestDetail = {
+  purchaseRequest: PurchaseRequest
+  lines: Array<PurchaseRequestLine>
+  sourcingPlans: Array<SourcingPlanSummary>
+  purchaseOrders: Array<PurchaseOrder>
+}
+export type SourcingCommitResult = {
+  plan: SourcingPlanSummary
+  purchaseRequest: PurchaseRequest
+  purchaseOrders: Array<PurchaseOrder>
+  alreadyCommitted: boolean
+}
+export type SubmitPurchaseOrderInput = {
+  notes?: string | null
+}
+export type ApprovalDecisionInput = {
+  snapshotHash: string
+  reason: string
+}
+export type DispatchPurchaseOrderInput = {
+  reason: string
+  simulateTimeout?: boolean
+}
+export type DispatchPurchaseOrderResult = {
+  purchaseOrder: PurchaseOrder
+  attempt: DispatchAttempt
+  reconciled: boolean
+  simulationBanner: string
+}
+export type ApprovalQueueItem = {
+  stepId: string
+  purchaseOrderId: string
+  poNo: string
+  poVersion: number
+  revisionId: string
+  revisionNo: number
+  snapshotHash: string
+  supplierName: string
+  warehouseName: string
+  totalVnd: string
+  stepNo: number
+  requiredApprovals: number
+  completedApprovals: number
+  requiredRole: string
+  status: string
+  submittedBy: string | null
+  submittedAt: string | null
+  canApprove: boolean
+  blockReason: string | null
 }
 export class Client {
   constructor(private base: string) {}
@@ -1384,5 +1723,125 @@ export class Client {
     const headers=new Headers(options.headers)
     headers.set("Content-Type","application/json")
     return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listPurchaseRequests(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-requests`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createPurchaseRequest(body:CreatePurchaseRequestInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-requests`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getPurchaseRequest(requestId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-requests/${encodeURIComponent(requestId)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  previewSourcingPlan(requestId:string, body:SourcingPreviewInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-requests/${encodeURIComponent(requestId)}/sourcing/preview`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  commitSourcingPlan(requestId:string, body:CommitSourcingPlanInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-requests/${encodeURIComponent(requestId)}/sourcing/commit`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  cancelPurchaseRequest(requestId:string, body:ProcurementReasonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-requests/${encodeURIComponent(requestId)}/cancel`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listPurchaseOrders(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createPurchaseOrder(body:CreatePurchaseOrderInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getPurchaseOrder(poId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders/${encodeURIComponent(poId)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  updatePurchaseOrder(poId:string, body:UpdatePurchaseOrderInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders/${encodeURIComponent(poId)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"PATCH",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listPurchaseOrderRevisions(poId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders/${encodeURIComponent(poId)}/revisions`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  submitPurchaseOrder(poId:string, body:SubmitPurchaseOrderInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders/${encodeURIComponent(poId)}/submit`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  approvePurchaseOrder(poId:string, body:ApprovalDecisionInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders/${encodeURIComponent(poId)}/approve`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  rejectPurchaseOrder(poId:string, body:ApprovalDecisionInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders/${encodeURIComponent(poId)}/reject`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  revisePurchaseOrder(poId:string, body:ProcurementReasonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders/${encodeURIComponent(poId)}/revise`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  dispatchPurchaseOrder(poId:string, body:DispatchPurchaseOrderInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders/${encodeURIComponent(poId)}/dispatch`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  cancelPurchaseOrder(poId:string, body:ProcurementReasonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders/${encodeURIComponent(poId)}/cancel`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listPendingApprovals(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/approvals`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
   }
 }

@@ -64,6 +64,21 @@ operations = {
     "/review/tasks/{taskId}/release": "post",
     "/review/tasks/{taskId}/correct": "post",
     "/review/tasks/{taskId}/decide": "post",
+    "/purchase-requests": "get post",
+    "/purchase-requests/{requestId}": "get",
+    "/purchase-requests/{requestId}/sourcing/preview": "post",
+    "/purchase-requests/{requestId}/sourcing/commit": "post",
+    "/purchase-requests/{requestId}/cancel": "post",
+    "/purchase-orders": "get post",
+    "/purchase-orders/{poId}": "get patch",
+    "/purchase-orders/{poId}/revisions": "get",
+    "/purchase-orders/{poId}/submit": "post",
+    "/purchase-orders/{poId}/approve": "post",
+    "/purchase-orders/{poId}/reject": "post",
+    "/purchase-orders/{poId}/revise": "post",
+    "/purchase-orders/{poId}/dispatch": "post",
+    "/purchase-orders/{poId}/cancel": "post",
+    "/approvals": "get",
     "/catalog/index/status": "get",
     "/catalog/index/rebuild": "post",
     "/ai/usage": "get",
@@ -493,6 +508,75 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(
             set(decision_enum), {"CONFIRM_MATCH", "EXCLUDE_ROW", "ESCALATE"}
         )
+
+    def test_wp07_events_and_simulation_contract(self):
+        uid = "11111111-1111-4111-8111-111111111111"
+        sha = "c" * 64
+        trace = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        events = {
+            "purchase_order.submitted.v1": {
+                "purchase_order_id": uid,
+                "po_no": "PO-2026-0001",
+                "revision_id": uid,
+                "revision_no": 1,
+                "snapshot_hash": sha,
+                "total_vnd": "21000000",
+                "required_approvals": 2,
+            },
+            "purchase_order.approved.v1": {
+                "purchase_order_id": uid,
+                "po_no": "PO-2026-0001",
+                "revision_id": uid,
+                "snapshot_hash": sha,
+                "approver_id": uid,
+                "step_no": 1,
+                "po_status": "SUBMITTED",
+            },
+            "purchase_order.dispatched.v1": {
+                "purchase_order_id": uid,
+                "po_no": "PO-2026-0001",
+                "revision_id": uid,
+                "attempt_id": uid,
+                "external_ref": "SIM-PO-20260001",
+                "dispatch_status": "DISPATCHED",
+                "simulation": True,
+            },
+        }
+        for name, data in events.items():
+            schema = json.loads(
+                (root / "contracts/events" / (name + ".json")).read_text(
+                    encoding="utf-8"
+                )
+            )
+            Draft202012Validator.check_schema(schema)
+            validator = Draft202012Validator(
+                schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+            )
+            payload = {
+                "event_id": uid,
+                "event_type": name,
+                "schema_version": 1,
+                "tenant_id": uid,
+                "aggregate_type": "PURCHASE_ORDER",
+                "aggregate_id": uid,
+                "aggregate_version": 1,
+                "occurred_at": "2026-12-13T00:00:00Z",
+                "traceparent": trace,
+                "data": data,
+            }
+            validator.validate(payload)
+            self.assertFalse(validator.is_valid({**payload, "unexpected": True}))
+            if name == "purchase_order.dispatched.v1":
+                self.assertFalse(
+                    validator.is_valid(
+                        {**payload, "data": {**data, "simulation": False}}
+                    )
+                )
+                self.assertFalse(
+                    validator.is_valid(
+                        {**payload, "data": {**data, "external_ref": "REAL-PO-123456"}}
+                    )
+                )
 
     def test_foundation(self):
         expected_map = {

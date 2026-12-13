@@ -860,20 +860,359 @@ type ReviewDecisionResult struct {
 	FailedGates           []string   `json:"failedGates"`
 }
 type DocumentApplyInput struct {
-	Reason    string  `json:"reason"`
-	ValidFrom *string `json:"validFrom,omitempty"`
-	ValidTo   *string `json:"validTo,omitempty"`
-	LeadDays  *int64  `json:"leadDays,omitempty"`
+	Reason      string  `json:"reason"`
+	ValidFrom   *string `json:"validFrom,omitempty"`
+	ValidTo     *string `json:"validTo,omitempty"`
+	LeadDays    *int64  `json:"leadDays,omitempty"`
+	WarehouseId *string `json:"warehouseId,omitempty"`
+	NeedByDate  *string `json:"needByDate,omitempty"`
 }
 type DocumentApplyResult struct {
-	DocumentId       string   `json:"documentId"`
-	DocumentStatus   string   `json:"documentStatus"`
-	DeclaredType     string   `json:"declaredType"`
-	AppliedRowCount  int64    `json:"appliedRowCount"`
-	ExcludedRowCount int64    `json:"excludedRowCount"`
-	CreatedOfferIds  []string `json:"createdOfferIds"`
-	UpdatedOfferIds  []string `json:"updatedOfferIds"`
-	AlreadyApplied   bool     `json:"alreadyApplied"`
+	DocumentId               string   `json:"documentId"`
+	DocumentStatus           string   `json:"documentStatus"`
+	DeclaredType             string   `json:"declaredType"`
+	AppliedRowCount          int64    `json:"appliedRowCount"`
+	ExcludedRowCount         int64    `json:"excludedRowCount"`
+	CreatedOfferIds          []string `json:"createdOfferIds"`
+	UpdatedOfferIds          []string `json:"updatedOfferIds"`
+	AlreadyApplied           bool     `json:"alreadyApplied"`
+	CreatedPurchaseRequestId *string  `json:"createdPurchaseRequestId,omitempty"`
+}
+type ProcurementReasonInput struct {
+	Reason string `json:"reason"`
+}
+type PurchaseRequestLineInput struct {
+	SkuId          string  `json:"skuId"`
+	RequestedPacks int64   `json:"requestedPacks"`
+	NeedByDate     *string `json:"needByDate,omitempty"`
+	Notes          *string `json:"notes,omitempty"`
+}
+type CreatePurchaseRequestInput struct {
+	WarehouseId      string                     `json:"warehouseId"`
+	Title            string                     `json:"title"`
+	NeedByDate       *string                    `json:"needByDate,omitempty"`
+	Notes            *string                    `json:"notes,omitempty"`
+	SourceDocumentId *string                    `json:"sourceDocumentId,omitempty"`
+	Lines            []PurchaseRequestLineInput `json:"lines"`
+}
+type PurchaseRequestLine struct {
+	Id                    string  `json:"id"`
+	RequestId             string  `json:"requestId"`
+	LineNo                int64   `json:"lineNo"`
+	SkuId                 string  `json:"skuId"`
+	SkuRevisionId         string  `json:"skuRevisionId"`
+	SkuCode               string  `json:"skuCode"`
+	SkuName               string  `json:"skuName"`
+	OrderUnit             string  `json:"orderUnit"`
+	BaseUnitsPerOrderPack int64   `json:"baseUnitsPerOrderPack"`
+	RequestedPacks        int64   `json:"requestedPacks"`
+	AllocatedPacks        int64   `json:"allocatedPacks"`
+	RemainingPacks        int64   `json:"remainingPacks"`
+	NeedByDate            *string `json:"needByDate"`
+	SourceDocumentId      *string `json:"sourceDocumentId"`
+	SourceRowId           *string `json:"sourceRowId"`
+	Notes                 *string `json:"notes"`
+}
+type PurchaseRequest struct {
+	Id                  string  `json:"id"`
+	RequestNo           string  `json:"requestNo"`
+	Version             int64   `json:"version"`
+	WarehouseId         string  `json:"warehouseId"`
+	WarehouseName       string  `json:"warehouseName"`
+	Title               string  `json:"title"`
+	Status              string  `json:"status"`
+	NeedByDate          *string `json:"needByDate"`
+	SourceDocumentId    *string `json:"sourceDocumentId"`
+	Notes               *string `json:"notes"`
+	LineCount           int64   `json:"lineCount"`
+	TotalRequestedPacks int64   `json:"totalRequestedPacks"`
+	TotalAllocatedPacks int64   `json:"totalAllocatedPacks"`
+	CreatedBy           string  `json:"createdBy"`
+	CreatedAt           string  `json:"createdAt"`
+	UpdatedAt           string  `json:"updatedAt"`
+}
+type SourcingCandidateOffer struct {
+	OfferId               string   `json:"offerId"`
+	OfferRevisionId       string   `json:"offerRevisionId"`
+	SupplierId            string   `json:"supplierId"`
+	SupplierCode          string   `json:"supplierCode"`
+	SupplierName          string   `json:"supplierName"`
+	SkuId                 string   `json:"skuId"`
+	SkuRevisionId         string   `json:"skuRevisionId"`
+	OrderUnit             string   `json:"orderUnit"`
+	BaseUnitsPerOrderPack int64    `json:"baseUnitsPerOrderPack"`
+	PriceVndPerOrderPack  string   `json:"priceVndPerOrderPack"`
+	TaxBps                int64    `json:"taxBps"`
+	DiscountVnd           string   `json:"discountVnd"`
+	ShippingVnd           string   `json:"shippingVnd"`
+	Moq                   int64    `json:"moq"`
+	AvailableQtySnapshot  *int64   `json:"availableQtySnapshot"`
+	LeadDays              int64    `json:"leadDays"`
+	ValidFrom             string   `json:"validFrom"`
+	ValidTo               string   `json:"validTo"`
+	Eligible              bool     `json:"eligible"`
+	IneligibilityReasons  []string `json:"ineligibilityReasons"`
+	AvailabilityUnknown   bool     `json:"availabilityUnknown"`
+}
+type SourcingAllocationItem struct {
+	RequestLineId        string `json:"requestLineId"`
+	SkuId                string `json:"skuId"`
+	OfferId              string `json:"offerId"`
+	OfferRevisionId      string `json:"offerRevisionId"`
+	SupplierId           string `json:"supplierId"`
+	SupplierName         string `json:"supplierName"`
+	AllocatedPacks       int64  `json:"allocatedPacks"`
+	PriceVndPerOrderPack string `json:"priceVndPerOrderPack"`
+	TaxBps               int64  `json:"taxBps"`
+	LineSubtotalVnd      string `json:"lineSubtotalVnd"`
+	LineTaxVnd           string `json:"lineTaxVnd"`
+	LineTotalVnd         string `json:"lineTotalVnd"`
+	LeadDays             int64  `json:"leadDays"`
+}
+type SourcingPreviewLine struct {
+	RequestLineId       string                   `json:"requestLineId"`
+	SkuId               string                   `json:"skuId"`
+	SkuCode             string                   `json:"skuCode"`
+	SkuName             string                   `json:"skuName"`
+	RequestedPacks      int64                    `json:"requestedPacks"`
+	RemainingPacks      int64                    `json:"remainingPacks"`
+	Candidates          []SourcingCandidateOffer `json:"candidates"`
+	ProposedAllocations []SourcingAllocationItem `json:"proposedAllocations"`
+	UnallocatedPacks    int64                    `json:"unallocatedPacks"`
+	Warnings            []string                 `json:"warnings"`
+}
+type SourcingPreviewAllocationOverride struct {
+	RequestLineId   string `json:"requestLineId"`
+	OfferId         string `json:"offerId"`
+	OfferRevisionId string `json:"offerRevisionId"`
+	AllocatedPacks  int64  `json:"allocatedPacks"`
+}
+type SourcingPreviewInput struct {
+	Strategy    string                              `json:"strategy"`
+	AsOfDate    *string                             `json:"asOfDate,omitempty"`
+	Allocations []SourcingPreviewAllocationOverride `json:"allocations,omitempty"`
+}
+type SourcingPlanPreview struct {
+	RequestId     string                `json:"requestId"`
+	Strategy      string                `json:"strategy"`
+	AsOfDate      string                `json:"asOfDate"`
+	Lines         []SourcingPreviewLine `json:"lines"`
+	SubtotalVnd   string                `json:"subtotalVnd"`
+	DiscountVnd   string                `json:"discountVnd"`
+	NetTotalVnd   string                `json:"netTotalVnd"`
+	TaxVnd        string                `json:"taxVnd"`
+	ShippingVnd   string                `json:"shippingVnd"`
+	TotalVnd      string                `json:"totalVnd"`
+	SupplierCount int64                 `json:"supplierCount"`
+	Warnings      []string              `json:"warnings"`
+}
+type CommitSourcingAllocationInput struct {
+	RequestLineId   string `json:"requestLineId"`
+	OfferId         string `json:"offerId"`
+	OfferRevisionId string `json:"offerRevisionId"`
+	AllocatedPacks  int64  `json:"allocatedPacks"`
+}
+type CommitSourcingPlanInput struct {
+	Strategy    string                          `json:"strategy"`
+	Notes       *string                         `json:"notes,omitempty"`
+	Allocations []CommitSourcingAllocationInput `json:"allocations"`
+}
+type SourcingPlanSummary struct {
+	Id              string `json:"id"`
+	RequestId       string `json:"requestId"`
+	Strategy        string `json:"strategy"`
+	Status          string `json:"status"`
+	TotalVnd        string `json:"totalVnd"`
+	AllocationCount int64  `json:"allocationCount"`
+	CreatedBy       string `json:"createdBy"`
+	CreatedAt       string `json:"createdAt"`
+}
+type PurchaseOrderLineInput struct {
+	SkuId               string  `json:"skuId"`
+	OfferId             *string `json:"offerId,omitempty"`
+	OfferRevisionId     *string `json:"offerRevisionId,omitempty"`
+	SourceRequestLineId *string `json:"sourceRequestLineId,omitempty"`
+	QtyPacks            int64   `json:"qtyPacks"`
+	UnitPriceVnd        string  `json:"unitPriceVnd"`
+	TaxBps              int64   `json:"taxBps"`
+	DiscountVnd         string  `json:"discountVnd,omitempty"`
+	Notes               *string `json:"notes,omitempty"`
+}
+type CreatePurchaseOrderInput struct {
+	SupplierId      string                   `json:"supplierId"`
+	WarehouseId     string                   `json:"warehouseId"`
+	SourceRequestId *string                  `json:"sourceRequestId,omitempty"`
+	ShippingVnd     string                   `json:"shippingVnd,omitempty"`
+	Notes           *string                  `json:"notes,omitempty"`
+	Lines           []PurchaseOrderLineInput `json:"lines"`
+}
+type UpdatePurchaseOrderInput struct {
+	WarehouseId *string                  `json:"warehouseId,omitempty"`
+	ShippingVnd *string                  `json:"shippingVnd,omitempty"`
+	Notes       *string                  `json:"notes,omitempty"`
+	Lines       []PurchaseOrderLineInput `json:"lines,omitempty"`
+}
+type PurchaseOrderLine struct {
+	Id                    string  `json:"id"`
+	PurchaseOrderId       string  `json:"purchaseOrderId"`
+	RevisionId            string  `json:"revisionId"`
+	LineNo                int64   `json:"lineNo"`
+	SkuId                 string  `json:"skuId"`
+	SkuRevisionId         string  `json:"skuRevisionId"`
+	SkuCode               string  `json:"skuCode"`
+	SkuName               string  `json:"skuName"`
+	OfferId               *string `json:"offerId"`
+	OfferRevisionId       *string `json:"offerRevisionId"`
+	SourceRequestLineId   *string `json:"sourceRequestLineId"`
+	OrderUnit             string  `json:"orderUnit"`
+	BaseUnitsPerOrderPack int64   `json:"baseUnitsPerOrderPack"`
+	QtyPacks              int64   `json:"qtyPacks"`
+	BaseUnits             int64   `json:"baseUnits"`
+	UnitPriceVnd          string  `json:"unitPriceVnd"`
+	TaxBps                int64   `json:"taxBps"`
+	DiscountVnd           string  `json:"discountVnd"`
+	LineSubtotalVnd       string  `json:"lineSubtotalVnd"`
+	LineNetVnd            string  `json:"lineNetVnd"`
+	LineTaxVnd            string  `json:"lineTaxVnd"`
+	LineTotalVnd          string  `json:"lineTotalVnd"`
+	Notes                 *string `json:"notes"`
+}
+type PurchaseOrderRevision struct {
+	Id                string  `json:"id"`
+	PurchaseOrderId   string  `json:"purchaseOrderId"`
+	RevisionNo        int64   `json:"revisionNo"`
+	SnapshotHash      string  `json:"snapshotHash"`
+	FormulaVersion    string  `json:"formulaVersion"`
+	Currency          string  `json:"currency"`
+	SubtotalVnd       string  `json:"subtotalVnd"`
+	DiscountVnd       string  `json:"discountVnd"`
+	NetTotalVnd       string  `json:"netTotalVnd"`
+	TaxVnd            string  `json:"taxVnd"`
+	ShippingVnd       string  `json:"shippingVnd"`
+	TotalVnd          string  `json:"totalVnd"`
+	RequiredApprovals int64   `json:"requiredApprovals"`
+	ApprovalPolicyId  *string `json:"approvalPolicyId"`
+	CreatedBy         string  `json:"createdBy"`
+	CreatedAt         string  `json:"createdAt"`
+}
+type PurchaseOrderApprovalStep struct {
+	Id              string  `json:"id"`
+	PurchaseOrderId string  `json:"purchaseOrderId"`
+	RevisionId      string  `json:"revisionId"`
+	StepNo          int64   `json:"stepNo"`
+	RequiredRole    string  `json:"requiredRole"`
+	Status          string  `json:"status"`
+	ApproverId      *string `json:"approverId"`
+	ApproverName    *string `json:"approverName"`
+	Reason          *string `json:"reason"`
+	DecidedAt       *string `json:"decidedAt"`
+}
+type DispatchAttempt struct {
+	Id              string  `json:"id"`
+	PurchaseOrderId string  `json:"purchaseOrderId"`
+	RevisionId      string  `json:"revisionId"`
+	SimulationKey   string  `json:"simulationKey"`
+	Status          string  `json:"status"`
+	ExternalRef     *string `json:"externalRef"`
+	PayloadDigest   string  `json:"payloadDigest"`
+	ErrorCode       *string `json:"errorCode"`
+	Simulation      bool    `json:"simulation"`
+	AttemptedBy     string  `json:"attemptedBy"`
+	CreatedAt       string  `json:"createdAt"`
+	UpdatedAt       string  `json:"updatedAt"`
+}
+type PurchaseOrder struct {
+	Id                 string  `json:"id"`
+	PoNo               string  `json:"poNo"`
+	Version            int64   `json:"version"`
+	RevisionNo         int64   `json:"revisionNo"`
+	CurrentRevisionId  string  `json:"currentRevisionId"`
+	SnapshotHash       string  `json:"snapshotHash"`
+	SupplierId         string  `json:"supplierId"`
+	SupplierCode       string  `json:"supplierCode"`
+	SupplierName       string  `json:"supplierName"`
+	WarehouseId        string  `json:"warehouseId"`
+	WarehouseName      string  `json:"warehouseName"`
+	SourceRequestId    *string `json:"sourceRequestId"`
+	Status             string  `json:"status"`
+	Currency           string  `json:"currency"`
+	SubtotalVnd        string  `json:"subtotalVnd"`
+	DiscountVnd        string  `json:"discountVnd"`
+	NetTotalVnd        string  `json:"netTotalVnd"`
+	TaxVnd             string  `json:"taxVnd"`
+	ShippingVnd        string  `json:"shippingVnd"`
+	TotalVnd           string  `json:"totalVnd"`
+	RequiredApprovals  int64   `json:"requiredApprovals"`
+	CompletedApprovals int64   `json:"completedApprovals"`
+	ExternalRef        *string `json:"externalRef"`
+	SimulationBanner   string  `json:"simulationBanner"`
+	CreatedBy          string  `json:"createdBy"`
+	LastEditedBy       string  `json:"lastEditedBy"`
+	SubmittedBy        *string `json:"submittedBy"`
+	SubmittedAt        *string `json:"submittedAt"`
+	ApprovedAt         *string `json:"approvedAt"`
+	DispatchedAt       *string `json:"dispatchedAt"`
+	Notes              *string `json:"notes"`
+	CreatedAt          string  `json:"createdAt"`
+	UpdatedAt          string  `json:"updatedAt"`
+}
+type PurchaseOrderDetail struct {
+	PurchaseOrder    PurchaseOrder               `json:"purchaseOrder"`
+	CurrentRevision  PurchaseOrderRevision       `json:"currentRevision"`
+	Lines            []PurchaseOrderLine         `json:"lines"`
+	ApprovalSteps    []PurchaseOrderApprovalStep `json:"approvalSteps"`
+	DispatchAttempts []DispatchAttempt           `json:"dispatchAttempts"`
+	SimulationBanner string                      `json:"simulationBanner"`
+}
+type PurchaseRequestDetail struct {
+	PurchaseRequest PurchaseRequest       `json:"purchaseRequest"`
+	Lines           []PurchaseRequestLine `json:"lines"`
+	SourcingPlans   []SourcingPlanSummary `json:"sourcingPlans"`
+	PurchaseOrders  []PurchaseOrder       `json:"purchaseOrders"`
+}
+type SourcingCommitResult struct {
+	Plan             SourcingPlanSummary `json:"plan"`
+	PurchaseRequest  PurchaseRequest     `json:"purchaseRequest"`
+	PurchaseOrders   []PurchaseOrder     `json:"purchaseOrders"`
+	AlreadyCommitted bool                `json:"alreadyCommitted"`
+}
+type SubmitPurchaseOrderInput struct {
+	Notes *string `json:"notes,omitempty"`
+}
+type ApprovalDecisionInput struct {
+	SnapshotHash string `json:"snapshotHash"`
+	Reason       string `json:"reason"`
+}
+type DispatchPurchaseOrderInput struct {
+	Reason          string `json:"reason"`
+	SimulateTimeout bool   `json:"simulateTimeout,omitempty"`
+}
+type DispatchPurchaseOrderResult struct {
+	PurchaseOrder    PurchaseOrder   `json:"purchaseOrder"`
+	Attempt          DispatchAttempt `json:"attempt"`
+	Reconciled       bool            `json:"reconciled"`
+	SimulationBanner string          `json:"simulationBanner"`
+}
+type ApprovalQueueItem struct {
+	StepId             string  `json:"stepId"`
+	PurchaseOrderId    string  `json:"purchaseOrderId"`
+	PoNo               string  `json:"poNo"`
+	PoVersion          int64   `json:"poVersion"`
+	RevisionId         string  `json:"revisionId"`
+	RevisionNo         int64   `json:"revisionNo"`
+	SnapshotHash       string  `json:"snapshotHash"`
+	SupplierName       string  `json:"supplierName"`
+	WarehouseName      string  `json:"warehouseName"`
+	TotalVnd           string  `json:"totalVnd"`
+	StepNo             int64   `json:"stepNo"`
+	RequiredApprovals  int64   `json:"requiredApprovals"`
+	CompletedApprovals int64   `json:"completedApprovals"`
+	RequiredRole       string  `json:"requiredRole"`
+	Status             string  `json:"status"`
+	SubmittedBy        *string `json:"submittedBy"`
+	SubmittedAt        *string `json:"submittedAt"`
+	CanApprove         bool    `json:"canApprove"`
+	BlockReason        *string `json:"blockReason"`
 }
 type Client struct {
 	Base string
@@ -2404,6 +2743,367 @@ func (c Client) ApplyDocument(ctx context.Context, documentId string, body Docum
 	}
 	content = bytes.NewReader(payload)
 	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListPurchaseRequests(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-requests"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CreatePurchaseRequest(ctx context.Context, body CreatePurchaseRequestInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-requests"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetPurchaseRequest(ctx context.Context, requestId string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-requests/{requestId}"
+	path = strings.Replace(path, "{requestId}", url.PathEscape(requestId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) PreviewSourcingPlan(ctx context.Context, requestId string, body SourcingPreviewInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-requests/{requestId}/sourcing/preview"
+	path = strings.Replace(path, "{requestId}", url.PathEscape(requestId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CommitSourcingPlan(ctx context.Context, requestId string, body CommitSourcingPlanInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-requests/{requestId}/sourcing/commit"
+	path = strings.Replace(path, "{requestId}", url.PathEscape(requestId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CancelPurchaseRequest(ctx context.Context, requestId string, body ProcurementReasonInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-requests/{requestId}/cancel"
+	path = strings.Replace(path, "{requestId}", url.PathEscape(requestId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListPurchaseOrders(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-orders"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CreatePurchaseOrder(ctx context.Context, body CreatePurchaseOrderInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-orders"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetPurchaseOrder(ctx context.Context, poId string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-orders/{poId}"
+	path = strings.Replace(path, "{poId}", url.PathEscape(poId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) UpdatePurchaseOrder(ctx context.Context, poId string, body UpdatePurchaseOrderInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-orders/{poId}"
+	path = strings.Replace(path, "{poId}", url.PathEscape(poId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "PATCH", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListPurchaseOrderRevisions(ctx context.Context, poId string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-orders/{poId}/revisions"
+	path = strings.Replace(path, "{poId}", url.PathEscape(poId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) SubmitPurchaseOrder(ctx context.Context, poId string, body SubmitPurchaseOrderInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-orders/{poId}/submit"
+	path = strings.Replace(path, "{poId}", url.PathEscape(poId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ApprovePurchaseOrder(ctx context.Context, poId string, body ApprovalDecisionInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-orders/{poId}/approve"
+	path = strings.Replace(path, "{poId}", url.PathEscape(poId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RejectPurchaseOrder(ctx context.Context, poId string, body ApprovalDecisionInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-orders/{poId}/reject"
+	path = strings.Replace(path, "{poId}", url.PathEscape(poId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RevisePurchaseOrder(ctx context.Context, poId string, body ProcurementReasonInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-orders/{poId}/revise"
+	path = strings.Replace(path, "{poId}", url.PathEscape(poId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) DispatchPurchaseOrder(ctx context.Context, poId string, body DispatchPurchaseOrderInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-orders/{poId}/dispatch"
+	path = strings.Replace(path, "{poId}", url.PathEscape(poId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CancelPurchaseOrder(ctx context.Context, poId string, body ProcurementReasonInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/purchase-orders/{poId}/cancel"
+	path = strings.Replace(path, "{poId}", url.PathEscape(poId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListPendingApprovals(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/approvals"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
 	if err != nil {
 		return nil, err
 	}

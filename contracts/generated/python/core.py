@@ -947,6 +947,8 @@ class DocumentApplyInput(TypedDict):
     validFrom: NotRequired[str | None]
     validTo: NotRequired[str | None]
     leadDays: NotRequired[int | None]
+    warehouseId: NotRequired[str | None]
+    needByDate: NotRequired[str | None]
 
 
 class DocumentApplyResult(TypedDict):
@@ -958,6 +960,373 @@ class DocumentApplyResult(TypedDict):
     createdOfferIds: list[str]
     updatedOfferIds: list[str]
     alreadyApplied: bool
+    createdPurchaseRequestId: NotRequired[str | None]
+
+
+class ProcurementReasonInput(TypedDict):
+    reason: str
+
+
+class PurchaseRequestLineInput(TypedDict):
+    skuId: str
+    requestedPacks: int
+    needByDate: NotRequired[str | None]
+    notes: NotRequired[str | None]
+
+
+class CreatePurchaseRequestInput(TypedDict):
+    warehouseId: str
+    title: str
+    needByDate: NotRequired[str | None]
+    notes: NotRequired[str | None]
+    sourceDocumentId: NotRequired[str | None]
+    lines: list[PurchaseRequestLineInput]
+
+
+class PurchaseRequestLine(TypedDict):
+    id: str
+    requestId: str
+    lineNo: int
+    skuId: str
+    skuRevisionId: str
+    skuCode: str
+    skuName: str
+    orderUnit: str
+    baseUnitsPerOrderPack: int
+    requestedPacks: int
+    allocatedPacks: int
+    remainingPacks: int
+    needByDate: str | None
+    sourceDocumentId: str | None
+    sourceRowId: str | None
+    notes: str | None
+
+
+class PurchaseRequest(TypedDict):
+    id: str
+    requestNo: str
+    version: int
+    warehouseId: str
+    warehouseName: str
+    title: str
+    status: str
+    needByDate: str | None
+    sourceDocumentId: str | None
+    notes: str | None
+    lineCount: int
+    totalRequestedPacks: int
+    totalAllocatedPacks: int
+    createdBy: str
+    createdAt: str
+    updatedAt: str
+
+
+class SourcingCandidateOffer(TypedDict):
+    offerId: str
+    offerRevisionId: str
+    supplierId: str
+    supplierCode: str
+    supplierName: str
+    skuId: str
+    skuRevisionId: str
+    orderUnit: str
+    baseUnitsPerOrderPack: int
+    priceVndPerOrderPack: str
+    taxBps: int
+    discountVnd: str
+    shippingVnd: str
+    moq: int
+    availableQtySnapshot: int | None
+    leadDays: int
+    validFrom: str
+    validTo: str
+    eligible: bool
+    ineligibilityReasons: list[str]
+    availabilityUnknown: bool
+
+
+class SourcingAllocationItem(TypedDict):
+    requestLineId: str
+    skuId: str
+    offerId: str
+    offerRevisionId: str
+    supplierId: str
+    supplierName: str
+    allocatedPacks: int
+    priceVndPerOrderPack: str
+    taxBps: int
+    lineSubtotalVnd: str
+    lineTaxVnd: str
+    lineTotalVnd: str
+    leadDays: int
+
+
+class SourcingPreviewLine(TypedDict):
+    requestLineId: str
+    skuId: str
+    skuCode: str
+    skuName: str
+    requestedPacks: int
+    remainingPacks: int
+    candidates: list[SourcingCandidateOffer]
+    proposedAllocations: list[SourcingAllocationItem]
+    unallocatedPacks: int
+    warnings: list[str]
+
+
+class SourcingPreviewAllocationOverride(TypedDict):
+    requestLineId: str
+    offerId: str
+    offerRevisionId: str
+    allocatedPacks: int
+
+
+class SourcingPreviewInput(TypedDict):
+    strategy: str
+    asOfDate: NotRequired[str | None]
+    allocations: NotRequired[list[SourcingPreviewAllocationOverride]]
+
+
+class SourcingPlanPreview(TypedDict):
+    requestId: str
+    strategy: str
+    asOfDate: str
+    lines: list[SourcingPreviewLine]
+    subtotalVnd: str
+    discountVnd: str
+    netTotalVnd: str
+    taxVnd: str
+    shippingVnd: str
+    totalVnd: str
+    supplierCount: int
+    warnings: list[str]
+
+
+class CommitSourcingAllocationInput(TypedDict):
+    requestLineId: str
+    offerId: str
+    offerRevisionId: str
+    allocatedPacks: int
+
+
+class CommitSourcingPlanInput(TypedDict):
+    strategy: str
+    notes: NotRequired[str | None]
+    allocations: list[CommitSourcingAllocationInput]
+
+
+class SourcingPlanSummary(TypedDict):
+    id: str
+    requestId: str
+    strategy: str
+    status: str
+    totalVnd: str
+    allocationCount: int
+    createdBy: str
+    createdAt: str
+
+
+class PurchaseOrderLineInput(TypedDict):
+    skuId: str
+    offerId: NotRequired[str | None]
+    offerRevisionId: NotRequired[str | None]
+    sourceRequestLineId: NotRequired[str | None]
+    qtyPacks: int
+    unitPriceVnd: str
+    taxBps: int
+    discountVnd: NotRequired[str]
+    notes: NotRequired[str | None]
+
+
+class CreatePurchaseOrderInput(TypedDict):
+    supplierId: str
+    warehouseId: str
+    sourceRequestId: NotRequired[str | None]
+    shippingVnd: NotRequired[str]
+    notes: NotRequired[str | None]
+    lines: list[PurchaseOrderLineInput]
+
+
+class UpdatePurchaseOrderInput(TypedDict):
+    warehouseId: NotRequired[str | None]
+    shippingVnd: NotRequired[str | None]
+    notes: NotRequired[str | None]
+    lines: NotRequired[list[PurchaseOrderLineInput]]
+
+
+class PurchaseOrderLine(TypedDict):
+    id: str
+    purchaseOrderId: str
+    revisionId: str
+    lineNo: int
+    skuId: str
+    skuRevisionId: str
+    skuCode: str
+    skuName: str
+    offerId: str | None
+    offerRevisionId: str | None
+    sourceRequestLineId: str | None
+    orderUnit: str
+    baseUnitsPerOrderPack: int
+    qtyPacks: int
+    baseUnits: int
+    unitPriceVnd: str
+    taxBps: int
+    discountVnd: str
+    lineSubtotalVnd: str
+    lineNetVnd: str
+    lineTaxVnd: str
+    lineTotalVnd: str
+    notes: str | None
+
+
+class PurchaseOrderRevision(TypedDict):
+    id: str
+    purchaseOrderId: str
+    revisionNo: int
+    snapshotHash: str
+    formulaVersion: str
+    currency: str
+    subtotalVnd: str
+    discountVnd: str
+    netTotalVnd: str
+    taxVnd: str
+    shippingVnd: str
+    totalVnd: str
+    requiredApprovals: int
+    approvalPolicyId: str | None
+    createdBy: str
+    createdAt: str
+
+
+class PurchaseOrderApprovalStep(TypedDict):
+    id: str
+    purchaseOrderId: str
+    revisionId: str
+    stepNo: int
+    requiredRole: str
+    status: str
+    approverId: str | None
+    approverName: str | None
+    reason: str | None
+    decidedAt: str | None
+
+
+class DispatchAttempt(TypedDict):
+    id: str
+    purchaseOrderId: str
+    revisionId: str
+    simulationKey: str
+    status: str
+    externalRef: str | None
+    payloadDigest: str
+    errorCode: str | None
+    simulation: bool
+    attemptedBy: str
+    createdAt: str
+    updatedAt: str
+
+
+class PurchaseOrder(TypedDict):
+    id: str
+    poNo: str
+    version: int
+    revisionNo: int
+    currentRevisionId: str
+    snapshotHash: str
+    supplierId: str
+    supplierCode: str
+    supplierName: str
+    warehouseId: str
+    warehouseName: str
+    sourceRequestId: str | None
+    status: str
+    currency: str
+    subtotalVnd: str
+    discountVnd: str
+    netTotalVnd: str
+    taxVnd: str
+    shippingVnd: str
+    totalVnd: str
+    requiredApprovals: int
+    completedApprovals: int
+    externalRef: str | None
+    simulationBanner: str
+    createdBy: str
+    lastEditedBy: str
+    submittedBy: str | None
+    submittedAt: str | None
+    approvedAt: str | None
+    dispatchedAt: str | None
+    notes: str | None
+    createdAt: str
+    updatedAt: str
+
+
+class PurchaseOrderDetail(TypedDict):
+    purchaseOrder: PurchaseOrder
+    currentRevision: PurchaseOrderRevision
+    lines: list[PurchaseOrderLine]
+    approvalSteps: list[PurchaseOrderApprovalStep]
+    dispatchAttempts: list[DispatchAttempt]
+    simulationBanner: str
+
+
+class PurchaseRequestDetail(TypedDict):
+    purchaseRequest: PurchaseRequest
+    lines: list[PurchaseRequestLine]
+    sourcingPlans: list[SourcingPlanSummary]
+    purchaseOrders: list[PurchaseOrder]
+
+
+class SourcingCommitResult(TypedDict):
+    plan: SourcingPlanSummary
+    purchaseRequest: PurchaseRequest
+    purchaseOrders: list[PurchaseOrder]
+    alreadyCommitted: bool
+
+
+class SubmitPurchaseOrderInput(TypedDict):
+    notes: NotRequired[str | None]
+
+
+class ApprovalDecisionInput(TypedDict):
+    snapshotHash: str
+    reason: str
+
+
+class DispatchPurchaseOrderInput(TypedDict):
+    reason: str
+    simulateTimeout: NotRequired[bool]
+
+
+class DispatchPurchaseOrderResult(TypedDict):
+    purchaseOrder: PurchaseOrder
+    attempt: DispatchAttempt
+    reconciled: bool
+    simulationBanner: str
+
+
+class ApprovalQueueItem(TypedDict):
+    stepId: str
+    purchaseOrderId: str
+    poNo: str
+    poVersion: int
+    revisionId: str
+    revisionNo: int
+    snapshotHash: str
+    supplierName: str
+    warehouseName: str
+    totalVnd: str
+    stepNo: int
+    requiredApprovals: int
+    completedApprovals: int
+    requiredRole: str
+    status: str
+    submittedBy: str | None
+    submittedAt: str | None
+    canApprove: bool
+    blockReason: str | None
 
 
 class Client:
@@ -2529,6 +2898,377 @@ class Client:
         request = Request(
             url,
             method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listPurchaseRequests(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-requests"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def createPurchaseRequest(
+        self,
+        body: CreatePurchaseRequestInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-requests"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getPurchaseRequest(
+        self,
+        requestId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-requests/{requestId}".replace(
+            "{requestId}", quote(requestId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def previewSourcingPlan(
+        self,
+        requestId: str,
+        body: SourcingPreviewInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-requests/{requestId}/sourcing/preview".replace(
+            "{requestId}", quote(requestId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def commitSourcingPlan(
+        self,
+        requestId: str,
+        body: CommitSourcingPlanInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-requests/{requestId}/sourcing/commit".replace(
+            "{requestId}", quote(requestId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def cancelPurchaseRequest(
+        self,
+        requestId: str,
+        body: ProcurementReasonInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-requests/{requestId}/cancel".replace(
+            "{requestId}", quote(requestId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listPurchaseOrders(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-orders"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def createPurchaseOrder(
+        self,
+        body: CreatePurchaseOrderInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-orders"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getPurchaseOrder(
+        self,
+        poId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-orders/{poId}".replace("{poId}", quote(poId, safe=""))
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def updatePurchaseOrder(
+        self,
+        poId: str,
+        body: UpdatePurchaseOrderInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-orders/{poId}".replace("{poId}", quote(poId, safe=""))
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="PATCH",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listPurchaseOrderRevisions(
+        self,
+        poId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-orders/{poId}/revisions".replace(
+            "{poId}", quote(poId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def submitPurchaseOrder(
+        self,
+        poId: str,
+        body: SubmitPurchaseOrderInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-orders/{poId}/submit".replace(
+            "{poId}", quote(poId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def approvePurchaseOrder(
+        self,
+        poId: str,
+        body: ApprovalDecisionInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-orders/{poId}/approve".replace(
+            "{poId}", quote(poId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def rejectPurchaseOrder(
+        self,
+        poId: str,
+        body: ApprovalDecisionInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-orders/{poId}/reject".replace(
+            "{poId}", quote(poId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def revisePurchaseOrder(
+        self,
+        poId: str,
+        body: ProcurementReasonInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-orders/{poId}/revise".replace(
+            "{poId}", quote(poId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def dispatchPurchaseOrder(
+        self,
+        poId: str,
+        body: DispatchPurchaseOrderInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-orders/{poId}/dispatch".replace(
+            "{poId}", quote(poId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def cancelPurchaseOrder(
+        self,
+        poId: str,
+        body: ProcurementReasonInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-orders/{poId}/cancel".replace(
+            "{poId}", quote(poId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listPendingApprovals(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/approvals"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
             data=data,
             headers={"Content-Type": "application/json", **(headers or {})},
         )
