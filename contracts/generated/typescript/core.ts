@@ -852,6 +852,9 @@ export type DocumentApplyInput = {
   leadDays?: number | null
   warehouseId?: string | null
   needByDate?: string | null
+  poId?: string | null
+  invoiceNo?: string | null
+  invoiceDate?: string | null
 }
 export type DocumentApplyResult = {
   documentId: string
@@ -863,6 +866,7 @@ export type DocumentApplyResult = {
   updatedOfferIds: Array<string>
   alreadyApplied: boolean
   createdPurchaseRequestId?: string | null
+  createdInvoiceId?: string | null
 }
 export type ProcurementReasonInput = {
   reason: string
@@ -1199,6 +1203,278 @@ export type ApprovalQueueItem = {
   submittedAt: string | null
   canApprove: boolean
   blockReason: string | null
+}
+export type GoodsReceiptLineInput = {
+  poLineId: string
+  receivedPacks: number
+  lotNumber: string
+  expiryDate: string
+  disposition: string
+  inspectionNote?: string | null
+}
+export type CreateGoodsReceiptInput = {
+  purchaseOrderId: string
+  warehouseId: string
+  deliveryNoteRef?: string | null
+  notes?: string | null
+  lines: Array<GoodsReceiptLineInput>
+}
+export type PostGoodsReceiptInput = {
+  reason?: string | null
+}
+export type GoodsReceiptLine = {
+  id: string
+  receiptId: string
+  poLineId: string
+  lineNo: number
+  skuId: string
+  skuRevisionId: string
+  skuCode: string
+  skuName: string
+  orderUnit: string
+  baseUnitsPerOrderPack: number
+  receivedPacks: number
+  baseUnits: number
+  lotId: string | null
+  lotNumber: string
+  expiryDate: string
+  disposition: string
+  inspectionNote: string | null
+}
+export type GoodsReceipt = {
+  id: string
+  receiptNo: string
+  version: number
+  purchaseOrderId: string
+  poNo: string
+  supplierId: string
+  warehouseId: string
+  warehouseName: string
+  status: string
+  deliveryNoteRef: string | null
+  notes: string | null
+  totalReceivedPacks: number
+  acceptedBaseUnits: number
+  quarantinedBaseUnits: number
+  rejectedBaseUnits: number
+  createdBy: string
+  postedBy: string | null
+  postedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+export type GoodsReceiptDetail = {
+  receipt: GoodsReceipt
+  lines: Array<GoodsReceiptLine>
+  poStatus: string
+}
+export type InventoryStockBalance = {
+  warehouseId: string
+  warehouseName: string
+  skuId: string
+  skuCode: string
+  skuName: string
+  baseUnit: string
+  physicalBaseUnits: number
+  availableBaseUnits: number
+  quarantinedBaseUnits: number
+  expiredBaseUnits: number
+  damagedBaseUnits: number
+  lotCount: number
+  earliestExpiryDate: string | null
+}
+export type InventoryLot = {
+  id: string
+  version: number
+  warehouseId: string
+  warehouseName: string
+  skuId: string
+  skuCode: string
+  skuName: string
+  lotNumber: string
+  expiryDate: string
+  disposition: string
+  physicalBaseUnits: number
+  availableBaseUnits: number
+  isExpired: boolean
+  sourceReceiptId: string | null
+  createdAt: string
+  updatedAt: string
+}
+export type StockMovement = {
+  id: string
+  warehouseId: string
+  lotId: string
+  skuId: string
+  movementType: string
+  deltaBaseUnits: number
+  balanceAfterBaseUnits: number
+  sourceType: string
+  sourceId: string
+  reason: string | null
+  actorId: string
+  createdAt: string
+}
+export type UpdateLotDispositionInput = {
+  disposition: string
+  reason: string
+}
+export type CreateInventoryAdjustmentInput = {
+  warehouseId: string
+  lotId: string
+  adjustmentType: string
+  deltaBaseUnits: number
+  reason: string
+}
+export type InventoryAdjustment = {
+  id: string
+  version: number
+  warehouseId: string
+  lotId: string
+  skuId: string
+  lotNumber: string
+  adjustmentType: string
+  deltaBaseUnits: number
+  status: string
+  reason: string
+  requestedBy: string
+  decidedBy: string | null
+  decisionReason: string | null
+  decidedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+export type CreateInventoryReturnInput = {
+  purchaseOrderId: string
+  receiptId: string
+  warehouseId: string
+  lotId: string
+  returnBaseUnits: number
+  reason: string
+}
+export type InventoryReturn = {
+  id: string
+  version: number
+  returnNo: string
+  purchaseOrderId: string
+  receiptId: string
+  warehouseId: string
+  lotId: string
+  skuId: string
+  returnBaseUnits: number
+  status: string
+  reason: string
+  requestedBy: string
+  decidedBy: string | null
+  decisionReason: string | null
+  decidedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+export type SupplierInvoiceLineInput = {
+  skuId: string
+  poLineId?: string | null
+  billedPacks: number
+  unitPriceVnd: string
+  taxBps: number
+  discountVnd?: string
+  notes?: string | null
+}
+export type CreateSupplierInvoiceInput = {
+  supplierId: string
+  purchaseOrderId?: string | null
+  sourceDocumentId?: string | null
+  invoiceNo: string
+  invoiceDate: string
+  shippingVnd?: string
+  notes?: string | null
+  lines: Array<SupplierInvoiceLineInput>
+}
+export type SupplierInvoiceLine = {
+  id: string
+  invoiceId: string
+  lineNo: number
+  skuId: string
+  skuCode: string
+  skuName: string
+  poLineId: string | null
+  billedPacks: number
+  unitPriceVnd: string
+  taxBps: number
+  discountVnd: string
+  lineSubtotalVnd: string
+  lineNetVnd: string
+  lineTaxVnd: string
+  lineTotalVnd: string
+  notes: string | null
+}
+export type InvoiceAllocation = {
+  id: string
+  invoiceLineId: string
+  poLineId: string
+  receiptLineId: string
+  allocatedPacks: number
+}
+export type ReconciliationIssue = {
+  id: string
+  invoiceId: string
+  invoiceLineId: string | null
+  issueCode: string
+  severity: string
+  waivable: boolean
+  status: string
+  expectedValue: string | null
+  actualValue: string | null
+  detail: string
+  resolvedBy: string | null
+  resolutionReason: string | null
+  resolvedAt: string | null
+}
+export type SupplierInvoice = {
+  id: string
+  version: number
+  invoiceNo: string
+  normalizedInvoiceNo: string
+  supplierId: string
+  supplierName: string
+  purchaseOrderId: string | null
+  sourceDocumentId: string | null
+  invoiceDate: string
+  status: string
+  currency: "VND"
+  subtotalVnd: string
+  discountVnd: string
+  netTotalVnd: string
+  taxVnd: string
+  shippingVnd: string
+  totalVnd: string
+  blockingIssueCount: number
+  paymentInitiated: boolean
+  createdBy: string
+  acceptedBy: string | null
+  acceptedAt: string | null
+  notes: string | null
+  createdAt: string
+  updatedAt: string
+}
+export type SupplierInvoiceDetail = {
+  invoice: SupplierInvoice
+  lines: Array<SupplierInvoiceLine>
+  allocations: Array<InvoiceAllocation>
+  issues: Array<ReconciliationIssue>
+}
+export type ReconcileInvoiceInput = {
+  purchaseOrderId?: string | null
+}
+export type ResolveInvoiceIssueInput = {
+  action: string
+  reason: string
+}
+export type PurchaseOrderCloseResult = {
+  purchaseOrder: PurchaseOrder
+  receivedPacks: number
+  acceptedInvoiceCount: number
+  blockingReasons: Array<string>
 }
 export class Client {
   constructor(private base: string) {}
@@ -1843,5 +2119,164 @@ export class Client {
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  listGoodsReceipts(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/goods-receipts`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createGoodsReceipt(body:CreateGoodsReceiptInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/goods-receipts`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getGoodsReceipt(receiptId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/goods-receipts/${encodeURIComponent(receiptId)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  postGoodsReceipt(receiptId:string, body:PostGoodsReceiptInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/goods-receipts/${encodeURIComponent(receiptId)}/post`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listInventoryStock(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/inventory/stock`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  listInventoryLots(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/inventory/lots`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  listStockMovements(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/inventory/movements`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  updateLotDisposition(lotId:string, body:UpdateLotDispositionInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/inventory/lots/${encodeURIComponent(lotId)}/disposition`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listInventoryAdjustments(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/inventory/adjustments`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createInventoryAdjustment(body:CreateInventoryAdjustmentInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/inventory/adjustments`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  approveInventoryAdjustment(adjustmentId:string, body:ProcurementReasonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/inventory/adjustments/${encodeURIComponent(adjustmentId)}/approve`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  rejectInventoryAdjustment(adjustmentId:string, body:ProcurementReasonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/inventory/adjustments/${encodeURIComponent(adjustmentId)}/reject`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listInventoryReturns(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/inventory/returns`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createInventoryReturn(body:CreateInventoryReturnInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/inventory/returns`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  approveInventoryReturn(returnId:string, body:ProcurementReasonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/inventory/returns/${encodeURIComponent(returnId)}/approve`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  rejectInventoryReturn(returnId:string, body:ProcurementReasonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/inventory/returns/${encodeURIComponent(returnId)}/reject`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listSupplierInvoices(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/invoices`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createSupplierInvoice(body:CreateSupplierInvoiceInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/invoices`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getSupplierInvoice(invoiceId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/invoices/${encodeURIComponent(invoiceId)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  reconcileSupplierInvoice(invoiceId:string, body:ReconcileInvoiceInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/invoices/${encodeURIComponent(invoiceId)}/reconcile`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  resolveInvoiceIssue(invoiceId:string, issueId:string, body:ResolveInvoiceIssueInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/invoices/${encodeURIComponent(invoiceId)}/issues/${encodeURIComponent(issueId)}/resolve`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  acceptSupplierInvoice(invoiceId:string, body:ProcurementReasonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/invoices/${encodeURIComponent(invoiceId)}/accept`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  rejectSupplierInvoice(invoiceId:string, body:ProcurementReasonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/invoices/${encodeURIComponent(invoiceId)}/reject`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  closePurchaseOrder(poId:string, body:ProcurementReasonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders/${encodeURIComponent(poId)}/close`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
   }
 }

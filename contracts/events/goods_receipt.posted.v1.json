@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharmamatch.local/contracts/events/goods_receipt.posted.v1.json",
+  "title": "goods_receipt.posted.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "event_type",
+    "schema_version",
+    "tenant_id",
+    "aggregate_type",
+    "aggregate_id",
+    "aggregate_version",
+    "occurred_at",
+    "traceparent",
+    "data"
+  ],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "const": "goods_receipt.posted.v1" },
+    "schema_version": { "const": 1 },
+    "tenant_id": { "type": "string", "format": "uuid" },
+    "aggregate_type": { "const": "GOODS_RECEIPT" },
+    "aggregate_id": { "type": "string", "format": "uuid" },
+    "aggregate_version": { "type": "integer", "minimum": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "traceparent": { "type": "string", "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$" },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "receipt_id",
+        "receipt_no",
+        "purchase_order_id",
+        "warehouse_id",
+        "po_status",
+        "accepted_base_units",
+        "quarantined_base_units",
+        "rejected_base_units"
+      ],
+      "properties": {
+        "receipt_id": { "type": "string", "format": "uuid" },
+        "receipt_no": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "purchase_order_id": { "type": "string", "format": "uuid" },
+        "warehouse_id": { "type": "string", "format": "uuid" },
+        "po_status": { "type": "string", "enum": ["PARTIALLY_RECEIVED", "RECEIVED"] },
+        "accepted_base_units": { "type": "integer", "minimum": 0 },
+        "quarantined_base_units": { "type": "integer", "minimum": 0 },
+        "rejected_base_units": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

@@ -949,6 +949,9 @@ class DocumentApplyInput(TypedDict):
     leadDays: NotRequired[int | None]
     warehouseId: NotRequired[str | None]
     needByDate: NotRequired[str | None]
+    poId: NotRequired[str | None]
+    invoiceNo: NotRequired[str | None]
+    invoiceDate: NotRequired[str | None]
 
 
 class DocumentApplyResult(TypedDict):
@@ -961,6 +964,7 @@ class DocumentApplyResult(TypedDict):
     updatedOfferIds: list[str]
     alreadyApplied: bool
     createdPurchaseRequestId: NotRequired[str | None]
+    createdInvoiceId: NotRequired[str | None]
 
 
 class ProcurementReasonInput(TypedDict):
@@ -1327,6 +1331,302 @@ class ApprovalQueueItem(TypedDict):
     submittedAt: str | None
     canApprove: bool
     blockReason: str | None
+
+
+class GoodsReceiptLineInput(TypedDict):
+    poLineId: str
+    receivedPacks: int
+    lotNumber: str
+    expiryDate: str
+    disposition: str
+    inspectionNote: NotRequired[str | None]
+
+
+class CreateGoodsReceiptInput(TypedDict):
+    purchaseOrderId: str
+    warehouseId: str
+    deliveryNoteRef: NotRequired[str | None]
+    notes: NotRequired[str | None]
+    lines: list[GoodsReceiptLineInput]
+
+
+class PostGoodsReceiptInput(TypedDict):
+    reason: NotRequired[str | None]
+
+
+class GoodsReceiptLine(TypedDict):
+    id: str
+    receiptId: str
+    poLineId: str
+    lineNo: int
+    skuId: str
+    skuRevisionId: str
+    skuCode: str
+    skuName: str
+    orderUnit: str
+    baseUnitsPerOrderPack: int
+    receivedPacks: int
+    baseUnits: int
+    lotId: str | None
+    lotNumber: str
+    expiryDate: str
+    disposition: str
+    inspectionNote: str | None
+
+
+class GoodsReceipt(TypedDict):
+    id: str
+    receiptNo: str
+    version: int
+    purchaseOrderId: str
+    poNo: str
+    supplierId: str
+    warehouseId: str
+    warehouseName: str
+    status: str
+    deliveryNoteRef: str | None
+    notes: str | None
+    totalReceivedPacks: int
+    acceptedBaseUnits: int
+    quarantinedBaseUnits: int
+    rejectedBaseUnits: int
+    createdBy: str
+    postedBy: str | None
+    postedAt: str | None
+    createdAt: str
+    updatedAt: str
+
+
+class GoodsReceiptDetail(TypedDict):
+    receipt: GoodsReceipt
+    lines: list[GoodsReceiptLine]
+    poStatus: str
+
+
+class InventoryStockBalance(TypedDict):
+    warehouseId: str
+    warehouseName: str
+    skuId: str
+    skuCode: str
+    skuName: str
+    baseUnit: str
+    physicalBaseUnits: int
+    availableBaseUnits: int
+    quarantinedBaseUnits: int
+    expiredBaseUnits: int
+    damagedBaseUnits: int
+    lotCount: int
+    earliestExpiryDate: str | None
+
+
+class InventoryLot(TypedDict):
+    id: str
+    version: int
+    warehouseId: str
+    warehouseName: str
+    skuId: str
+    skuCode: str
+    skuName: str
+    lotNumber: str
+    expiryDate: str
+    disposition: str
+    physicalBaseUnits: int
+    availableBaseUnits: int
+    isExpired: bool
+    sourceReceiptId: str | None
+    createdAt: str
+    updatedAt: str
+
+
+class StockMovement(TypedDict):
+    id: str
+    warehouseId: str
+    lotId: str
+    skuId: str
+    movementType: str
+    deltaBaseUnits: int
+    balanceAfterBaseUnits: int
+    sourceType: str
+    sourceId: str
+    reason: str | None
+    actorId: str
+    createdAt: str
+
+
+class UpdateLotDispositionInput(TypedDict):
+    disposition: str
+    reason: str
+
+
+class CreateInventoryAdjustmentInput(TypedDict):
+    warehouseId: str
+    lotId: str
+    adjustmentType: str
+    deltaBaseUnits: int
+    reason: str
+
+
+class InventoryAdjustment(TypedDict):
+    id: str
+    version: int
+    warehouseId: str
+    lotId: str
+    skuId: str
+    lotNumber: str
+    adjustmentType: str
+    deltaBaseUnits: int
+    status: str
+    reason: str
+    requestedBy: str
+    decidedBy: str | None
+    decisionReason: str | None
+    decidedAt: str | None
+    createdAt: str
+    updatedAt: str
+
+
+class CreateInventoryReturnInput(TypedDict):
+    purchaseOrderId: str
+    receiptId: str
+    warehouseId: str
+    lotId: str
+    returnBaseUnits: int
+    reason: str
+
+
+class InventoryReturn(TypedDict):
+    id: str
+    version: int
+    returnNo: str
+    purchaseOrderId: str
+    receiptId: str
+    warehouseId: str
+    lotId: str
+    skuId: str
+    returnBaseUnits: int
+    status: str
+    reason: str
+    requestedBy: str
+    decidedBy: str | None
+    decisionReason: str | None
+    decidedAt: str | None
+    createdAt: str
+    updatedAt: str
+
+
+class SupplierInvoiceLineInput(TypedDict):
+    skuId: str
+    poLineId: NotRequired[str | None]
+    billedPacks: int
+    unitPriceVnd: str
+    taxBps: int
+    discountVnd: NotRequired[str]
+    notes: NotRequired[str | None]
+
+
+class CreateSupplierInvoiceInput(TypedDict):
+    supplierId: str
+    purchaseOrderId: NotRequired[str | None]
+    sourceDocumentId: NotRequired[str | None]
+    invoiceNo: str
+    invoiceDate: str
+    shippingVnd: NotRequired[str]
+    notes: NotRequired[str | None]
+    lines: list[SupplierInvoiceLineInput]
+
+
+class SupplierInvoiceLine(TypedDict):
+    id: str
+    invoiceId: str
+    lineNo: int
+    skuId: str
+    skuCode: str
+    skuName: str
+    poLineId: str | None
+    billedPacks: int
+    unitPriceVnd: str
+    taxBps: int
+    discountVnd: str
+    lineSubtotalVnd: str
+    lineNetVnd: str
+    lineTaxVnd: str
+    lineTotalVnd: str
+    notes: str | None
+
+
+class InvoiceAllocation(TypedDict):
+    id: str
+    invoiceLineId: str
+    poLineId: str
+    receiptLineId: str
+    allocatedPacks: int
+
+
+class ReconciliationIssue(TypedDict):
+    id: str
+    invoiceId: str
+    invoiceLineId: str | None
+    issueCode: str
+    severity: str
+    waivable: bool
+    status: str
+    expectedValue: str | None
+    actualValue: str | None
+    detail: str
+    resolvedBy: str | None
+    resolutionReason: str | None
+    resolvedAt: str | None
+
+
+class SupplierInvoice(TypedDict):
+    id: str
+    version: int
+    invoiceNo: str
+    normalizedInvoiceNo: str
+    supplierId: str
+    supplierName: str
+    purchaseOrderId: str | None
+    sourceDocumentId: str | None
+    invoiceDate: str
+    status: str
+    currency: str
+    subtotalVnd: str
+    discountVnd: str
+    netTotalVnd: str
+    taxVnd: str
+    shippingVnd: str
+    totalVnd: str
+    blockingIssueCount: int
+    paymentInitiated: bool
+    createdBy: str
+    acceptedBy: str | None
+    acceptedAt: str | None
+    notes: str | None
+    createdAt: str
+    updatedAt: str
+
+
+class SupplierInvoiceDetail(TypedDict):
+    invoice: SupplierInvoice
+    lines: list[SupplierInvoiceLine]
+    allocations: list[InvoiceAllocation]
+    issues: list[ReconciliationIssue]
+
+
+class ReconcileInvoiceInput(TypedDict):
+    purchaseOrderId: NotRequired[str | None]
+
+
+class ResolveInvoiceIssueInput(TypedDict):
+    action: str
+    reason: str
+
+
+class PurchaseOrderCloseResult(TypedDict):
+    purchaseOrder: PurchaseOrder
+    receivedPacks: int
+    acceptedInvoiceCount: int
+    blockingReasons: list[str]
 
 
 class Client:
@@ -3269,6 +3569,493 @@ class Client:
         request = Request(
             url,
             method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listGoodsReceipts(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/goods-receipts"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def createGoodsReceipt(
+        self,
+        body: CreateGoodsReceiptInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/goods-receipts"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getGoodsReceipt(
+        self,
+        receiptId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/goods-receipts/{receiptId}".replace(
+            "{receiptId}", quote(receiptId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def postGoodsReceipt(
+        self,
+        receiptId: str,
+        body: PostGoodsReceiptInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/goods-receipts/{receiptId}/post".replace(
+            "{receiptId}", quote(receiptId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listInventoryStock(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/inventory/stock"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listInventoryLots(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/inventory/lots"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listStockMovements(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/inventory/movements"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def updateLotDisposition(
+        self,
+        lotId: str,
+        body: UpdateLotDispositionInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/inventory/lots/{lotId}/disposition".replace(
+            "{lotId}", quote(lotId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listInventoryAdjustments(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/inventory/adjustments"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def createInventoryAdjustment(
+        self,
+        body: CreateInventoryAdjustmentInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/inventory/adjustments"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def approveInventoryAdjustment(
+        self,
+        adjustmentId: str,
+        body: ProcurementReasonInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/inventory/adjustments/{adjustmentId}/approve".replace(
+            "{adjustmentId}", quote(adjustmentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def rejectInventoryAdjustment(
+        self,
+        adjustmentId: str,
+        body: ProcurementReasonInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/inventory/adjustments/{adjustmentId}/reject".replace(
+            "{adjustmentId}", quote(adjustmentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listInventoryReturns(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/inventory/returns"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def createInventoryReturn(
+        self,
+        body: CreateInventoryReturnInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/inventory/returns"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def approveInventoryReturn(
+        self,
+        returnId: str,
+        body: ProcurementReasonInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/inventory/returns/{returnId}/approve".replace(
+            "{returnId}", quote(returnId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def rejectInventoryReturn(
+        self,
+        returnId: str,
+        body: ProcurementReasonInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/inventory/returns/{returnId}/reject".replace(
+            "{returnId}", quote(returnId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listSupplierInvoices(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/invoices"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def createSupplierInvoice(
+        self,
+        body: CreateSupplierInvoiceInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/invoices"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getSupplierInvoice(
+        self,
+        invoiceId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/invoices/{invoiceId}".replace(
+            "{invoiceId}", quote(invoiceId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def reconcileSupplierInvoice(
+        self,
+        invoiceId: str,
+        body: ReconcileInvoiceInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/invoices/{invoiceId}/reconcile".replace(
+            "{invoiceId}", quote(invoiceId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def resolveInvoiceIssue(
+        self,
+        invoiceId: str,
+        issueId: str,
+        body: ResolveInvoiceIssueInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/invoices/{invoiceId}/issues/{issueId}/resolve".replace(
+            "{invoiceId}", quote(invoiceId, safe="")
+        ).replace("{issueId}", quote(issueId, safe=""))
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def acceptSupplierInvoice(
+        self,
+        invoiceId: str,
+        body: ProcurementReasonInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/invoices/{invoiceId}/accept".replace(
+            "{invoiceId}", quote(invoiceId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def rejectSupplierInvoice(
+        self,
+        invoiceId: str,
+        body: ProcurementReasonInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/invoices/{invoiceId}/reject".replace(
+            "{invoiceId}", quote(invoiceId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def closePurchaseOrder(
+        self,
+        poId: str,
+        body: ProcurementReasonInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/purchase-orders/{poId}/close".replace(
+            "{poId}", quote(poId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
             data=data,
             headers={"Content-Type": "application/json", **(headers or {})},
         )

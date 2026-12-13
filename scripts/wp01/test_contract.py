@@ -78,7 +78,27 @@ operations = {
     "/purchase-orders/{poId}/revise": "post",
     "/purchase-orders/{poId}/dispatch": "post",
     "/purchase-orders/{poId}/cancel": "post",
+    "/purchase-orders/{poId}/close": "post",
     "/approvals": "get",
+    "/goods-receipts": "get post",
+    "/goods-receipts/{receiptId}": "get",
+    "/goods-receipts/{receiptId}/post": "post",
+    "/inventory/stock": "get",
+    "/inventory/lots": "get",
+    "/inventory/movements": "get",
+    "/inventory/lots/{lotId}/disposition": "post",
+    "/inventory/adjustments": "get post",
+    "/inventory/adjustments/{adjustmentId}/approve": "post",
+    "/inventory/adjustments/{adjustmentId}/reject": "post",
+    "/inventory/returns": "get post",
+    "/inventory/returns/{returnId}/approve": "post",
+    "/inventory/returns/{returnId}/reject": "post",
+    "/invoices": "get post",
+    "/invoices/{invoiceId}": "get",
+    "/invoices/{invoiceId}/reconcile": "post",
+    "/invoices/{invoiceId}/issues/{issueId}/resolve": "post",
+    "/invoices/{invoiceId}/accept": "post",
+    "/invoices/{invoiceId}/reject": "post",
     "/catalog/index/status": "get",
     "/catalog/index/rebuild": "post",
     "/ai/usage": "get",
@@ -575,6 +595,89 @@ class ContractTests(unittest.TestCase):
                 self.assertFalse(
                     validator.is_valid(
                         {**payload, "data": {**data, "external_ref": "REAL-PO-123456"}}
+                    )
+                )
+
+    def test_wp08_events_and_zero_payment_contract(self):
+        uid = "11111111-1111-4111-8111-111111111111"
+        trace = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        events = {
+            "goods_receipt.posted.v1": (
+                "GOODS_RECEIPT",
+                {
+                    "receipt_id": uid,
+                    "receipt_no": "GR-2026-0001",
+                    "purchase_order_id": uid,
+                    "warehouse_id": uid,
+                    "po_status": "PARTIALLY_RECEIVED",
+                    "accepted_base_units": 1200,
+                    "quarantined_base_units": 0,
+                    "rejected_base_units": 0,
+                },
+            ),
+            "inventory.adjustment_approved.v1": (
+                "INVENTORY_ADJUSTMENT",
+                {
+                    "adjustment_id": uid,
+                    "warehouse_id": uid,
+                    "lot_id": uid,
+                    "sku_id": uid,
+                    "adjustment_type": "COUNT_LOSS",
+                    "delta_base_units": -10,
+                    "approver_id": uid,
+                },
+            ),
+            "supplier_invoice.reconciled.v1": (
+                "SUPPLIER_INVOICE",
+                {
+                    "invoice_id": uid,
+                    "invoice_no": "INV-2026-0001",
+                    "supplier_id": uid,
+                    "invoice_status": "ACCEPTED",
+                    "blocking_issue_count": 0,
+                    "total_vnd": "1995000",
+                    "payment_initiated": False,
+                },
+            ),
+            "purchase_order.closed.v1": (
+                "PURCHASE_ORDER",
+                {
+                    "purchase_order_id": uid,
+                    "po_no": "PO-2026-0001",
+                    "closed_by": uid,
+                    "received_packs": 20,
+                    "accepted_invoice_count": 1,
+                },
+            ),
+        }
+        for name, (agg_type, data) in events.items():
+            schema = json.loads(
+                (root / "contracts/events" / (name + ".json")).read_text(
+                    encoding="utf-8"
+                )
+            )
+            Draft202012Validator.check_schema(schema)
+            validator = Draft202012Validator(
+                schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+            )
+            payload = {
+                "event_id": uid,
+                "event_type": name,
+                "schema_version": 1,
+                "tenant_id": uid,
+                "aggregate_type": agg_type,
+                "aggregate_id": uid,
+                "aggregate_version": 1,
+                "occurred_at": "2026-12-13T00:00:00Z",
+                "traceparent": trace,
+                "data": data,
+            }
+            validator.validate(payload)
+            self.assertFalse(validator.is_valid({**payload, "unexpected": True}))
+            if name == "supplier_invoice.reconciled.v1":
+                self.assertFalse(
+                    validator.is_valid(
+                        {**payload, "data": {**data, "payment_initiated": True}}
                     )
                 )
 

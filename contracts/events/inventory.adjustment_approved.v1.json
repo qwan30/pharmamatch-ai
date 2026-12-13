@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharmamatch.local/contracts/events/inventory.adjustment_approved.v1.json",
+  "title": "inventory.adjustment_approved.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "event_type",
+    "schema_version",
+    "tenant_id",
+    "aggregate_type",
+    "aggregate_id",
+    "aggregate_version",
+    "occurred_at",
+    "traceparent",
+    "data"
+  ],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "event_type": { "const": "inventory.adjustment_approved.v1" },
+    "schema_version": { "const": 1 },
+    "tenant_id": { "type": "string", "format": "uuid" },
+    "aggregate_type": { "const": "INVENTORY_ADJUSTMENT" },
+    "aggregate_id": { "type": "string", "format": "uuid" },
+    "aggregate_version": { "type": "integer", "minimum": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "traceparent": { "type": "string", "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$" },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adjustment_id",
+        "warehouse_id",
+        "lot_id",
+        "sku_id",
+        "adjustment_type",
+        "delta_base_units",
+        "approver_id"
+      ],
+      "properties": {
+        "adjustment_id": { "type": "string", "format": "uuid" },
+        "warehouse_id": { "type": "string", "format": "uuid" },
+        "lot_id": { "type": "string", "format": "uuid" },
+        "sku_id": { "type": "string", "format": "uuid" },
+        "adjustment_type": { "type": "string", "enum": ["COUNT_GAIN", "COUNT_LOSS", "DAMAGE", "CORRECTION"] },
+        "delta_base_units": { "type": "integer" },
+        "approver_id": { "type": "string", "format": "uuid" }
+      }
+    }
+  }
+}
