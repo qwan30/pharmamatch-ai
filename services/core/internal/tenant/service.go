@@ -271,7 +271,15 @@ func (s *Service) mutate(ctx context.Context, t *db.TenantTx, r Request) (Result
 			action = "revokeMember"
 		}
 	}
-	if err = logEvent(ctx, t, r, action, resource.ID, resource.Version, "Authorized "+action); err != nil {
+	reason := "Authorized " + action
+	if action == "cancelGoodsReceipt" {
+		var input struct{ Reason string }
+		if err = json.Unmarshal(r.Body, &input); err != nil {
+			return Result{}, nil, err
+		}
+		reason = strings.TrimSpace(input.Reason)
+	}
+	if err = logEvent(ctx, t, r, action, resource.ID, resource.Version, reason); err != nil {
 		return Result{}, nil, err
 	}
 	result := NewResult(r, json.RawMessage(item), resource.Version)

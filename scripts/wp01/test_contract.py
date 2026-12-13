@@ -83,6 +83,7 @@ operations = {
     "/goods-receipts": "get post",
     "/goods-receipts/{receiptId}": "get",
     "/goods-receipts/{receiptId}/post": "post",
+    "/goods-receipts/{receiptId}/cancel": "post",
     "/inventory/stock": "get",
     "/inventory/lots": "get",
     "/inventory/movements": "get",

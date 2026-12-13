@@ -52,7 +52,8 @@ func ProposalCommand(ctx context.Context, tx *db.TenantTx, req command.Request) 
 		}
 		return command.Item(row.ID, row.Version, proposalView(row, time.Now()))
 	}
-	if req.Operation == "confirmCopilotProposal" {
+	switch req.Operation {
+	case "confirmCopilotProposal":
 		var confirmation struct{ Confirm bool }
 		if err := command.Decode(req.Body, &confirmation); err != nil {
 			return command.Result{}, err
@@ -60,11 +61,11 @@ func ProposalCommand(ctx context.Context, tx *db.TenantTx, req command.Request) 
 		if !confirmation.Confirm {
 			return command.Result{}, command.Problem("INVALID", 422)
 		}
-	} else if req.Operation == "cancelCopilotProposal" {
+	case "cancelCopilotProposal":
 		if err := command.Decode(req.Body, &struct{}{}); err != nil {
 			return command.Result{}, err
 		}
-	} else {
+	default:
 		return command.Result{}, command.Problem("NOT_FOUND", 404)
 	}
 

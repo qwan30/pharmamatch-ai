@@ -25,6 +25,7 @@ ARTIFACTS_WP04 = ROOT / "artifacts/wp04"
 ARTIFACTS_WP05 = ROOT / "artifacts/wp05"
 ARTIFACTS_WP06 = ROOT / "artifacts/wp06"
 ARTIFACTS_WP07 = ROOT / "artifacts/wp07"
+ARTIFACTS_WP08 = ROOT / "artifacts/wp08"
 ENV_FILE = ROOT / ".env.wp01"
 
 CORE_ORIGIN = "http://127.0.0.1:8181"
@@ -564,6 +565,13 @@ def write_wp06_log(filename: str, lines: list[str]) -> Path:
 def write_wp07_log(filename: str, lines: list[str]) -> Path:
     ARTIFACTS_WP07.mkdir(parents=True, exist_ok=True)
     path = ARTIFACTS_WP07 / filename
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def write_wp08_log(filename: str, lines: list[str]) -> Path:
+    ARTIFACTS_WP08.mkdir(parents=True, exist_ok=True)
+    path = ARTIFACTS_WP08 / filename
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 

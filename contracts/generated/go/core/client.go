@@ -3524,6 +3524,28 @@ func (c Client) GetGoodsReceipt(ctx context.Context, receiptId string, headers h
 	req.Header.Set("Content-Type", "application/json")
 	return c.HTTP.Do(req)
 }
+func (c Client) CancelGoodsReceipt(ctx context.Context, receiptId string, body ProcurementReasonInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/goods-receipts/{receiptId}/cancel"
+	path = strings.Replace(path, "{receiptId}", url.PathEscape(receiptId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
 func (c Client) PostGoodsReceipt(ctx context.Context, receiptId string, body PostGoodsReceiptInput, headers http.Header, query url.Values) (*http.Response, error) {
 	path := "/api/v1/goods-receipts/{receiptId}/post"
 	path = strings.Replace(path, "{receiptId}", url.PathEscape(receiptId), 1)

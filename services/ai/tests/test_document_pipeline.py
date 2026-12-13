@@ -20,6 +20,7 @@ from pharmamatch.clients.core_internal import (
     StaleFenceError,
 )
 from pharmamatch.extraction.pipeline import run_extraction_pipeline
+from pharmamatch.parsers.spreadsheet import parse_csv
 from pharmamatch.security.workload_auth import mint_workload_token
 from pharmamatch.workers.celery_app import STAGE_ROUTING
 from pharmamatch.workers.extract_worker import execute_extract_job
@@ -38,6 +39,16 @@ RUN_ID = "33333333-3333-4333-8333-333333333333"
 TENANT_ID = "44444444-4444-4444-8444-444444444444"
 TRACE = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 TEST_SECRET = "e" * 64
+
+
+def test_supplier_sku_code_header_preserves_verified_lookup_input() -> None:
+    data = b"supplier_sku_code,description,qty_packs,unit_price_vnd\nSUP-X7,Synthetic product,1,50000\n"
+    _, _, rows, _, _, _, _ = parse_csv(
+        data=data,
+        artifact_sha256=hashlib.sha256(data).hexdigest(),
+        filename="quote.csv",
+    )
+    assert [row.supplier_sku for row in rows] == ["SUP-X7"]
 
 
 def _build_at04_xlsx() -> bytes:

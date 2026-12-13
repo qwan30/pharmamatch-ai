@@ -187,6 +187,102 @@ const reasons: Record<string, [string, string]> = {
     "Purchase order snapshot changed since it was loaded. Reload before approving.",
     "Bản chụp đơn mua hàng đã thay đổi. Tải lại trước khi phê duyệt.",
   ],
+  OVER_RECEIPT: [
+    "Received quantity exceeds remaining open packs on this purchase order line.",
+    "Số lượng nhập vượt quá số hộp còn lại của dòng đơn mua hàng này.",
+  ],
+  NEGATIVE_STOCK: [
+    "Stock movement would result in a negative lot balance.",
+    "Biến động tồn kho không được làm âm số dư lô hàng.",
+  ],
+  NEGATIVE_STOCK_BLOCKED: [
+    "Stock movement would result in a negative lot balance.",
+    "Biến động tồn kho không được làm âm số dư lô hàng.",
+  ],
+  ISSUE_NOT_WAIVABLE: [
+    "This reconciliation blocker is non-waivable and must be corrected before acceptance.",
+    "Lỗi đối soát này không thể miễn trừ và phải được xử lý trước khi chấp nhận hóa đơn.",
+  ],
+  INVOICE_DUPLICATE: [
+    "An invoice with this normalized number already exists for this supplier.",
+    "Số hóa đơn này đã tồn tại cho nhà cung cấp hiện tại.",
+  ],
+  QTY_OVER_RECEIPT: [
+    "Billed quantity exceeds accepted goods receipt quantity.",
+    "Số lượng trên hóa đơn vượt quá số lượng đã nhập kho.",
+  ],
+  QTY_OVER_PO: [
+    "Billed quantity exceeds approved purchase order quantity.",
+    "Số lượng trên hóa đơn vượt quá số lượng trên đơn mua hàng đã duyệt.",
+  ],
+  ALREADY_BILLED: [
+    "Billed packs exceed unbilled accepted receipts across invoices.",
+    "Số hộp xuất hóa đơn vượt quá số lượng đã nhập kho chưa lập hóa đơn.",
+  ],
+  UNIT_PRICE_VARIANCE: [
+    "Billed unit price exceeds the approved PO snapshot tolerance.",
+    "Đơn giá trên hóa đơn vượt ngưỡng chênh lệch so với bản chụp PO đã duyệt.",
+  ],
+  TAX_VARIANCE: [
+    "Billed tax differs from the expected tax calculation.",
+    "Tiền thuế trên hóa đơn chênh lệch so với mức tính dự kiến.",
+  ],
+  TOTAL_VARIANCE: [
+    "Invoice total differs from the sum of reconciled lines.",
+    "Tổng hóa đơn chênh lệch so với tổng các dòng đã đối soát.",
+  ],
+  NO_PO_LINK: [
+    "Invoice has no linked purchase order.",
+    "Hóa đơn chưa được liên kết với đơn mua hàng.",
+  ],
+  NO_ELIGIBLE_RECEIPT: [
+    "No eligible posted goods receipt exists for this purchase order line.",
+    "Chưa có phiếu nhập kho hợp lệ đã ghi sổ cho dòng đơn mua hàng này.",
+  ],
+  PO_CLOSURE_BLOCKED: [
+    "Purchase order cannot be closed while receipts, invoices, or returns remain open.",
+    "Không thể đóng đơn mua hàng khi còn phiếu nhập, hóa đơn hoặc trả hàng chưa hoàn tất.",
+  ],
+  LOT_EXPIRED: [
+    "Expired lots cannot be moved back to available stock.",
+    "Lô hàng đã hết hạn không thể chuyển lại trạng thái khả dụng.",
+  ],
+  DISPOSITION_LOCKED: [
+    "Lot disposition cannot be changed in its current state.",
+    "Không thể thay đổi trạng thái kiểm định của lô hàng ở trạng thái hiện tại.",
+  ],
+  NON_WAIVABLE_ISSUE: [
+    "This reconciliation blocker is non-waivable and must be corrected before acceptance.",
+    "Lỗi đối soát này không thể miễn trừ và phải được xử lý trước khi chấp nhận hóa đơn.",
+  ],
+  DUPLICATE_INVOICE: [
+    "An invoice with this normalized number already exists for this supplier.",
+    "Số hóa đơn này đã tồn tại cho nhà cung cấp hiện tại.",
+  ],
+  DOUBLE_BILLED_QTY: [
+    "Billed packs exceed unbilled accepted receipts across invoices.",
+    "Số hộp xuất hóa đơn vượt quá số lượng đã nhập kho chưa lập hóa đơn.",
+  ],
+  QTY_EXCEEDS_RECEIVED: [
+    "Billed quantity exceeds accepted goods receipt quantity.",
+    "Số lượng trên hóa đơn vượt quá số lượng đã nhập kho.",
+  ],
+  PRICE_VARIANCE: [
+    "Billed unit price exceeds the approved PO snapshot tolerance.",
+    "Đơn giá trên hóa đơn vượt ngưỡng chênh lệch so với bản chụp PO đã duyệt.",
+  ],
+  NO_RECEIPT: [
+    "No posted goods receipt exists for this purchase order line.",
+    "Chưa có phiếu nhập kho đã ghi sổ cho dòng đơn mua hàng này.",
+  ],
+  UNLINKED_LINE: [
+    "Invoice line could not be linked to an approved purchase order line.",
+    "Dòng hóa đơn chưa liên kết được với dòng đơn mua hàng hợp lệ.",
+  ],
+  PO_CLOSE_BLOCKED: [
+    "Purchase order cannot be closed while receipts, invoices, or returns remain open.",
+    "Không thể đóng đơn mua hàng khi còn phiếu nhập, hóa đơn hoặc trả hàng chưa hoàn tất.",
+  ],
 }
 export function reason(code: string, t: Translate) {
   const label = reasons[code]

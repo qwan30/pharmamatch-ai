@@ -103,6 +103,27 @@ func Permissions(roles []string) []string {
 	if admin || slices.Contains(roles, "Approver") {
 		result = append(result, "po.approve")
 	}
+	for _, role := range roles {
+		if slices.Contains([]string{"Admin", "Buyer", "Warehouse", "Finance", "Auditor", "Approver"}, role) {
+			result = append(result, "receiving.read", "inventory.read")
+			break
+		}
+	}
+	if admin || slices.Contains(roles, "Warehouse") {
+		result = append(result, "receiving.write", "inventory.write")
+	}
+	if admin || slices.Contains(roles, "Approver") {
+		result = append(result, "inventory.approve")
+	}
+	for _, role := range roles {
+		if slices.Contains([]string{"Admin", "Buyer", "Finance", "Auditor", "Approver"}, role) {
+			result = append(result, "invoice.read")
+			break
+		}
+	}
+	if admin || slices.Contains(roles, "Finance") {
+		result = append(result, "invoice.write", "invoice.approve")
+	}
 	return result
 }
 

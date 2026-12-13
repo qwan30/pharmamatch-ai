@@ -184,7 +184,7 @@ def recovery():
             "SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity",
             capture_output=True,
         )
-        assert count.stdout.strip() == b"52", count.stdout.strip()
+        assert count.stdout.strip() == b"67", count.stdout.strip()
     finally:
         compose(*cmd, "dropdb", "-U", "postgres", probe)
 
@@ -301,6 +301,30 @@ def integration():
             str(wp07_test),
             log="wp07-integration.log",
         )
+    wp08_test = ROOT / "tests/integration/test_wp08_receiving_inventory_invoicing.py"
+    if wp08_test.exists():
+        run(
+            "uv",
+            "run",
+            "--frozen",
+            "--project",
+            "services/ai",
+            "pytest",
+            "-v",
+            str(wp08_test),
+            log="wp08-integration.log",
+        )
+    run(
+        "uv",
+        "run",
+        "--frozen",
+        "--project",
+        "services/ai",
+        "pytest",
+        "-v",
+        "tests/integration/test_wp09_copilot.py",
+        log="wp09-integration.log",
+    )
 
 
 def security():

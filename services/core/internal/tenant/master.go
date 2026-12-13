@@ -13,11 +13,14 @@ import (
 	"pharmamatch/core/internal/copilot"
 	"pharmamatch/core/internal/documents"
 	"pharmamatch/core/internal/events"
+	"pharmamatch/core/internal/inventory"
+	"pharmamatch/core/internal/invoicing"
 	"pharmamatch/core/internal/jobs"
 	"pharmamatch/core/internal/matching"
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
 	"pharmamatch/core/internal/procurement"
+	"pharmamatch/core/internal/receiving"
 	"pharmamatch/core/internal/review"
 	"pharmamatch/core/internal/supplier"
 )
@@ -98,7 +101,32 @@ var MasterRoutes = []Route{
 	{"POST", "/purchase-orders/{id}/revise", "revisePurchaseOrder", "procurement.write", "", 200, true},
 	{"POST", "/purchase-orders/{id}/dispatch", "dispatchPurchaseOrder", "po.dispatch", "", 200, true},
 	{"POST", "/purchase-orders/{id}/cancel", "cancelPurchaseOrder", "procurement.write", "", 200, true},
+	{"POST", "/purchase-orders/{id}/close", "closePurchaseOrder", "procurement.write", "", 200, true},
 	{"GET", "/approvals", "listPendingApprovals", "procurement.read", "status", 200, false},
+	{"GET", "/goods-receipts", "listGoodsReceipts", "receiving.read", "purchaseOrderId warehouseId status", 200, false},
+	{"POST", "/goods-receipts", "createGoodsReceipt", "receiving.write", "", 201, false},
+	{"GET", "/goods-receipts/{id}", "getGoodsReceipt", "receiving.read", "", 200, false},
+	{"POST", "/goods-receipts/{id}/post", "postGoodsReceipt", "receiving.write", "", 200, true},
+	{"POST", "/goods-receipts/{id}/cancel", "cancelGoodsReceipt", "receiving.write", "", 200, true},
+	{"GET", "/inventory/stock", "listInventoryStock", "inventory.read", "warehouseId skuId q", 200, false},
+	{"GET", "/inventory/lots", "listInventoryLots", "inventory.read", "warehouseId skuId disposition nearExpiryDays", 200, false},
+	{"GET", "/inventory/movements", "listStockMovements", "inventory.read", "warehouseId skuId lotId", 200, false},
+	{"POST", "/inventory/lots/{id}/disposition", "updateLotDisposition", "inventory.write", "", 200, true},
+	{"GET", "/inventory/adjustments", "listInventoryAdjustments", "inventory.read", "warehouseId status", 200, false},
+	{"POST", "/inventory/adjustments", "createInventoryAdjustment", "inventory.write", "", 201, false},
+	{"POST", "/inventory/adjustments/{id}/approve", "approveInventoryAdjustment", "inventory.approve", "", 200, true},
+	{"POST", "/inventory/adjustments/{id}/reject", "rejectInventoryAdjustment", "inventory.approve", "", 200, true},
+	{"GET", "/inventory/returns", "listInventoryReturns", "inventory.read", "purchaseOrderId status", 200, false},
+	{"POST", "/inventory/returns", "createInventoryReturn", "inventory.write", "", 201, false},
+	{"POST", "/inventory/returns/{id}/approve", "approveInventoryReturn", "inventory.approve", "", 200, true},
+	{"POST", "/inventory/returns/{id}/reject", "rejectInventoryReturn", "inventory.approve", "", 200, true},
+	{"GET", "/invoices", "listSupplierInvoices", "invoice.read", "supplierId purchaseOrderId status", 200, false},
+	{"POST", "/invoices", "createSupplierInvoice", "invoice.write", "", 201, false},
+	{"GET", "/invoices/{id}", "getSupplierInvoice", "invoice.read", "", 200, false},
+	{"POST", "/invoices/{id}/reconcile", "reconcileSupplierInvoice", "invoice.write", "", 200, true},
+	{"POST", "/invoices/{id}/issues/{mappingId}/resolve", "resolveInvoiceIssue", "invoice.approve", "", 200, true},
+	{"POST", "/invoices/{id}/accept", "acceptSupplierInvoice", "invoice.approve", "", 200, true},
+	{"POST", "/invoices/{id}/reject", "rejectSupplierInvoice", "invoice.approve", "", 200, true},
 	{"GET", "/catalog/index/status", "getCatalogIndexStatus", "catalog.read", "", 200, false},
 	{"POST", "/catalog/index/rebuild", "rebuildCatalogIndex", "org.manage", "", 202, false},
 	{"GET", "/jobs", "listJobs", "job.inspect", "state stage entityId", 200, false},
@@ -136,6 +164,15 @@ func (m Route) Entity() string {
 	if strings.HasPrefix(m.Path, "/purchase-orders") || m.Path == "/approvals" {
 		return "purchase_order"
 	}
+	if strings.HasPrefix(m.Path, "/goods-receipts") {
+		return "goods_receipt"
+	}
+	if strings.HasPrefix(m.Path, "/inventory/") {
+		return "inventory"
+	}
+	if strings.HasPrefix(m.Path, "/invoices") {
+		return "supplier_invoice"
+	}
 	if strings.Contains(m.Path, "mappings") {
 		return "supplier_mapping"
 	}
@@ -156,6 +193,12 @@ func (r Request) master(ctx context.Context, t *db.TenantTx, after string, s *Se
 	case strings.HasPrefix(route.Path, "/copilot/threads"):
 		res, err := copilot.ThreadCommand(ctx, t, req)
 		return res, nil, err
+	case strings.HasPrefix(route.Path, "/goods-receipts"):
+		return receiving.Run(ctx, t, req, r.Traceparent)
+	case strings.HasPrefix(route.Path, "/inventory/"):
+		return inventory.Run(ctx, t, req, r.Traceparent)
+	case strings.HasPrefix(route.Path, "/invoices"):
+		return invoicing.Run(ctx, t, req, r.Traceparent)
 	case strings.HasPrefix(route.Path, "/purchase-requests") || strings.HasPrefix(route.Path, "/purchase-orders") || route.Path == "/approvals":
 		return procurement.Run(ctx, t, req, r.Traceparent)
 	case strings.HasPrefix(route.Path, "/review/") || r.Operation == "applyDocument":

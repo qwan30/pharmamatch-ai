@@ -36,6 +36,7 @@ HEADER_SYNONYMS: dict[str, tuple[str, ...]] = {
         "mã thuốc",
         "code",
         "supplier sku",
+        "supplier sku code",
         "item code",
     ),
     "name": (

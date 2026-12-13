@@ -1036,6 +1036,93 @@ func cancelPurchaseOrder(ctx context.Context, tx *db.TenantTx, req command.Reque
 	return loadPurchaseOrderDetail(ctx, tx, po.ID)
 }
 
+func closePurchaseOrder(ctx context.Context, tx *db.TenantTx, req command.Request, traceparent string) (command.Result, []events.Event, error) {
+	var in ProcurementReasonInput
+	if err := command.Decode(req.Body, &in); err != nil {
+		return command.Result{}, nil, err
+	}
+	in.Reason = strings.TrimSpace(in.Reason)
+	if in.Reason == "" || utf8.RuneCountInString(in.Reason) > 500 {
+		return command.Result{}, nil, command.Problem("INVALID", 422)
+	}
+	po, err := tx.Queries().LockPurchaseOrder(ctx, req.ID)
+	if err != nil {
+		return command.Result{}, nil, err
+	}
+	if po.Version != req.Version {
+		return command.Result{}, nil, command.Stale(po.Version)
+	}
+	checks, err := tx.Queries().GetPOClosureChecks(ctx, po.ID)
+	if err != nil {
+		return command.Result{}, nil, err
+	}
+	blockers := []string{}
+	if po.Status != "RECEIVED" {
+		blockers = append(blockers, "PO_NOT_FULLY_RECEIVED")
+	}
+	if checks.DraftReceipts > 0 {
+		blockers = append(blockers, "OPEN_RECEIPTS_PENDING")
+	}
+	if checks.PendingReturns > 0 {
+		blockers = append(blockers, "PENDING_RETURNS")
+	}
+	if checks.OpenInvoices > 0 {
+		blockers = append(blockers, "UNACCEPTED_INVOICES")
+	}
+	if checks.AcceptedInvoices == 0 {
+		blockers = append(blockers, "NO_ACCEPTED_INVOICE")
+	}
+	if _, err := tx.Queries().LockPOReceiptLotsForRead(ctx, po.ID); err != nil {
+		return command.Result{}, nil, err
+	}
+	receiptLines, err := tx.Queries().ListEligibleReceiptLinesForPO(ctx, q.ListEligibleReceiptLinesForPOParams{
+		PurchaseOrderID:  po.ID,
+		ExcludeInvoiceID: uuid.Nil.String(),
+	})
+	if err != nil {
+		return command.Result{}, nil, err
+	}
+	for _, line := range receiptLines {
+		if line.Unresolved || int64(line.EligiblePacks) != line.AlreadyAllocatedPacks {
+			blockers = append(blockers, "UNRECONCILED_RECEIPTS")
+			break
+		}
+	}
+	if len(blockers) > 0 {
+		return command.Result{}, nil, command.Problem("PO_CLOSURE_BLOCKED", 422)
+	}
+	upd, err := tx.Queries().UpdatePurchaseOrderApprovalState(ctx, q.UpdatePurchaseOrderApprovalStateParams{
+		Status:             "CLOSED",
+		CompletedApprovals: po.CompletedApprovals,
+		ID:                 po.ID,
+	})
+	if err != nil {
+		return command.Result{}, nil, err
+	}
+	tp := outbox.NormalizeTraceparent(traceparent)
+	obRow, err := outbox.Enqueue(ctx, tx, "purchase_order.closed.v1", "PURCHASE_ORDER", po.ID, upd.Version, nil, nil, tp, map[string]any{
+		"purchase_order_id":      po.ID,
+		"po_no":                  po.PoNo,
+		"closed_by":              req.Actor,
+		"received_packs":         checks.PostedReceivedPacks,
+		"accepted_invoice_count": checks.AcceptedInvoices,
+	})
+	if err != nil {
+		return command.Result{}, nil, err
+	}
+	poViewRow, err := tx.Queries().GetPurchaseOrderByID(ctx, po.ID)
+	if err != nil {
+		return command.Result{}, nil, err
+	}
+	res, err := command.Item(poViewRow.ID, poViewRow.Version, PurchaseOrderCloseResultView{
+		PurchaseOrder:        poViewFromGetRow(poViewRow),
+		ReceivedPacks:        checks.PostedReceivedPacks,
+		AcceptedInvoiceCount: checks.AcceptedInvoices,
+		BlockingReasons:      []string{},
+	})
+	return res, []events.Event{outbox.ToSSEEvent(obRow)}, err
+}
+
 func listPendingApprovals(ctx context.Context, tx *db.TenantTx, req command.Request) (command.Result, error) {
 	statusFilter := strings.TrimSpace(req.Filters.Get("status"))
 	if statusFilter == "" {

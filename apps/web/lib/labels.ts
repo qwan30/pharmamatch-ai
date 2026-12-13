@@ -105,4 +105,12 @@ export const statuses: Record<
   ALLOCATED: ["Allocated", "Đã phân bổ", "success"],
   DISPATCH_PENDING: ["Dispatch pending", "Đang chờ gửi", "warning"],
   INVALIDATED: ["Invalidated", "Đã hủy hiệu lực", "danger"],
+  QUARANTINE: ["Quarantine", "Cách ly", "warning"],
+  DAMAGED: ["Damaged", "Hư hỏng", "danger"],
+  RECONCILED: ["Reconciled", "Đã đối soát", "success"],
+  READY_FOR_ACCEPTANCE: ["Ready for acceptance", "Sẵn sàng chấp nhận", "success"],
+  HAS_EXCEPTIONS: ["Has exceptions", "Có chênh lệch", "danger"],
+  WAIVED: ["Waived", "Đã miễn trừ", "info"],
+  DISMISSED: ["Dismissed", "Đã bỏ qua", "neutral"],
+  BLOCKING: ["Blocking", "Chặn", "danger"],
 }

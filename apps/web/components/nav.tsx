@@ -114,6 +114,21 @@ export function servicePage(key: string, permissions?: string[], actorRoles: str
       permissions?.some((p) => p === "po.approve" || p === "procurement.approve") ||
       actorRoles.some((r) => ["Admin", "Approver"].includes(r))
     )
+  if (key === "receipts" || key === "receiving")
+    return !!(
+      permissions?.some((p) => p === "receiving.read" || p === "receiving.write") ||
+      actorRoles.some((r) => ["Admin", "Warehouse", "Buyer", "Approver", "Finance", "Auditor"].includes(r))
+    )
+  if (key === "inventory")
+    return !!(
+      permissions?.some((p) => p === "inventory.read" || p === "inventory.write" || p === "inventory.approve") ||
+      actorRoles.some((r) => ["Admin", "Warehouse", "Buyer", "Approver", "Finance", "Auditor"].includes(r))
+    )
+  if (key === "invoices")
+    return !!(
+      permissions?.some((p) => p === "invoice.read" || p === "invoice.write" || p === "invoice.approve") ||
+      actorRoles.some((r) => ["Admin", "Finance", "Buyer", "Auditor"].includes(r))
+    )
   if (key === "operations/jobs") return !!(permissions?.includes("job.inspect") || permissions?.includes("job.retry"))
   return false
 }
@@ -238,7 +253,13 @@ export function Sidebar({
         key={href}
         className="nav-link"
         title={t(en, vi)}
-        aria-current={path === href || path.startsWith(href + "/") ? "page" : undefined}
+        aria-current={
+          path === href ||
+          path.startsWith(href + "/") ||
+          (key === "receipts" && (path === "/receiving" || path.startsWith("/receiving/")))
+            ? "page"
+            : undefined
+        }
         onClick={onClose}
       >
         <Icon size={18} />

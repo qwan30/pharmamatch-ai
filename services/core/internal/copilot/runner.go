@@ -115,7 +115,7 @@ func (r *Runner) execute(ctx context.Context, actor db.Identity, tenant, thread,
 	if err != nil {
 		return "GAP", row.Locale, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		return "GAP", row.Locale, errors.New("orchestrator unavailable")
 	}
