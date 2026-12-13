@@ -48,6 +48,9 @@ export function PurchaseOrdersInbox() {
           { value: "APPROVED", label: t("Approved", "Đã duyệt") },
           { value: "DISPATCH_PENDING", label: t("Dispatch pending", "Chờ gửi") },
           { value: "DISPATCHED", label: t("Dispatched", "Đã gửi") },
+          { value: "PARTIALLY_RECEIVED", label: t("Partially received", "Nhận một phần") },
+          { value: "RECEIVED", label: t("Received", "Đã nhận") },
+          { value: "CLOSED", label: t("Closed", "Đã đóng") },
           { value: "REJECTED", label: t("Rejected", "Từ chối") },
           { value: "CANCELLED", label: t("Cancelled", "Đã hủy") },
         ]}
@@ -217,6 +220,19 @@ export function PurchaseOrderDetailView({ id }: { id: string }) {
                     ? t("Reconcile dispatch", "Đối soát gửi đơn")
                     : t("Dispatch (Simulated)", "Gửi đơn (Mô phỏng)")}
                 </Button>
+              )}
+              {canBuy && ["DISPATCHED", "PARTIALLY_RECEIVED", "RECEIVED"].includes(po.status) && (
+                <Confirm
+                  label={t("Close PO", "Đóng PO")}
+                  target={po.poNo}
+                  path={"purchase-orders/" + po.id + "/close"}
+                  version={po.version}
+                  description={t(
+                    "Close this purchase order once all goods receipts, returns, and 3-way invoice reconciliations are settled.",
+                    "Đóng đơn mua hàng sau khi hoàn tất phiếu nhập kho, trả hàng và đối soát hóa đơn 3 bên.",
+                  )}
+                  reason
+                />
               )}
               {canBuy && ["DRAFT", "SUBMITTED", "APPROVED"].includes(po.status) && (
                 <Confirm

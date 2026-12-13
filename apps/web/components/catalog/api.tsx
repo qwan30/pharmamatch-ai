@@ -227,12 +227,18 @@ export function useSave() {
             if (
               path.startsWith("purchase-requests") ||
               path.startsWith("purchase-orders") ||
-              path.startsWith("approvals")
+              path.startsWith("approvals") ||
+              path.startsWith("goods-receipts") ||
+              path.startsWith("inventory/") ||
+              path.startsWith("invoices")
             )
               return (
                 url.startsWith("purchase-requests") ||
                 url.startsWith("purchase-orders") ||
-                url.startsWith("approvals")
+                url.startsWith("approvals") ||
+                url.startsWith("goods-receipts") ||
+                url.startsWith("inventory/") ||
+                url.startsWith("invoices")
               )
             if (path.startsWith("review/") || path.endsWith("/apply"))
               return (
@@ -240,7 +246,8 @@ export function useSave() {
                 url.startsWith("documents") ||
                 url.startsWith("jobs") ||
                 url.startsWith("offers") ||
-                url.startsWith("purchase-requests")
+                url.startsWith("purchase-requests") ||
+                url.startsWith("invoices")
               )
             if (path === "catalog/index/rebuild")
               return url.startsWith("catalog/index") || url.startsWith("jobs")

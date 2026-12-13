@@ -10,6 +10,8 @@ import { catalogJourney } from "./catalog.ts"
 import { documentsJourney } from "./documents.ts"
 import { reviewJourney } from "./review.ts"
 import { procurementJourney } from "./procurement.ts"
+import { receivingJourney } from "./receiving.ts"
+import { invoicingJourney } from "./invoicing.ts"
 
 const skill = fileURLToPath(new URL("../", import.meta.url))
 const root = resolve(skill, "../../..")
@@ -68,8 +70,10 @@ for (const [name, scope] of scopes) {
     (scope === "wp03-async" || scope === "wp04-extraction" || scope === "full")
   const review = name === "entity-resolution-review" && scope === "wp06-review"
   const procurement = name === "procurement-sourcing-approvals" && scope === "wp07-procurement"
+  const receiving = name === "receiving-lots-inventory" && scope === "wp08-receiving"
+  const invoicing = name === "three-way-invoice-reconcile" && scope === "wp08-invoicing"
   const foundation = name === "auth-and-tenant-isolation" && scope === "wp01-foundation"
-  if (!catalog && !documents && !review && !procurement && !foundation)
+  if (!catalog && !documents && !review && !procurement && !receiving && !invoicing && !foundation)
     throw new Error("No implemented checks for requested scope")
   const out = join(root, "artifacts/verify", name)
   mkdirSync(out, { recursive: true })
@@ -221,6 +225,49 @@ for (const [name, scope] of scopes) {
         assert(existsSync(p) && read(p).length > 50, "Missing WP07 evidence log: " + fn)
       }
       await new Promise((done) => setTimeout(done, 65000))
+    } else if (receiving) {
+      execFileSync(
+        "uv",
+        [
+          "run",
+          "--frozen",
+          "--project",
+          "services/ai",
+          "pytest",
+          "-v",
+          "-k",
+          "test_at21 or test_at23",
+          "tests/integration/test_wp08_receiving_inventory_invoicing.py",
+        ],
+        { windowsHide: true, stdio: "inherit", env },
+      )
+      for (const fn of [
+        "at21-at22-receiving-and-over-receipt.log",
+        "at23-at24-inventory-lots-and-sod.log",
+      ]) {
+        const p = join(root, "artifacts/wp08", fn)
+        assert(existsSync(p) && read(p).length > 50, "Missing WP08 evidence log: " + fn)
+      }
+      await new Promise((done) => setTimeout(done, 65000))
+    } else if (invoicing) {
+      execFileSync(
+        "uv",
+        [
+          "run",
+          "--frozen",
+          "--project",
+          "services/ai",
+          "pytest",
+          "-v",
+          "-k",
+          "test_at15_invoice",
+          "tests/integration/test_wp08_receiving_inventory_invoicing.py",
+        ],
+        { windowsHide: true, stdio: "inherit", env },
+      )
+      const p = join(root, "artifacts/wp08", "at15-at25-at26-at27-at01-reconcile-and-rls.log")
+      assert(existsSync(p) && read(p).length > 50, "Missing WP08 evidence log: at15-at25-at26-at27-at01-reconcile-and-rls.log")
+      await new Promise((done) => setTimeout(done, 65000))
     } else {
       execFileSync(
         win ? "py" : "python3",
@@ -261,9 +308,13 @@ for (const [name, scope] of scopes) {
           ? "AT-12, AT-13, INV-14, AT-14, AT-15, AT-36 and AT-01 HITL review center, zero-override, correction, apply and 43 FORCE RLS assertions"
           : procurement
             ? "AT-15..AT-20 and AT-01 procurement, split sourcing, concurrent allocation, SoD 2-step approvals, invalidation, simulated dispatch and 52 FORCE RLS assertions"
-            : catalog
-              ? "AT-02, AT-03, AT-16, AT-35 catalog & WP05 index API and SQL assertions"
-              : "AT-01, AT-36, AT-39, INV-04, INV-10 API and SQL assertions",
+            : receiving
+              ? "AT-21..AT-24 and AT-01 receiving, over-receipt guard, lot inventory ledger, SoD adjustments/returns and 63 FORCE RLS assertions"
+              : invoicing
+                ? "AT-15, AT-25..AT-27 and AT-01 3-way invoice reconciliation, non-waivable blockers, PO close and 63 FORCE RLS assertions"
+                : catalog
+                  ? "AT-02, AT-03, AT-16, AT-35 catalog & WP05 index API and SQL assertions"
+                  : "AT-01, AT-36, AT-39, INV-04, INV-10 API and SQL assertions",
       status: "passed",
       ms: Date.now() - now,
     })
@@ -274,9 +325,13 @@ for (const [name, scope] of scopes) {
         ? reviewJourney
         : procurement
           ? procurementJourney
-          : catalog
-            ? catalogJourney
-            : journey
+          : receiving
+            ? receivingJourney
+            : invoicing
+              ? invoicingJourney
+              : catalog
+                ? catalogJourney
+                : journey
     const observed = await runJourney(out, values.locale, !!values.headed, steps)
     Object.assign(results, { axe: observed.scans, consoleErrors: observed.errors, status: "passed" })
     console.log(scope + " passed.", pending.length, "deferred assertions.")

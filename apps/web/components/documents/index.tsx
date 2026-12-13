@@ -594,6 +594,9 @@ function DocumentDetailView({ id }: { id: string }) {
                     const leadRaw = String(fd.get("leadDays") ?? "").trim()
                     const warehouseId = String(fd.get("warehouseId") ?? "").trim()
                     const needByDate = String(fd.get("needByDate") ?? "").trim()
+                    const poId = String(fd.get("poId") ?? "").trim()
+                    const invoiceNo = String(fd.get("invoiceNo") ?? "").trim()
+                    const invoiceDate = String(fd.get("invoiceDate") ?? "").trim()
                     const result = await saveApply<DocumentApplyResult>({
                       path: "documents/" + doc.id + "/apply",
                       version: doc.version,
@@ -604,6 +607,9 @@ function DocumentDetailView({ id }: { id: string }) {
                         leadDays: leadRaw ? Number(leadRaw) : null,
                         warehouseId: warehouseId || null,
                         needByDate: needByDate || null,
+                        poId: poId || null,
+                        invoiceNo: invoiceNo || null,
+                        invoiceDate: invoiceDate || null,
                       },
                     })
                     if (result) {
@@ -644,6 +650,22 @@ function DocumentDetailView({ id }: { id: string }) {
                       <label className="field">
                         {t("Need-by date (optional)", "Ngày cần hàng (tùy chọn)")}
                         <input type="date" name="needByDate" disabled={applying} />
+                      </label>
+                    </div>
+                  )}
+                  {doc.declaredType === "SUPPLIER_INVOICE" && (
+                    <div className="fields">
+                      <label className="field">
+                        {t("Invoice number", "Số hóa đơn")}
+                        <input name="invoiceNo" required maxLength={80} disabled={applying} />
+                      </label>
+                      <label className="field">
+                        {t("Invoice date", "Ngày hóa đơn")}
+                        <input type="date" name="invoiceDate" required disabled={applying} />
+                      </label>
+                      <label className="field">
+                        {t("Purchase order ID (optional)", "Mã PO liên kết (tùy chọn)")}
+                        <input name="poId" maxLength={64} placeholder="UUID" disabled={applying} />
                       </label>
                     </div>
                   )}

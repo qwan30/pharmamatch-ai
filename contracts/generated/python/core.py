@@ -3633,6 +3633,28 @@ class Client:
         with urlopen(request, timeout=10) as response:
             return json.load(response)
 
+    def cancelGoodsReceipt(
+        self,
+        receiptId: str,
+        body: ProcurementReasonInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/goods-receipts/{receiptId}/cancel".replace(
+            "{receiptId}", quote(receiptId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
     def postGoodsReceipt(
         self,
         receiptId: str,

@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"pharmamatch/core/internal/events"
+	"pharmamatch/core/internal/invoicing"
 	"pharmamatch/core/internal/outbox"
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
@@ -27,6 +28,9 @@ type DocumentApplyInput struct {
 	LeadDays    *int32  `json:"leadDays"`
 	WarehouseID *string `json:"warehouseId"`
 	NeedByDate  *string `json:"needByDate"`
+	PoID        *string `json:"poId"`
+	InvoiceNo   *string `json:"invoiceNo"`
+	InvoiceDate *string `json:"invoiceDate"`
 }
 
 type DocumentApplyResultView struct {
@@ -39,6 +43,7 @@ type DocumentApplyResultView struct {
 	UpdatedOfferIDs          []string `json:"updatedOfferIds"`
 	AlreadyApplied           bool     `json:"alreadyApplied"`
 	CreatedPurchaseRequestID *string  `json:"createdPurchaseRequestId,omitempty"`
+	CreatedInvoiceID         *string  `json:"createdInvoiceId,omitempty"`
 }
 
 func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, traceparent string) (command.Result, []events.Event, error) {
@@ -80,11 +85,17 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 				excludedCount++
 			}
 		}
-		var existingPRID *string
+		var existingPRID, existingInvID *string
 		if doc.DeclaredType == "PURCHASE_LIST" {
 			if prRow, perr := tx.Queries().GetPurchaseRequestBySourceDocument(ctx, pgUUIDFromStr(doc.ID)); perr == nil {
 				pid := prRow.ID
 				existingPRID = &pid
+			}
+		}
+		if doc.DeclaredType == "SUPPLIER_INVOICE" {
+			if invRow, ierr := tx.Queries().GetSupplierInvoiceBySourceDocument(ctx, pgUUIDFromStr(doc.ID)); ierr == nil {
+				iid := invRow.ID
+				existingInvID = &iid
 			}
 		}
 		res, ierr := command.Item(doc.ID, doc.Version, DocumentApplyResultView{
@@ -97,6 +108,7 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 			UpdatedOfferIDs:          []string{},
 			AlreadyApplied:           true,
 			CreatedPurchaseRequestID: existingPRID,
+			CreatedInvoiceID:         existingInvID,
 		})
 		return res, nil, ierr
 	}
@@ -132,7 +144,7 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 
 	createdOfferIDs := []string{}
 	updatedOfferIDs := []string{}
-	var createdPurchaseRequestID *string
+	var createdPurchaseRequestID, createdInvoiceID *string
 
 	if doc.DeclaredType == "SUPPLIER_QUOTE" {
 		if !doc.SupplierID.Valid {
@@ -324,6 +336,38 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 		createdPurchaseRequestID = &prID
 	}
 
+	if doc.DeclaredType == "SUPPLIER_INVOICE" {
+		if !doc.SupplierID.Valid {
+			return command.Result{}, nil, command.Problem("SUPPLIER_REQUIRED", 422)
+		}
+		invLines := make([]invoicing.DocumentInvoiceLine, 0, len(matchedRows))
+		for _, row := range matchedRows {
+			qty := int32(1)
+			if row.QtyPacks.Valid && row.QtyPacks.Int32 > 0 {
+				qty = row.QtyPacks.Int32
+			}
+			price := int64(0)
+			if row.UnitPriceVnd.Valid && row.UnitPriceVnd.Int64 >= 0 {
+				price = row.UnitPriceVnd.Int64
+			}
+			taxBps := int32(0)
+			if row.TaxBps.Valid && row.TaxBps.Int32 >= 0 && row.TaxBps.Int32 <= 10000 {
+				taxBps = row.TaxBps.Int32
+			}
+			invLines = append(invLines, invoicing.DocumentInvoiceLine{
+				SkuID:        uuidVal(row.SelectedSkuID),
+				BilledPacks:  qty,
+				UnitPriceVnd: price,
+				TaxBps:       taxBps,
+			})
+		}
+		invID, ierr := invoicing.CreateSupplierInvoiceFromDocument(ctx, tx, req.Actor, doc.ID, uuidVal(doc.SupplierID), in.PoID, in.InvoiceNo, in.InvoiceDate, invLines)
+		if ierr != nil {
+			return command.Result{}, nil, ierr
+		}
+		createdInvoiceID = &invID
+	}
+
 	updDoc, err := tx.Queries().UpdateDocumentStatus(ctx, q.UpdateDocumentStatusParams{
 		Status:          "APPLIED",
 		RejectionReason: pgtype.Text{},
@@ -355,6 +399,7 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 		UpdatedOfferIDs:          updatedOfferIDs,
 		AlreadyApplied:           false,
 		CreatedPurchaseRequestID: createdPurchaseRequestID,
+		CreatedInvoiceID:         createdInvoiceID,
 	})
 	return res, []events.Event{outbox.ToSSEEvent(obRow)}, err
 }

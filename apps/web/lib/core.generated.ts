@@ -2139,6 +2139,13 @@ export class Client {
     const headers=new Headers(options.headers)
     return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
   }
+  cancelGoodsReceipt(receiptId:string, body:ProcurementReasonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/goods-receipts/${encodeURIComponent(receiptId)}/cancel`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
   postGoodsReceipt(receiptId:string, body:PostGoodsReceiptInput, options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/goods-receipts/${encodeURIComponent(receiptId)}/post`)
     if(options.query) url.search=options.query.toString()

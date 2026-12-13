@@ -1,0 +1,37 @@
+.fulfill-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.fulfill-filters .search-control {
+  flex: 1 1 260px;
+  max-width: 420px;
+  border-color: var(--input);
+}
+.fulfill-select {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+}
+.fulfill-mono {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.fulfill-lines {
+  display: grid;
+  gap: 10px;
+}
+.fulfill-line-card {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+  display: grid;
+  gap: 8px;
+}

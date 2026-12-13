@@ -24,6 +24,7 @@ const Catalog = dynamic(() => import("./catalog"))
 const Documents = dynamic(() => import("./documents"))
 const Review = dynamic(() => import("./review"))
 const Procurement = dynamic(() => import("./procurement"))
+const Fulfillment = dynamic(() => import("./fulfillment"))
 const Operations = dynamic(() => import("./operations"))
 const Purchasing = dynamic(() => import("@/features/purchasing"))
 const Insights = dynamic(() => import("@/features/insights"))
@@ -170,6 +171,9 @@ function Provider() {
               url.startsWith("purchase-requests") ||
               url.startsWith("purchase-orders") ||
               url.startsWith("approvals") ||
+              url.startsWith("goods-receipts") ||
+              url.startsWith("inventory/") ||
+              url.startsWith("invoices") ||
               url.startsWith("jobs") ||
               url.startsWith("offers") ||
               url.startsWith("ai/usage") ||
@@ -196,6 +200,10 @@ function Provider() {
       "purchase_order.submitted.v1",
       "purchase_order.approved.v1",
       "purchase_order.dispatched.v1",
+      "purchase_order.closed.v1",
+      "goods_receipt.posted.v1",
+      "inventory.adjustment_approved.v1",
+      "supplier_invoice.reconciled.v1",
       "job.dead_lettered.v1",
     ]) {
       events.addEventListener(type, listener)
@@ -474,6 +482,10 @@ function Provider() {
         <Shell>
           <Procurement key={w.id + path} />
         </Shell>
+      ) : !session.demo && /^\/(receipts|receiving|inventory|invoices)(\/|$)/.test(path) ? (
+        <Shell>
+          <Fulfillment key={w.id + path} />
+        </Shell>
       ) : !session.demo && /^\/operations\/jobs(\/|$)/.test(path) ? (
         <Shell>
           <Operations key={w.id + path} />
@@ -519,6 +531,23 @@ function Provider() {
                 w.permissions?.some((p) => p === "po.approve" || p === "procurement.approve")) && (
                 <Button variant="outline" asChild>
                   <Link href="/approvals">{t("Approvals", "Phê duyệt")}</Link>
+                </Button>
+              )}
+              {(actor.roles.some((r) => ["Admin", "Warehouse", "Buyer", "Approver", "Finance", "Auditor"].includes(r)) ||
+                w.permissions?.some((p) => p.startsWith("receiving.") || p.startsWith("inventory."))) && (
+                <>
+                  <Button variant="outline" asChild>
+                    <Link href="/receipts">{t("Receipts", "Phiếu nhập")}</Link>
+                  </Button>
+                  <Button variant="outline" asChild>
+                    <Link href="/inventory">{t("Inventory", "Tồn kho")}</Link>
+                  </Button>
+                </>
+              )}
+              {(actor.roles.some((r) => ["Admin", "Finance", "Buyer", "Auditor"].includes(r)) ||
+                w.permissions?.some((p) => p.startsWith("invoice."))) && (
+                <Button variant="outline" asChild>
+                  <Link href="/invoices">{t("Invoices", "Hóa đơn")}</Link>
                 </Button>
               )}
               {(w.permissions?.includes("job.inspect") || w.permissions?.includes("job.retry")) && (

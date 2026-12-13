@@ -393,6 +393,13 @@ type ApprovalQueueItemView struct {
 	BlockReason        *string `json:"blockReason"`
 }
 
+type PurchaseOrderCloseResultView struct {
+	PurchaseOrder        PurchaseOrderView `json:"purchaseOrder"`
+	ReceivedPacks        int64             `json:"receivedPacks"`
+	AcceptedInvoiceCount int64             `json:"acceptedInvoiceCount"`
+	BlockingReasons      []string          `json:"blockingReasons"`
+}
+
 // SimulationSupplierAdapter is the sole supplier dispatch adapter; it never performs external network calls or payments.
 type SimulationSupplierAdapter struct{}
 
@@ -451,6 +458,8 @@ func Run(ctx context.Context, tx *db.TenantTx, req command.Request, traceparent 
 	case "cancelPurchaseOrder":
 		res, err := cancelPurchaseOrder(ctx, tx, req)
 		return res, nil, err
+	case "closePurchaseOrder":
+		return closePurchaseOrder(ctx, tx, req, traceparent)
 	case "listPendingApprovals":
 		res, err := listPendingApprovals(ctx, tx, req)
 		return res, nil, err

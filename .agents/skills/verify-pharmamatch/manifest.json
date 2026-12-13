@@ -4,14 +4,18 @@
     "catalog-and-indexing",
     "document-ingestion-ocr",
     "entity-resolution-review",
-    "procurement-sourcing-approvals"
+    "procurement-sourcing-approvals",
+    "receiving-lots-inventory",
+    "three-way-invoice-reconcile"
   ],
   "scopes": {
     "auth-and-tenant-isolation": "wp01-foundation",
     "catalog-and-indexing": "wp05-index",
     "document-ingestion-ocr": "full",
     "entity-resolution-review": "wp06-review",
-    "procurement-sourcing-approvals": "wp07-procurement"
+    "procurement-sourcing-approvals": "wp07-procurement",
+    "receiving-lots-inventory": "wp08-receiving",
+    "three-way-invoice-reconcile": "wp08-invoicing"
   },
   "full_ready": false
 }
