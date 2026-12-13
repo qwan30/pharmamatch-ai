@@ -57,6 +57,13 @@ operations = {
     "/documents/{documentId}/pages/{pageNo}/image-url": "get",
     "/documents/{documentId}/matches": "get",
     "/documents/{documentId}/rematch": "post",
+    "/documents/{documentId}/apply": "post",
+    "/review/tasks": "get",
+    "/review/tasks/{taskId}": "get",
+    "/review/tasks/{taskId}/claim": "post",
+    "/review/tasks/{taskId}/release": "post",
+    "/review/tasks/{taskId}/correct": "post",
+    "/review/tasks/{taskId}/decide": "post",
     "/catalog/index/status": "get",
     "/catalog/index/rebuild": "post",
     "/ai/usage": "get",
@@ -427,6 +434,65 @@ class ContractTests(unittest.TestCase):
                 if exp[g] == "CONFLICT":
                     seen_conflicts.add(g)
         self.assertTrue({f"G{i:02d}" for i in range(1, 11)} <= seen_conflicts)
+
+    def test_wp06_events_and_zero_override(self):
+        uid = "11111111-1111-4111-8111-111111111111"
+        trace = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        events = {
+            "review.task.decided.v1": (
+                "REVIEW_TASK",
+                {
+                    "task_id": uid,
+                    "document_id": uid,
+                    "row_id": uid,
+                    "decision": "CONFIRM_MATCH",
+                    "selected_sku_id": uid,
+                },
+            ),
+            "document.applied.v1": (
+                "DOCUMENT",
+                {
+                    "document_id": uid,
+                    "declared_type": "SUPPLIER_QUOTE",
+                    "applied_row_count": 3,
+                    "excluded_row_count": 1,
+                },
+            ),
+        }
+        for name, (agg_type, data) in events.items():
+            schema = json.loads(
+                (root / "contracts/events" / (name + ".json")).read_text(
+                    encoding="utf-8"
+                )
+            )
+            Draft202012Validator.check_schema(schema)
+            validator = Draft202012Validator(
+                schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+            )
+            payload = {
+                "event_id": uid,
+                "event_type": name,
+                "schema_version": 1,
+                "tenant_id": uid,
+                "aggregate_type": agg_type,
+                "aggregate_id": uid,
+                "aggregate_version": 1,
+                "occurred_at": "2026-12-13T00:00:00Z",
+                "traceparent": trace,
+                "data": data,
+            }
+            validator.validate(payload)
+            self.assertFalse(validator.is_valid({**payload, "unexpected": True}))
+
+        core = json.loads(
+            (root / "contracts/openapi/core.yaml").read_text(encoding="utf-8")
+        )
+        decision_enum = core["components"]["schemas"]["ReviewDecisionInput"][
+            "properties"
+        ]["decision"]["enum"]
+        self.assertEqual(
+            set(decision_enum), {"CONFIRM_MATCH", "EXCLUDE_ROW", "ESCALATE"}
+        )
 
     def test_foundation(self):
         expected_map = {

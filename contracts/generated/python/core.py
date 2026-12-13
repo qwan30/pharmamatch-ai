@@ -843,6 +843,123 @@ class CatalogIndexStatus(TypedDict):
     rerankerModel: str
 
 
+class ReviewTask(TypedDict):
+    id: str
+    version: int
+    documentId: str
+    documentFilename: str
+    rowId: str
+    rowRevisionId: str
+    sourceRowKey: str
+    status: str
+    priority: int
+    reasonCodes: list[str]
+    claimedBy: str | None
+    claimedByName: str | None
+    leaseUntil: str | None
+    selectedSkuId: str | None
+    selectedSkuRevisionId: str | None
+    exclusionCode: str | None
+    resolutionReason: str | None
+    resolvedBy: str | None
+    resolvedAt: str | None
+    createdAt: str
+    updatedAt: str
+
+
+class ReviewAction(TypedDict):
+    id: str
+    taskId: str
+    actorId: str
+    actionType: str
+    rowRevisionId: str | None
+    selectedSkuId: str | None
+    reason: str
+    metadata: dict[str, object]
+    createdAt: str
+
+
+class ReviewTaskDetail(TypedDict):
+    task: ReviewTask
+    document: Document
+    row: ExtractedRow
+    revisions: list[ExtractedRow]
+    evidenceAnchors: list[EvidenceAnchor]
+    matchCandidates: list[MatchCandidate]
+    actions: list[ReviewAction]
+
+
+class ReviewClaimInput(TypedDict):
+    leaseMinutes: NotRequired[int]
+
+
+class ReviewActionReasonInput(TypedDict):
+    reason: str
+
+
+class RowCorrectionInput(TypedDict):
+    rawName: NotRequired[str | None]
+    normalizedName: NotRequired[str | None]
+    supplierSku: NotRequired[str | None]
+    barcode: NotRequired[str | None]
+    brand: NotRequired[str | None]
+    ingredientsRaw: NotRequired[list[str]]
+    strengthRaw: NotRequired[list[str]]
+    dosageForm: NotRequired[str | None]
+    route: NotRequired[str | None]
+    releaseType: NotRequired[str | None]
+    manufacturer: NotRequired[str | None]
+    packRaw: NotRequired[str | None]
+    qtyPacks: NotRequired[int | None]
+    orderUnit: NotRequired[str | None]
+    unitPriceVnd: NotRequired[str | None]
+    priceBasis: NotRequired[str | None]
+    taxBps: NotRequired[int | None]
+    evidenceIds: NotRequired[list[str]]
+    reason: str
+    triggerRematch: bool
+
+
+class RowCorrectionResult(TypedDict):
+    task: ReviewTask
+    row: ExtractedRow
+    rematchJobId: str | None
+
+
+class ReviewDecisionInput(TypedDict):
+    decision: str
+    skuId: NotRequired[str | None]
+    exclusionCode: NotRequired[str | None]
+    reason: str
+
+
+class ReviewDecisionResult(TypedDict):
+    task: ReviewTask
+    documentStatus: str
+    decision: str
+    selectedSkuId: str | None
+    selectedSkuRevisionId: str | None
+    failedGates: list[str]
+
+
+class DocumentApplyInput(TypedDict):
+    reason: str
+    validFrom: NotRequired[str | None]
+    validTo: NotRequired[str | None]
+    leadDays: NotRequired[int | None]
+
+
+class DocumentApplyResult(TypedDict):
+    documentId: str
+    documentStatus: str
+    declaredType: str
+    appliedRowCount: int
+    excludedRowCount: int
+    createdOfferIds: list[str]
+    updatedOfferIds: list[str]
+    alreadyApplied: bool
+
+
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
@@ -2258,6 +2375,155 @@ class Client:
         query: dict[str, str] | None = None,
     ):
         path = "/api/v1/catalog/index/rebuild"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listReviewTasks(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/review/tasks"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getReviewTask(
+        self,
+        taskId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/review/tasks/{taskId}".replace(
+            "{taskId}", quote(taskId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def claimReviewTask(
+        self,
+        taskId: str,
+        body: ReviewClaimInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/review/tasks/{taskId}/claim".replace(
+            "{taskId}", quote(taskId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def releaseReviewTask(
+        self,
+        taskId: str,
+        body: ReviewActionReasonInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/review/tasks/{taskId}/release".replace(
+            "{taskId}", quote(taskId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def correctReviewRow(
+        self,
+        taskId: str,
+        body: RowCorrectionInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/review/tasks/{taskId}/correct".replace(
+            "{taskId}", quote(taskId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def decideReviewTask(
+        self,
+        taskId: str,
+        body: ReviewDecisionInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/review/tasks/{taskId}/decide".replace(
+            "{taskId}", quote(taskId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def applyDocument(
+        self,
+        documentId: str,
+        body: DocumentApplyInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/documents/{documentId}/apply".replace(
+            "{documentId}", quote(documentId, safe="")
+        )
         url = self.base + path + ("?" + urlencode(query) if query else "")
         data = json.dumps(body).encode()
         request = Request(

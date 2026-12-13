@@ -755,6 +755,112 @@ export type CatalogIndexStatus = {
   sparseModel: string
   rerankerModel: string
 }
+export type ReviewTask = {
+  id: string
+  version: number
+  documentId: string
+  documentFilename: string
+  rowId: string
+  rowRevisionId: string
+  sourceRowKey: string
+  status: string
+  priority: number
+  reasonCodes: Array<string>
+  claimedBy: string | null
+  claimedByName: string | null
+  leaseUntil: string | null
+  selectedSkuId: string | null
+  selectedSkuRevisionId: string | null
+  exclusionCode: string | null
+  resolutionReason: string | null
+  resolvedBy: string | null
+  resolvedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+export type ReviewAction = {
+  id: string
+  taskId: string
+  actorId: string
+  actionType: string
+  rowRevisionId: string | null
+  selectedSkuId: string | null
+  reason: string
+  metadata: Record<string, unknown>
+  createdAt: string
+}
+export type ReviewTaskDetail = {
+  task: ReviewTask
+  document: Document
+  row: ExtractedRow
+  revisions: Array<ExtractedRow>
+  evidenceAnchors: Array<EvidenceAnchor>
+  matchCandidates: Array<MatchCandidate>
+  actions: Array<ReviewAction>
+}
+export type ReviewClaimInput = {
+  leaseMinutes?: number
+}
+export type ReviewActionReasonInput = {
+  reason: string
+}
+export type RowCorrectionInput = {
+  rawName?: string | null
+  normalizedName?: string | null
+  supplierSku?: string | null
+  barcode?: string | null
+  brand?: string | null
+  ingredientsRaw?: Array<string>
+  strengthRaw?: Array<string>
+  dosageForm?: string | null
+  route?: string | null
+  releaseType?: string | null
+  manufacturer?: string | null
+  packRaw?: string | null
+  qtyPacks?: number | null
+  orderUnit?: string | null
+  unitPriceVnd?: string | null
+  priceBasis?: string | null
+  taxBps?: number | null
+  evidenceIds?: Array<string>
+  reason: string
+  triggerRematch: boolean
+}
+export type RowCorrectionResult = {
+  task: ReviewTask
+  row: ExtractedRow
+  rematchJobId: string | null
+}
+export type ReviewDecisionInput = {
+  decision: string
+  skuId?: string | null
+  exclusionCode?: string | null
+  reason: string
+}
+export type ReviewDecisionResult = {
+  task: ReviewTask
+  documentStatus: string
+  decision: string
+  selectedSkuId: string | null
+  selectedSkuRevisionId: string | null
+  failedGates: Array<string>
+}
+export type DocumentApplyInput = {
+  reason: string
+  validFrom?: string | null
+  validTo?: string | null
+  leadDays?: number | null
+}
+export type DocumentApplyResult = {
+  documentId: string
+  documentStatus: string
+  declaredType: string
+  appliedRowCount: number
+  excludedRowCount: number
+  createdOfferIds: Array<string>
+  updatedOfferIds: Array<string>
+  alreadyApplied: boolean
+}
 export class Client {
   constructor(private base: string) {}
   getProfile(options:Options={}) {
@@ -1227,6 +1333,53 @@ export class Client {
   }
   rebuildCatalogIndex(body:IndexRebuildInput, options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/index/rebuild`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listReviewTasks(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/review/tasks`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  getReviewTask(taskId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/review/tasks/${encodeURIComponent(taskId)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  claimReviewTask(taskId:string, body:ReviewClaimInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/review/tasks/${encodeURIComponent(taskId)}/claim`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  releaseReviewTask(taskId:string, body:ReviewActionReasonInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/review/tasks/${encodeURIComponent(taskId)}/release`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  correctReviewRow(taskId:string, body:RowCorrectionInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/review/tasks/${encodeURIComponent(taskId)}/correct`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  decideReviewTask(taskId:string, body:ReviewDecisionInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/review/tasks/${encodeURIComponent(taskId)}/decide`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  applyDocument(documentId:string, body:DocumentApplyInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/${encodeURIComponent(documentId)}/apply`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     headers.set("Content-Type","application/json")

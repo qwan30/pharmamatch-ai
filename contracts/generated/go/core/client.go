@@ -769,6 +769,112 @@ type CatalogIndexStatus struct {
 	SparseModel        string  `json:"sparseModel"`
 	RerankerModel      string  `json:"rerankerModel"`
 }
+type ReviewTask struct {
+	Id                    string   `json:"id"`
+	Version               int64    `json:"version"`
+	DocumentId            string   `json:"documentId"`
+	DocumentFilename      string   `json:"documentFilename"`
+	RowId                 string   `json:"rowId"`
+	RowRevisionId         string   `json:"rowRevisionId"`
+	SourceRowKey          string   `json:"sourceRowKey"`
+	Status                string   `json:"status"`
+	Priority              int64    `json:"priority"`
+	ReasonCodes           []string `json:"reasonCodes"`
+	ClaimedBy             *string  `json:"claimedBy"`
+	ClaimedByName         *string  `json:"claimedByName"`
+	LeaseUntil            *string  `json:"leaseUntil"`
+	SelectedSkuId         *string  `json:"selectedSkuId"`
+	SelectedSkuRevisionId *string  `json:"selectedSkuRevisionId"`
+	ExclusionCode         *string  `json:"exclusionCode"`
+	ResolutionReason      *string  `json:"resolutionReason"`
+	ResolvedBy            *string  `json:"resolvedBy"`
+	ResolvedAt            *string  `json:"resolvedAt"`
+	CreatedAt             string   `json:"createdAt"`
+	UpdatedAt             string   `json:"updatedAt"`
+}
+type ReviewAction struct {
+	Id            string         `json:"id"`
+	TaskId        string         `json:"taskId"`
+	ActorId       string         `json:"actorId"`
+	ActionType    string         `json:"actionType"`
+	RowRevisionId *string        `json:"rowRevisionId"`
+	SelectedSkuId *string        `json:"selectedSkuId"`
+	Reason        string         `json:"reason"`
+	Metadata      map[string]any `json:"metadata"`
+	CreatedAt     string         `json:"createdAt"`
+}
+type ReviewTaskDetail struct {
+	Task            ReviewTask       `json:"task"`
+	Document        Document         `json:"document"`
+	Row             ExtractedRow     `json:"row"`
+	Revisions       []ExtractedRow   `json:"revisions"`
+	EvidenceAnchors []EvidenceAnchor `json:"evidenceAnchors"`
+	MatchCandidates []MatchCandidate `json:"matchCandidates"`
+	Actions         []ReviewAction   `json:"actions"`
+}
+type ReviewClaimInput struct {
+	LeaseMinutes int64 `json:"leaseMinutes,omitempty"`
+}
+type ReviewActionReasonInput struct {
+	Reason string `json:"reason"`
+}
+type RowCorrectionInput struct {
+	RawName        *string  `json:"rawName,omitempty"`
+	NormalizedName *string  `json:"normalizedName,omitempty"`
+	SupplierSku    *string  `json:"supplierSku,omitempty"`
+	Barcode        *string  `json:"barcode,omitempty"`
+	Brand          *string  `json:"brand,omitempty"`
+	IngredientsRaw []string `json:"ingredientsRaw,omitempty"`
+	StrengthRaw    []string `json:"strengthRaw,omitempty"`
+	DosageForm     *string  `json:"dosageForm,omitempty"`
+	Route          *string  `json:"route,omitempty"`
+	ReleaseType    *string  `json:"releaseType,omitempty"`
+	Manufacturer   *string  `json:"manufacturer,omitempty"`
+	PackRaw        *string  `json:"packRaw,omitempty"`
+	QtyPacks       *int64   `json:"qtyPacks,omitempty"`
+	OrderUnit      *string  `json:"orderUnit,omitempty"`
+	UnitPriceVnd   *string  `json:"unitPriceVnd,omitempty"`
+	PriceBasis     *string  `json:"priceBasis,omitempty"`
+	TaxBps         *int64   `json:"taxBps,omitempty"`
+	EvidenceIds    []string `json:"evidenceIds,omitempty"`
+	Reason         string   `json:"reason"`
+	TriggerRematch bool     `json:"triggerRematch"`
+}
+type RowCorrectionResult struct {
+	Task         ReviewTask   `json:"task"`
+	Row          ExtractedRow `json:"row"`
+	RematchJobId *string      `json:"rematchJobId"`
+}
+type ReviewDecisionInput struct {
+	Decision      string  `json:"decision"`
+	SkuId         *string `json:"skuId,omitempty"`
+	ExclusionCode *string `json:"exclusionCode,omitempty"`
+	Reason        string  `json:"reason"`
+}
+type ReviewDecisionResult struct {
+	Task                  ReviewTask `json:"task"`
+	DocumentStatus        string     `json:"documentStatus"`
+	Decision              string     `json:"decision"`
+	SelectedSkuId         *string    `json:"selectedSkuId"`
+	SelectedSkuRevisionId *string    `json:"selectedSkuRevisionId"`
+	FailedGates           []string   `json:"failedGates"`
+}
+type DocumentApplyInput struct {
+	Reason    string  `json:"reason"`
+	ValidFrom *string `json:"validFrom,omitempty"`
+	ValidTo   *string `json:"validTo,omitempty"`
+	LeadDays  *int64  `json:"leadDays,omitempty"`
+}
+type DocumentApplyResult struct {
+	DocumentId       string   `json:"documentId"`
+	DocumentStatus   string   `json:"documentStatus"`
+	DeclaredType     string   `json:"declaredType"`
+	AppliedRowCount  int64    `json:"appliedRowCount"`
+	ExcludedRowCount int64    `json:"excludedRowCount"`
+	CreatedOfferIds  []string `json:"createdOfferIds"`
+	UpdatedOfferIds  []string `json:"updatedOfferIds"`
+	AlreadyApplied   bool     `json:"alreadyApplied"`
+}
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -2145,6 +2251,149 @@ func (c Client) GetCatalogIndexStatus(ctx context.Context, headers http.Header, 
 }
 func (c Client) RebuildCatalogIndex(ctx context.Context, body IndexRebuildInput, headers http.Header, query url.Values) (*http.Response, error) {
 	path := "/api/v1/catalog/index/rebuild"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListReviewTasks(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/review/tasks"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetReviewTask(ctx context.Context, taskId string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/review/tasks/{taskId}"
+	path = strings.Replace(path, "{taskId}", url.PathEscape(taskId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ClaimReviewTask(ctx context.Context, taskId string, body ReviewClaimInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/review/tasks/{taskId}/claim"
+	path = strings.Replace(path, "{taskId}", url.PathEscape(taskId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ReleaseReviewTask(ctx context.Context, taskId string, body ReviewActionReasonInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/review/tasks/{taskId}/release"
+	path = strings.Replace(path, "{taskId}", url.PathEscape(taskId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CorrectReviewRow(ctx context.Context, taskId string, body RowCorrectionInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/review/tasks/{taskId}/correct"
+	path = strings.Replace(path, "{taskId}", url.PathEscape(taskId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) DecideReviewTask(ctx context.Context, taskId string, body ReviewDecisionInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/review/tasks/{taskId}/decide"
+	path = strings.Replace(path, "{taskId}", url.PathEscape(taskId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ApplyDocument(ctx context.Context, documentId string, body DocumentApplyInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/documents/{documentId}/apply"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
