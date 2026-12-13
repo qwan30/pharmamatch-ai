@@ -92,6 +92,12 @@ export function servicePage(key: string, permissions?: string[]) {
   if (key === "settings") return true
   if (["catalog", "suppliers", "offers"].includes(key)) return !!permissions?.includes("catalog.read")
   if (key === "documents") return !!(permissions?.includes("document.read") || permissions?.includes("document.upload"))
+  if (key === "review")
+    return !!(
+      permissions?.includes("review.read") ||
+      permissions?.includes("review.decide") ||
+      permissions?.includes("review.apply")
+    )
   if (key === "operations/jobs") return !!(permissions?.includes("job.inspect") || permissions?.includes("job.retry"))
   return false
 }

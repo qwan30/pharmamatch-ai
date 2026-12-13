@@ -1,19 +1,20 @@
 "use client"
 import { useState } from "react"
 import Link from "next/link"
-import { ArrowUpRight, Download, FileText, ShieldAlert, UploadCloud } from "lucide-react"
+import { ArrowUpRight, CheckCircle2, ClipboardCheck, Download, FileText, ShieldAlert, UploadCloud } from "lucide-react"
 import { z } from "zod"
 import type {
   CapabilityDownload,
   Document,
+  DocumentApplyResult,
   DocumentDetail,
   DocumentExtracted,
   DocumentMatches,
   Supplier,
 } from "@/lib/core.generated"
 import { useApp } from "@/lib/app"
-import { Badge, Button, Empty, PageHeader, Search, Status, Tabs } from "@/components/ui"
-import { Feedback, Results, send, useDirectory, useList, useResource } from "@/components/catalog/api"
+import { Badge, Button, Empty, Modal, PageHeader, Search, Status, Tabs } from "@/components/ui"
+import { Feedback, Results, send, useDirectory, useList, useResource, useSave } from "@/components/catalog/api"
 import { Back, Confirm, Grid } from "@/components/catalog/shared"
 import { reason } from "@/components/catalog/reasons"
 import { UploadModal } from "./upload-modal"
@@ -287,6 +288,8 @@ function DocumentDetailView({ id }: { id: string }) {
   } = useApp()
   const [previewing, setPreviewing] = useState(false)
   const [previewError, setPreviewError] = useState<unknown>()
+  const [applyOpen, setApplyOpen] = useState(false)
+  const { save: saveApply, pending: applying, feedback: applyFeedback } = useSave()
 
   const query = useResource<DocumentDetail>("documents/" + id, {}, true, (state) => {
     const doc = state.state.data?.data.document
@@ -301,6 +304,8 @@ function DocumentDetailView({ id }: { id: string }) {
   const extractedQuery = useResource<DocumentExtracted>("documents/" + id + "/extracted", {}, hasExtraction)
   const matchesQuery = useResource<DocumentMatches>("documents/" + id + "/matches", {}, hasMatches)
   const canUpload = !!w.permissions?.includes("document.upload")
+  const canReview = !!(w.permissions?.includes("review.read") || w.permissions?.includes("review.decide"))
+  const canApply = !!w.permissions?.includes("review.apply") && !!doc && doc.status === "READY"
   const canInspectJobs = !!(w.permissions?.includes("job.inspect") || w.permissions?.includes("job.retry"))
   const canPreview = !!doc && !["UPLOADING", "QUARANTINED", "REJECTED"].includes(doc.status)
   const canCancel = canUpload && !!doc && ["UPLOADING", "QUARANTINED", "QUEUED", "PROCESSING"].includes(doc.status)
@@ -342,6 +347,20 @@ function DocumentDetailView({ id }: { id: string }) {
                 </span>
               }
             >
+              {canReview && doc.status === "NEEDS_REVIEW" && (
+                <Button variant="outline" asChild>
+                  <Link href={"/review?documentId=" + doc.id}>
+                    <ClipboardCheck />
+                    {t("Review queue", "Hàng đợi duyệt")}
+                  </Link>
+                </Button>
+              )}
+              {canApply && (
+                <Button variant="approve" onClick={() => setApplyOpen(true)}>
+                  <CheckCircle2 />
+                  {t("Apply document", "Áp dụng chứng từ")}
+                </Button>
+              )}
               {canPreview && (
                 <Button variant="outline" disabled={previewing} onClick={() => void openOriginal()}>
                   <Download />
@@ -558,6 +577,68 @@ function DocumentDetailView({ id }: { id: string }) {
                 }
               />
             </section>
+            {applyOpen && (
+              <Modal
+                open
+                onClose={() => !applying && setApplyOpen(false)}
+                title={t("Apply document", "Áp dụng chứng từ")}
+                description={doc.filename + " · " + declaredTypeLabel(doc.declaredType, t)}
+              >
+                <form
+                  className="stack"
+                  onSubmit={async (event) => {
+                    event.preventDefault()
+                    const fd = new FormData(event.currentTarget)
+                    const validFrom = String(fd.get("validFrom") ?? "").trim()
+                    const validTo = String(fd.get("validTo") ?? "").trim()
+                    const leadRaw = String(fd.get("leadDays") ?? "").trim()
+                    const result = await saveApply<DocumentApplyResult>({
+                      path: "documents/" + doc.id + "/apply",
+                      version: doc.version,
+                      body: {
+                        reason: String(fd.get("reason") ?? "").trim(),
+                        validFrom: validFrom || null,
+                        validTo: validTo || null,
+                        leadDays: leadRaw ? Number(leadRaw) : null,
+                      },
+                    })
+                    if (result) {
+                      setApplyOpen(false)
+                    }
+                  }}
+                >
+                  {doc.declaredType === "SUPPLIER_QUOTE" && (
+                    <div className="fields">
+                      <label className="field">
+                        {t("Valid from (optional)", "Hiệu lực từ (tùy chọn)")}
+                        <input type="date" name="validFrom" disabled={applying} />
+                      </label>
+                      <label className="field">
+                        {t("Valid to (optional)", "Hiệu lực đến (tùy chọn)")}
+                        <input type="date" name="validTo" disabled={applying} />
+                      </label>
+                      <label className="field">
+                        {t("Lead days (optional)", "Số ngày giao (tùy chọn)")}
+                        <input type="number" name="leadDays" min={0} max={365} disabled={applying} />
+                      </label>
+                    </div>
+                  )}
+                  <label className="field">
+                    {t("Reason", "Lý do")}
+                    <input name="reason" required maxLength={240} disabled={applying} />
+                  </label>
+                  {applyFeedback}
+                  <div className="actions">
+                    <Button variant="outline" disabled={applying} onClick={() => setApplyOpen(false)}>
+                      {t("Cancel", "Hủy")}
+                    </Button>
+                    <Button variant="approve" type="submit" disabled={applying}>
+                      {t("Confirm apply", "Xác nhận áp dụng")}
+                    </Button>
+                  </div>
+                </form>
+              </Modal>
+            )}
           </>
         )}
       </Results>

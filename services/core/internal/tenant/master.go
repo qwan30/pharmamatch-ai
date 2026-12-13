@@ -16,6 +16,7 @@ import (
 	"pharmamatch/core/internal/matching"
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
+	"pharmamatch/core/internal/review"
 	"pharmamatch/core/internal/supplier"
 )
 
@@ -71,6 +72,13 @@ var MasterRoutes = []Route{
 	{"GET", "/documents/{id}/preview-url", "getDocumentPreviewUrl", "document.read", "", 200, false},
 	{"POST", "/documents/{id}/cancel", "cancelDocument", "document.upload", "", 200, true},
 	{"POST", "/documents/{id}/retry", "retryDocument", "document.upload", "", 202, true},
+	{"POST", "/documents/{id}/apply", "applyDocument", "review.apply", "", 200, true},
+	{"GET", "/review/tasks", "listReviewTasks", "review.read", "status documentId assignedToMe q", 200, false},
+	{"GET", "/review/tasks/{id}", "getReviewTask", "review.read", "", 200, false},
+	{"POST", "/review/tasks/{id}/claim", "claimReviewTask", "review.decide", "", 200, true},
+	{"POST", "/review/tasks/{id}/release", "releaseReviewTask", "review.decide", "", 200, true},
+	{"POST", "/review/tasks/{id}/correct", "correctReviewRow", "review.decide", "", 200, true},
+	{"POST", "/review/tasks/{id}/decide", "decideReviewTask", "review.decide", "", 200, true},
 	{"GET", "/catalog/index/status", "getCatalogIndexStatus", "catalog.read", "", 200, false},
 	{"POST", "/catalog/index/rebuild", "rebuildCatalogIndex", "org.manage", "", 202, false},
 	{"GET", "/jobs", "listJobs", "job.inspect", "state stage entityId", 200, false},
@@ -89,6 +97,9 @@ func Master(op string) (Route, bool) {
 	return Route{}, false
 }
 func (m Route) Entity() string {
+	if strings.HasPrefix(m.Path, "/review/") {
+		return "review_task"
+	}
 	if strings.Contains(m.Path, "mappings") {
 		return "supplier_mapping"
 	}
@@ -103,6 +114,8 @@ func (r Request) master(ctx context.Context, t *db.TenantTx, after string, s *Se
 	req := command.Request{Operation: r.Operation, Actor: r.User.ID, ID: r.ID, MappingID: r.MappingID, Version: r.Version, Revision: r.Revision, Limit: r.Limit, After: after, Filters: url.Values(r.Filters), Body: r.Body}
 	route, _ := Master(r.Operation)
 	switch {
+	case strings.HasPrefix(route.Path, "/review/") || r.Operation == "applyDocument":
+		return review.Run(ctx, t, req, r.TraceID, r.Traceparent)
 	case r.Operation == "getDocumentMatches" || r.Operation == "rematchDocument" || r.Operation == "getCatalogIndexStatus" || r.Operation == "rebuildCatalogIndex":
 		return matching.Run(ctx, t, req, r.TraceID, r.Traceparent)
 	case strings.HasPrefix(route.Path, "/catalog/"):

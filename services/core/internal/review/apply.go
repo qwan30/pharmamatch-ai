@@ -1,0 +1,315 @@
+package review
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"pharmamatch/core/internal/events"
+	"pharmamatch/core/internal/outbox"
+	"pharmamatch/core/internal/platform/command"
+	"pharmamatch/core/internal/platform/db"
+	q "pharmamatch/core/internal/platform/db/queries"
+)
+
+type DocumentApplyInput struct {
+	Reason    string  `json:"reason"`
+	ValidFrom *string `json:"validFrom"`
+	ValidTo   *string `json:"validTo"`
+	LeadDays  *int32  `json:"leadDays"`
+}
+
+type DocumentApplyResultView struct {
+	DocumentID       string   `json:"documentId"`
+	DocumentStatus   string   `json:"documentStatus"`
+	DeclaredType     string   `json:"declaredType"`
+	AppliedRowCount  int64    `json:"appliedRowCount"`
+	ExcludedRowCount int64    `json:"excludedRowCount"`
+	CreatedOfferIDs  []string `json:"createdOfferIds"`
+	UpdatedOfferIDs  []string `json:"updatedOfferIds"`
+	AlreadyApplied   bool     `json:"alreadyApplied"`
+}
+
+func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, traceparent string) (command.Result, []events.Event, error) {
+	var in DocumentApplyInput
+	if err := command.Decode(req.Body, &in); err != nil {
+		return command.Result{}, nil, err
+	}
+	in.Reason = strings.TrimSpace(in.Reason)
+	if in.Reason == "" || utf8.RuneCountInString(in.Reason) > 500 {
+		return command.Result{}, nil, command.Problem("INVALID", 422)
+	}
+
+	doc, err := tx.Queries().GetDocumentForUpdate(ctx, req.ID)
+	if err != nil {
+		return command.Result{}, nil, err
+	}
+	if doc.Version != req.Version {
+		return command.Result{}, nil, command.Stale(doc.Version)
+	}
+
+	// Idempotent zero-duplicate replay on an already-APPLIED document.
+	if doc.Status == "APPLIED" {
+		existingOffers, oerr := tx.Queries().ListOfferIDsAppliedFromDocument(ctx, pgUUIDFromStr(doc.ID))
+		if oerr != nil {
+			return command.Result{}, nil, oerr
+		}
+		if existingOffers == nil {
+			existingOffers = []string{}
+		}
+		rows, rerr := tx.Queries().ListCurrentDocumentRowsForApply(ctx, doc.ID)
+		if rerr != nil {
+			return command.Result{}, nil, rerr
+		}
+		var appliedCount, excludedCount int64
+		for _, r := range rows {
+			if (r.Decision.String == "AUTO_MATCHED" || r.Decision.String == "MANUAL_MATCHED") && r.SelectedSkuID.Valid {
+				appliedCount++
+			} else if r.Decision.String == "EXCLUDED" || r.Disposition == "EXCLUDED" {
+				excludedCount++
+			}
+		}
+		res, ierr := command.Item(doc.ID, doc.Version, DocumentApplyResultView{
+			DocumentID:       doc.ID,
+			DocumentStatus:   doc.Status,
+			DeclaredType:     doc.DeclaredType,
+			AppliedRowCount:  appliedCount,
+			ExcludedRowCount: excludedCount,
+			CreatedOfferIDs:  existingOffers,
+			UpdatedOfferIDs:  []string{},
+			AlreadyApplied:   true,
+		})
+		return res, nil, ierr
+	}
+
+	if doc.Status != "READY" && doc.Status != "NEEDS_REVIEW" {
+		return command.Result{}, nil, command.Problem("INVALID_STATE", 409)
+	}
+
+	unresolved, err := tx.Queries().CountUnresolvedReviewTasksForDocument(ctx, doc.ID)
+	if err != nil {
+		return command.Result{}, nil, err
+	}
+	if unresolved > 0 {
+		return command.Result{}, nil, command.Problem("UNRESOLVED_REVIEW_TASKS", 422)
+	}
+
+	rows, err := tx.Queries().ListCurrentDocumentRowsForApply(ctx, doc.ID)
+	if err != nil {
+		return command.Result{}, nil, err
+	}
+	var matchedRows []q.ListCurrentDocumentRowsForApplyRow
+	var excludedCount int64
+	for _, r := range rows {
+		if (r.Decision.String == "AUTO_MATCHED" || r.Decision.String == "MANUAL_MATCHED") && r.SelectedSkuID.Valid && r.SelectedSkuRevisionID.Valid {
+			matchedRows = append(matchedRows, r)
+		} else if r.Decision.String == "EXCLUDED" || r.Disposition == "EXCLUDED" {
+			excludedCount++
+		}
+	}
+	if len(matchedRows) == 0 {
+		return command.Result{}, nil, command.Problem("ALL_ROWS_EXCLUDED", 422)
+	}
+
+	createdOfferIDs := []string{}
+	updatedOfferIDs := []string{}
+
+	if doc.DeclaredType == "SUPPLIER_QUOTE" {
+		if !doc.SupplierID.Valid {
+			return command.Result{}, nil, command.Problem("SUPPLIER_REQUIRED", 422)
+		}
+		supplierID := uuidVal(doc.SupplierID)
+		sup, serr := tx.Queries().GetSupplierLeadDays(ctx, supplierID)
+		if serr != nil {
+			return command.Result{}, nil, serr
+		}
+		if sup.Status != "ACTIVE" {
+			return command.Result{}, nil, command.Problem("SUPPLIER_INACTIVE", 409)
+		}
+
+		validFrom := time.Now().UTC().Truncate(24 * time.Hour)
+		if in.ValidFrom != nil && strings.TrimSpace(*in.ValidFrom) != "" {
+			parsed, perr := time.Parse(time.DateOnly, strings.TrimSpace(*in.ValidFrom))
+			if perr != nil {
+				return command.Result{}, nil, command.Problem("INVALID", 422)
+			}
+			validFrom = parsed
+		}
+		validTo := validFrom.AddDate(0, 0, 30)
+		if in.ValidTo != nil && strings.TrimSpace(*in.ValidTo) != "" {
+			parsed, perr := time.Parse(time.DateOnly, strings.TrimSpace(*in.ValidTo))
+			if perr != nil || parsed.Before(validFrom) {
+				return command.Result{}, nil, command.Problem("INVALID", 422)
+			}
+			validTo = parsed
+		}
+		leadDays := sup.LeadDays
+		if in.LeadDays != nil {
+			if *in.LeadDays < 0 || *in.LeadDays > 365 {
+				return command.Result{}, nil, command.Problem("INVALID", 422)
+			}
+			leadDays = *in.LeadDays
+		}
+
+		for _, row := range matchedRows {
+			skuID := uuidVal(row.SelectedSkuID)
+			sku, skerr := tx.Queries().GetCurrentSkuForGateEval(ctx, skuID)
+			if skerr != nil {
+				return command.Result{}, nil, skerr
+			}
+			if sku.Status != "ACTIVE" {
+				return command.Result{}, nil, command.Problem("SKU_INACTIVE", 409)
+			}
+			offerKey := strings.TrimSpace(textVal(row.SupplierSku))
+			if offerKey == "" {
+				offerKey = sku.SkuCode
+			}
+			if len(offerKey) > 160 {
+				offerKey = offerKey[:160]
+			}
+			priceVnd := int64(0)
+			if row.UnitPriceVnd.Valid && row.UnitPriceVnd.Int64 >= 0 {
+				priceVnd = row.UnitPriceVnd.Int64
+			}
+			taxBps := int32(0)
+			if row.TaxBps.Valid && row.TaxBps.Int32 >= 0 && row.TaxBps.Int32 <= 10000 {
+				taxBps = row.TaxBps.Int32
+			}
+			source := fmt.Sprintf("document:%s:row:%s", doc.ID, row.RowID)
+			if len(source) > 160 {
+				source = source[:160]
+			}
+
+			revID := uuid.NewString()
+			existing, ferr := tx.Queries().FindSupplierOfferByKey(ctx, q.FindSupplierOfferByKeyParams{
+				SupplierID: supplierID,
+				Upper:      offerKey,
+			})
+			switch {
+			case ferr == nil && existing.SkuID == sku.SkuID:
+				nextVer := existing.Version + 1
+				if _, uerr := tx.Queries().UpdateOffer(ctx, q.UpdateOfferParams{
+					CurrentRevisionID: revID,
+					Status:            "ACTIVE",
+					ID:                existing.ID,
+					Version:           existing.Version,
+				}); uerr != nil {
+					return command.Result{}, nil, uerr
+				}
+				if aerr := tx.Queries().AddOfferRevisionWithProvenance(ctx, q.AddOfferRevisionWithProvenanceParams{
+					ID:                    revID,
+					TenantID:              tx.ID(),
+					OfferID:               existing.ID,
+					RevisionNo:            nextVer,
+					SkuID:                 sku.SkuID,
+					SkuRevisionID:         sku.SkuRevisionID,
+					OrderUnit:             sku.OrderUnit,
+					BaseUnitsPerOrderPack: sku.BaseUnitsPerOrderPack,
+					PriceVndPerOrderPack:  priceVnd,
+					TaxBps:                taxBps,
+					DiscountVnd:           0,
+					ShippingVnd:           pgtype.Int8{},
+					Moq:                   1,
+					AvailableQtySnapshot:  row.QtyPacks,
+					ValidFrom:             pgtype.Date{Time: validFrom, Valid: true},
+					ValidTo:               pgtype.Date{Time: validTo, Valid: true},
+					LeadDays:              leadDays,
+					Source:                source,
+					CreatedBy:             req.Actor,
+					SourceDocumentID:      pgUUIDFromStr(doc.ID),
+					SourceRowID:           pgUUIDFromStr(row.RowID),
+				}); aerr != nil {
+					return command.Result{}, nil, aerr
+				}
+				updatedOfferIDs = append(updatedOfferIDs, existing.ID)
+			case errors.Is(ferr, pgx.ErrNoRows) || ferr == nil:
+				if ferr == nil {
+					offerKey = fmt.Sprintf("%s-%s", offerKey, sku.SkuCode)
+					if len(offerKey) > 160 {
+						offerKey = offerKey[:160]
+					}
+				}
+				offerID, aerr := tx.Queries().AddOffer(ctx, q.AddOfferParams{
+					TenantID:          tx.ID(),
+					SupplierID:        supplierID,
+					SkuID:             sku.SkuID,
+					OfferKey:          offerKey,
+					CurrentRevisionID: revID,
+					Status:            "ACTIVE",
+					CreatedBy:         req.Actor,
+				})
+				if aerr != nil {
+					return command.Result{}, nil, aerr
+				}
+				if rerr := tx.Queries().AddOfferRevisionWithProvenance(ctx, q.AddOfferRevisionWithProvenanceParams{
+					ID:                    revID,
+					TenantID:              tx.ID(),
+					OfferID:               offerID,
+					RevisionNo:            1,
+					SkuID:                 sku.SkuID,
+					SkuRevisionID:         sku.SkuRevisionID,
+					OrderUnit:             sku.OrderUnit,
+					BaseUnitsPerOrderPack: sku.BaseUnitsPerOrderPack,
+					PriceVndPerOrderPack:  priceVnd,
+					TaxBps:                taxBps,
+					DiscountVnd:           0,
+					ShippingVnd:           pgtype.Int8{},
+					Moq:                   1,
+					AvailableQtySnapshot:  row.QtyPacks,
+					ValidFrom:             pgtype.Date{Time: validFrom, Valid: true},
+					ValidTo:               pgtype.Date{Time: validTo, Valid: true},
+					LeadDays:              leadDays,
+					Source:                source,
+					CreatedBy:             req.Actor,
+					SourceDocumentID:      pgUUIDFromStr(doc.ID),
+					SourceRowID:           pgUUIDFromStr(row.RowID),
+				}); rerr != nil {
+					return command.Result{}, nil, rerr
+				}
+				createdOfferIDs = append(createdOfferIDs, offerID)
+			default:
+				return command.Result{}, nil, ferr
+			}
+		}
+	}
+
+	updDoc, err := tx.Queries().UpdateDocumentStatus(ctx, q.UpdateDocumentStatusParams{
+		Status:          "APPLIED",
+		RejectionReason: pgtype.Text{},
+		RetentionState:  "ACTIVE",
+		ID:              doc.ID,
+	})
+	if err != nil {
+		return command.Result{}, nil, err
+	}
+
+	tp := outbox.NormalizeTraceparent(traceparent)
+	obRow, err := outbox.Enqueue(ctx, tx, "document.applied.v1", "DOCUMENT", updDoc.ID, updDoc.Version, nil, nil, tp, map[string]any{
+		"document_id":        updDoc.ID,
+		"declared_type":      doc.DeclaredType,
+		"applied_row_count":  int64(len(matchedRows)),
+		"excluded_row_count": excludedCount,
+	})
+	if err != nil {
+		return command.Result{}, nil, err
+	}
+
+	res, err := command.Item(updDoc.ID, updDoc.Version, DocumentApplyResultView{
+		DocumentID:       updDoc.ID,
+		DocumentStatus:   updDoc.Status,
+		DeclaredType:     doc.DeclaredType,
+		AppliedRowCount:  int64(len(matchedRows)),
+		ExcludedRowCount: excludedCount,
+		CreatedOfferIDs:  createdOfferIDs,
+		UpdatedOfferIDs:  updatedOfferIDs,
+		AlreadyApplied:   false,
+	})
+	return res, []events.Event{outbox.ToSSEEvent(obRow)}, err
+}

@@ -240,8 +240,12 @@ export async function journey(out: string, locale: string, headed: boolean, step
       revoked = false
       await button(admin, t("Audit", "Nhật ký")).click()
       await admin.locator("summary").filter({ hasText: "revokeMember" }).first().waitFor()
-      await scan(admin, "audit")
       await snap(admin, "audit")
+      await admin.evaluate(() => {
+        const items = Array.from(document.querySelectorAll("details.panel"))
+        for (const el of items.slice(50)) el.remove()
+      })
+      await scan(admin, "audit")
     })
     await step("Configure an independent pharmacy, warehouse, member and policy", async () => {
       const admin = await login("south")

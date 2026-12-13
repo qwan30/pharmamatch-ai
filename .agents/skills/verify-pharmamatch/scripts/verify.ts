@@ -8,6 +8,7 @@ import { resolveScopes } from "./scope.mjs"
 import { journey, VisualError, type Step } from "./journey.ts"
 import { catalogJourney } from "./catalog.ts"
 import { documentsJourney } from "./documents.ts"
+import { reviewJourney } from "./review.ts"
 
 const skill = fileURLToPath(new URL("../", import.meta.url))
 const root = resolve(skill, "../../..")
@@ -64,8 +65,9 @@ for (const [name, scope] of scopes) {
   const documents =
     name === "document-ingestion-ocr" &&
     (scope === "wp03-async" || scope === "wp04-extraction" || scope === "full")
+  const review = name === "entity-resolution-review" && scope === "wp06-review"
   const foundation = name === "auth-and-tenant-isolation" && scope === "wp01-foundation"
-  if (!catalog && !documents && !foundation)
+  if (!catalog && !documents && !review && !foundation)
     throw new Error("No implemented checks for requested scope")
   const out = join(root, "artifacts/verify", name)
   mkdirSync(out, { recursive: true })
@@ -167,6 +169,30 @@ for (const [name, scope] of scopes) {
         }
       }
       await new Promise((done) => setTimeout(done, 65000))
+    } else if (review) {
+      execFileSync(
+        "uv",
+        [
+          "run",
+          "--frozen",
+          "--project",
+          "services/ai",
+          "pytest",
+          "-v",
+          "tests/integration/test_wp06_review.py",
+        ],
+        { windowsHide: true, stdio: "inherit", env },
+      )
+      for (const fn of [
+        "at12-claim-cas-and-rls.log",
+        "at13-inv14-correction-and-zero-override.log",
+        "at14-at15-exclusion-and-apply.log",
+        "at36-revoked-reviewer-denial.log",
+      ]) {
+        const p = join(root, "artifacts/wp06", fn)
+        assert(existsSync(p) && read(p).length > 50, "Missing WP06 evidence log: " + fn)
+      }
+      await new Promise((done) => setTimeout(done, 65000))
     } else {
       execFileSync(
         win ? "py" : "python3",
@@ -203,14 +229,22 @@ for (const [name, scope] of scopes) {
           : scope === "wp04-extraction"
             ? "AT-04, AT-05, AT-06, AT-30, AT-33 and AT-01 extraction, quarantine, budget and isolation assertions"
             : "AT-06 quarantine matrix and AT-01 document/job/signed-URL/SSE isolation assertions"
-        : catalog
-          ? "AT-02, AT-03, AT-16, AT-35 catalog & WP05 index API and SQL assertions"
-          : "AT-01, AT-36, AT-39, INV-04, INV-10 API and SQL assertions",
+        : review
+          ? "AT-12, AT-13, INV-14, AT-14, AT-15, AT-36 and AT-01 HITL review center, zero-override, correction, apply and 43 FORCE RLS assertions"
+          : catalog
+            ? "AT-02, AT-03, AT-16, AT-35 catalog & WP05 index API and SQL assertions"
+            : "AT-01, AT-36, AT-39, INV-04, INV-10 API and SQL assertions",
       status: "passed",
       ms: Date.now() - now,
     })
     phase = "browser"
-    const runJourney = documents ? documentsJourney : catalog ? catalogJourney : journey
+    const runJourney = documents
+      ? documentsJourney
+      : review
+        ? reviewJourney
+        : catalog
+          ? catalogJourney
+          : journey
     const observed = await runJourney(out, values.locale, !!values.headed, steps)
     Object.assign(results, { axe: observed.scans, consoleErrors: observed.errors, status: "passed" })
     console.log(scope + " passed.", pending.length, "deferred assertions.")

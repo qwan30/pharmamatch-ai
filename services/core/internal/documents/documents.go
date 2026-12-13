@@ -1181,6 +1181,10 @@ func docViewFromGet(r q.GetDocumentRow) DocumentView {
 	return buildDocView(r.ID, r.Version, r.Filename, r.DeclaredType, r.ContentType, r.DetectedMime, r.SizeBytes, r.UploadedSizeBytes, r.Sha256, r.Status, r.SupplierID, r.DuplicateOfID, r.UploadedBy, r.PageCount, r.RejectionReason, r.CreatedAt, r.UpdatedAt)
 }
 
+func DocViewFromGet(r q.GetDocumentRow) DocumentView {
+	return docViewFromGet(r)
+}
+
 func buildDocView(id string, version int64, filename, declaredType, contentType string, detectedMime pgtype.Text, sizeBytes int64, uploadedSize pgtype.Int8, sha pgtype.Text, status string, supplierID, duplicateOfID pgtype.UUID, uploadedBy string, pageCount pgtype.Int4, rejectionReason pgtype.Text, createdAt, updatedAt pgtype.Timestamptz) DocumentView {
 	sz := sizeBytes
 	if uploadedSize.Valid && uploadedSize.Int64 > 0 {

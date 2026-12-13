@@ -22,14 +22,14 @@ const GATE_KEYS: (keyof GateEvaluations)[] = [
 
 function gateTone(val: string): "success" | "danger" | "warning" | "neutral" {
   if (val === "PASS") return "success"
-  if (val === "FAIL") return "danger"
+  if (val === "CONFLICT" || val === "FAIL") return "danger"
   if (val === "UNKNOWN") return "warning"
   return "neutral"
 }
 
 function CandidateRow({ candidate, rank }: { candidate: MatchCandidate; rank: number }) {
   const { t } = useApp()
-  const failedGates = GATE_KEYS.filter((k) => candidate.gates[k] === "FAIL")
+  const failedGates = GATE_KEYS.filter((k) => candidate.gates[k] === "CONFLICT" || candidate.gates[k] === "FAIL")
   const unknownGates = GATE_KEYS.filter((k) => candidate.gates[k] === "UNKNOWN")
 
   return (

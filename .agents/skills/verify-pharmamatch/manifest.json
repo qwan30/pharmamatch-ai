@@ -2,12 +2,14 @@
   "enabled_features": [
     "auth-and-tenant-isolation",
     "catalog-and-indexing",
-    "document-ingestion-ocr"
+    "document-ingestion-ocr",
+    "entity-resolution-review"
   ],
   "scopes": {
     "auth-and-tenant-isolation": "wp01-foundation",
     "catalog-and-indexing": "wp05-index",
-    "document-ingestion-ocr": "full"
+    "document-ingestion-ocr": "full",
+    "entity-resolution-review": "wp06-review"
   },
   "full_ready": false
 }

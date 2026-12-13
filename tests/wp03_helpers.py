@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS_WP03 = ROOT / "artifacts/wp03"
 ARTIFACTS_WP04 = ROOT / "artifacts/wp04"
 ARTIFACTS_WP05 = ROOT / "artifacts/wp05"
+ARTIFACTS_WP06 = ROOT / "artifacts/wp06"
 ENV_FILE = ROOT / ".env.wp01"
 
 CORE_ORIGIN = "http://127.0.0.1:8181"
@@ -64,6 +65,11 @@ WP05_RLS_TABLES = (
     "match_runs",
     "match_candidates",
     "match_decisions",
+)
+
+WP06_RLS_TABLES = (
+    "review_tasks",
+    "review_actions",
 )
 
 CLEAN_POST_SCAN_STATUSES = (
@@ -545,6 +551,43 @@ def write_wp05_log(filename: str, lines: list[str]) -> Path:
     path = ARTIFACTS_WP05 / filename
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
+
+
+def write_wp06_log(filename: str, lines: list[str]) -> Path:
+    ARTIFACTS_WP06.mkdir(parents=True, exist_ok=True)
+    path = ARTIFACTS_WP06 / filename
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def wait_for_review_tasks(
+    token: str,
+    tenant: str,
+    document_id: str,
+    *,
+    min_count: int = 1,
+    timeout_s: float = 90.0,
+    poll_s: float = 0.6,
+) -> list[dict[str, Any]]:
+    deadline = time.monotonic() + timeout_s
+    last: list[dict[str, Any]] = []
+    while time.monotonic() < deadline:
+        st, _, body = api_request(
+            "GET",
+            f"/api/v1/review/tasks?documentId={urllib.parse.quote(document_id, safe='')}&limit=100",
+            token=token,
+            tenant=tenant,
+            expected_status=(200, 404),
+        )
+        if st == 200 and isinstance(body, dict):
+            items = list(body.get("data") or [])
+            last = items
+            if len(items) >= min_count:
+                return items
+        time.sleep(poll_s)
+    raise TimeoutError(
+        f"Review tasks for document {document_id} (<{min_count}) not ready within {timeout_s}s; last={last!r}"
+    )
 
 
 def wait_for_document_matches(

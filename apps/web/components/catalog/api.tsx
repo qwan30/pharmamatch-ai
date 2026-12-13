@@ -220,6 +220,13 @@ export function useSave() {
                 url.startsWith("catalog/search") ||
                 url.startsWith("catalog/aliases")
               )
+            if (path.startsWith("review/") || path.endsWith("/apply"))
+              return (
+                url.startsWith("review/") ||
+                url.startsWith("documents") ||
+                url.startsWith("jobs") ||
+                url.startsWith("offers")
+              )
             if (path === "catalog/index/rebuild")
               return url.startsWith("catalog/index") || url.startsWith("jobs")
             if (resource === "documents" || resource === "jobs")

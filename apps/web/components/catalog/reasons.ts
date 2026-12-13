@@ -130,6 +130,31 @@ const reasons: Record<string, [string, string]> = {
     "Vector index unavailable; exact verified SQL path only.",
     "Chỉ mục vector tạm gián đoạn; chỉ dùng đối khớp SQL xác minh.",
   ],
+  CLAIM_CONFLICT: [
+    "This review task is actively claimed by another reviewer or changed version.",
+    "Tác vụ duyệt này đang được người khác giữ hoặc đã thay đổi phiên bản.",
+  ],
+  HARD_GATE_CONFLICT: [
+    "Cannot confirm match: one or more G01–G11 identity gates failed or remain unknown. Correct evidence and rematch instead.",
+    "Không thể xác nhận khớp: một hoặc nhiều cổng định danh G01–G11 không đạt hoặc chưa rõ. Hãy sửa bằng chứng và đối khớp lại.",
+  ],
+  UNRESOLVED_REVIEW_TASKS: [
+    "Resolve all open review tasks before applying this document.",
+    "Hoàn tất tất cả tác vụ kiểm duyệt trước khi áp dụng chứng từ.",
+  ],
+  ALL_ROWS_EXCLUDED: [
+    "Every row is excluded. Reopen or confirm at least one row before applying.",
+    "Tất cả các dòng đã bị loại. Hãy xác nhận ít nhất một dòng trước khi áp dụng.",
+  ],
+  NOT_CLAIMED_BY_ACTOR: [
+    "Claim this task before saving corrections or decisions.",
+    "Hãy nhận duyệt tác vụ này trước khi lưu chỉnh sửa hoặc quyết định.",
+  ],
+  ALREADY_APPLIED: ["This document has already been applied.", "Chứng từ này đã được áp dụng."],
+  UNSUPPORTED_APPLY_TYPE: [
+    "Document apply for this type is not enabled yet.",
+    "Chưa hỗ trợ áp dụng cho loại chứng từ này.",
+  ],
 }
 export function reason(code: string, t: Translate) {
   const label = reasons[code]

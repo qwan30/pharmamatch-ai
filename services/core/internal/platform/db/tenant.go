@@ -73,6 +73,24 @@ func Permissions(roles []string) []string {
 	if admin {
 		result = append(result, "job.retry")
 	}
+	for _, role := range roles {
+		if slices.Contains([]string{"Admin", "Buyer", "Reviewer", "Catalog", "Finance", "Auditor"}, role) {
+			result = append(result, "review.read")
+			break
+		}
+	}
+	for _, role := range roles {
+		if slices.Contains([]string{"Admin", "Buyer", "Reviewer", "Catalog"}, role) {
+			result = append(result, "review.decide")
+			break
+		}
+	}
+	for _, role := range roles {
+		if slices.Contains([]string{"Admin", "Buyer", "Reviewer"}, role) {
+			result = append(result, "review.apply")
+			break
+		}
+	}
 	return result
 }
 

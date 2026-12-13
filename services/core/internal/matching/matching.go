@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -445,8 +446,28 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 			if !gSum.AllPassed || !selectedCand.EligibleForAuto {
 				return DocumentMatchRecordedView{}, 0, nil, command.Problem("MATCH_POLICY_MISMATCH", 422)
 			}
+			sqlGateSum, _, sqlErr := VerifyRowAgainstSKUFromSQL(ctx, tx, SQLRowIdentity{
+				RawName:        textVal(rowRev.RawName),
+				SupplierSku:    textVal(rowRev.SupplierSku),
+				Barcode:        textVal(rowRev.Barcode),
+				Brand:          textVal(rowRev.Brand),
+				IngredientsRaw: rowRev.IngredientsRaw,
+				StrengthRaw:    rowRev.StrengthRaw,
+				DosageForm:     textVal(rowRev.DosageForm),
+				Route:          textVal(rowRev.Route),
+				ReleaseType:    textVal(rowRev.ReleaseType),
+				Manufacturer:   textVal(rowRev.Manufacturer),
+				PackRaw:        textVal(rowRev.PackRaw),
+				OrderUnit:      textVal(rowRev.OrderUnit),
+				EvidenceIds:    rowRev.EvidenceIds,
+				Issues:         rowRev.Issues,
+			}, *r.SelectedSkuID, *r.SelectedSkuRevisionID, false)
+			if sqlErr != nil || !sqlGateSum.AllPassed {
+				slog.Warn("match result rejected by SQL gate verification", "document_id", docID, "row_id", r.RowID, "sku_id", *r.SelectedSkuID, "err", sqlErr, "failed_gates", sqlGateSum.FailedGates, "gates", sqlGateSum.Gates)
+				return DocumentMatchRecordedView{}, 0, nil, command.Problem("MATCH_POLICY_MISMATCH", 422)
+			}
 			if !calibratedEnabled {
-				if !r.UsedExactFastPath || !selectedCand.ExactMatch || selectedCand.Gates.G01 != VerdictPass || r.CalibratedPBps != nil {
+				if !r.UsedExactFastPath || !selectedCand.ExactMatch || sqlGateSum.Gates.G01 != VerdictPass || r.CalibratedPBps != nil {
 					return DocumentMatchRecordedView{}, 0, nil, command.Problem("MATCH_POLICY_MISMATCH", 422)
 				}
 			}
@@ -563,6 +584,33 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 			ID:          r.RowID,
 		}); err != nil {
 			return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
+		}
+		switch r.Decision {
+		case "AUTO_MATCHED":
+			if err := tx.Queries().ResolveReviewTaskByRowAutoMatch(ctx, q.ResolveReviewTaskByRowAutoMatchParams{
+				RowRevisionID:         r.RowRevisionID,
+				SelectedSkuID:         toPGUUID(r.SelectedSkuID),
+				SelectedSkuRevisionID: toPGUUID(r.SelectedSkuRevisionID),
+				RowID:                 r.RowID,
+			}); err != nil {
+				return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
+			}
+		case "NEEDS_REVIEW", "UNMATCHED", "REJECTED_CONFLICT":
+			priority := int32(100)
+			if r.Decision == "REJECTED_CONFLICT" {
+				priority = 50
+			}
+			if _, err := tx.Queries().UpsertReviewTaskFromMatch(ctx, q.UpsertReviewTaskFromMatchParams{
+				TenantID:      tx.ID(),
+				DocumentID:    docID,
+				RowID:         r.RowID,
+				RowRevisionID: r.RowRevisionID,
+				SourceRowKey:  r.SourceRowKey,
+				Priority:      priority,
+				ReasonCodes:   reasons,
+			}); err != nil {
+				return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
+			}
 		}
 	}
 

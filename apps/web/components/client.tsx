@@ -22,6 +22,7 @@ import Approvals from "@/features/approvals"
 const Records = dynamic(() => import("@/features/records"))
 const Catalog = dynamic(() => import("./catalog"))
 const Documents = dynamic(() => import("./documents"))
+const Review = dynamic(() => import("./review"))
 const Operations = dynamic(() => import("./operations"))
 const Purchasing = dynamic(() => import("@/features/purchasing"))
 const Insights = dynamic(() => import("@/features/insights"))
@@ -164,7 +165,9 @@ function Provider() {
             const url = String(queryKey.at(-1))
             return (
               url.startsWith("documents") ||
+              url.startsWith("review/") ||
               url.startsWith("jobs") ||
+              url.startsWith("offers") ||
               url.startsWith("ai/usage") ||
               url.startsWith("catalog/index")
             )
@@ -184,6 +187,8 @@ function Provider() {
       "document.extraction.failed.v1",
       "document.match.completed.v1",
       "catalog.index.promoted.v1",
+      "review.task.decided.v1",
+      "document.applied.v1",
       "job.dead_lettered.v1",
     ]) {
       events.addEventListener(type, listener)
@@ -454,6 +459,10 @@ function Provider() {
         <Shell>
           <Documents key={w.id + path} />
         </Shell>
+      ) : !session.demo && /^\/review(\/|$)/.test(path) ? (
+        <Shell>
+          <Review key={w.id + path} />
+        </Shell>
       ) : !session.demo && /^\/operations\/jobs(\/|$)/.test(path) ? (
         <Shell>
           <Operations key={w.id + path} />
@@ -475,6 +484,13 @@ function Provider() {
               {(w.permissions?.includes("document.read") || w.permissions?.includes("document.upload")) && (
                 <Button variant="outline" asChild>
                   <Link href="/documents">{t("Documents", "Chứng từ")}</Link>
+                </Button>
+              )}
+              {(w.permissions?.includes("review.read") ||
+                w.permissions?.includes("review.decide") ||
+                w.permissions?.includes("review.apply")) && (
+                <Button variant="outline" asChild>
+                  <Link href="/review">{t("Review queue", "Cần xem xét")}</Link>
                 </Button>
               )}
               {(w.permissions?.includes("job.inspect") || w.permissions?.includes("job.retry")) && (

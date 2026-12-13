@@ -27,6 +27,11 @@ const transitions = [
   "documents/:id/cancel",
   "documents/:id/retry",
   "documents/:id/rematch",
+  "documents/:id/apply",
+  "review/tasks/:id/claim",
+  "review/tasks/:id/release",
+  "review/tasks/:id/correct",
+  "review/tasks/:id/decide",
   "jobs/:id/retry",
   "jobs/:id/cancel",
 ]
@@ -45,6 +50,8 @@ const reads = [
   "documents/:id/extracted",
   "documents/:id/matches",
   "documents/:id/pages/:revision/image-url",
+  "review/tasks",
+  "review/tasks/:id",
   "jobs",
   "jobs/:id",
   "ai/usage",
@@ -61,6 +68,7 @@ const filters: Record<string, string[]> = {
   "catalog/aliases": ["skuId"],
   offers: ["skuId", "supplierId"],
   documents: ["status", "declaredType", "supplierId", "q"],
+  "review/tasks": ["status", "documentId", "assignedToMe", "q"],
   jobs: ["state", "stage", "entityId"],
   "ai/usage": ["day", "stage"],
   "catalog/skus": [
