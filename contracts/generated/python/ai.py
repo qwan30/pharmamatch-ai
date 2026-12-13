@@ -207,6 +207,108 @@ class ExtractReport(TypedDict):
     retryable: bool
 
 
+class GateEvaluations(TypedDict):
+    G01: str
+    G02: str
+    G03: str
+    G04: str
+    G05: str
+    G06: str
+    G07: str
+    G08: str
+    G09: str
+    G10: str
+    G11: str
+
+
+class MatchCandidate(TypedDict):
+    skuId: str
+    skuRevisionId: str
+    skuCode: str
+    skuRevisionNo: int
+    brand: str
+    exactMatch: bool
+    bm25Rank: int | None
+    denseRank: int | None
+    fuzzyRank: int | None
+    rrfScoreBps: int
+    rerankerScoreBps: int
+    calibratedPBps: int | None
+    gates: GateEvaluations
+    eligibleForAuto: bool
+    rejectionReasons: list[str]
+
+
+class RowMatchResult(TypedDict):
+    rowId: str
+    rowRevisionId: str
+    sourceRowKey: str
+    decision: str
+    decisionReason: str
+    selectedSkuId: str | None
+    selectedSkuRevisionId: str | None
+    calibratedPBps: int | None
+    usedExactFastPath: bool
+    usedSemanticRetrieval: bool
+    reasonCodes: list[str]
+    candidates: list[MatchCandidate]
+
+
+class MatchSummary(TypedDict):
+    totalRows: int
+    autoMatchedCount: int
+    needsReviewCount: int
+    unmatchedCount: int
+    rejectedConflictCount: int
+    manualMatchedCount: int
+    excludedCount: int
+    retrievalDegraded: bool
+
+
+class MatchRequest(TypedDict):
+    documentId: str
+    jobId: str
+    runId: str
+    tenantId: str
+    workerId: str
+    fenceToken: int
+    policyVersion: str
+    calibratedAutoEnabled: bool
+    simulateQdrantOutage: NotRequired[bool]
+
+
+class MatchReport(TypedDict):
+    documentId: str
+    runId: str
+    policyVersion: str
+    indexGeneration: str | None
+    retrievalDegraded: bool
+    modelVersion: str
+    summary: MatchSummary
+    rows: list[RowMatchResult]
+
+
+class AiIndexRebuildRequest(TypedDict):
+    tenantId: str
+    jobId: str
+    generationId: str
+    workerId: str
+    fenceToken: int
+    simulateInterrupt: NotRequired[bool]
+    simulateCountMismatch: NotRequired[bool]
+
+
+class AiIndexRebuildReport(TypedDict):
+    tenantId: str
+    generationId: str
+    collectionName: str
+    status: str
+    expectedActiveCount: int
+    indexedCount: int
+    checksum: str
+    preservedPrevious: bool
+
+
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
@@ -293,6 +395,44 @@ class Client:
         query: dict[str, str] | None = None,
     ):
         path = "/ai/v1/extract"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def matchDocumentRows(
+        self,
+        body: MatchRequest,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/ai/v1/match"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def rebuildAiCatalogIndex(
+        self,
+        body: AiIndexRebuildRequest,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/ai/v1/index/rebuild"
         url = self.base + path + ("?" + urlencode(query) if query else "")
         data = json.dumps(body).encode()
         request = Request(

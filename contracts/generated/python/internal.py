@@ -320,6 +320,146 @@ class DocumentArtifactUploaded(TypedDict):
     sha256: str
 
 
+class GateEvaluations(TypedDict):
+    G01: str
+    G02: str
+    G03: str
+    G04: str
+    G05: str
+    G06: str
+    G07: str
+    G08: str
+    G09: str
+    G10: str
+    G11: str
+
+
+class MatchCandidate(TypedDict):
+    skuId: str
+    skuRevisionId: str
+    skuCode: str
+    skuRevisionNo: int
+    brand: str
+    exactMatch: bool
+    bm25Rank: int | None
+    denseRank: int | None
+    fuzzyRank: int | None
+    rrfScoreBps: int
+    rerankerScoreBps: int
+    calibratedPBps: int | None
+    gates: GateEvaluations
+    eligibleForAuto: bool
+    rejectionReasons: list[str]
+
+
+class RowMatchResult(TypedDict):
+    rowId: str
+    rowRevisionId: str
+    sourceRowKey: str
+    decision: str
+    decisionReason: str
+    selectedSkuId: str | None
+    selectedSkuRevisionId: str | None
+    calibratedPBps: int | None
+    usedExactFastPath: bool
+    usedSemanticRetrieval: bool
+    reasonCodes: list[str]
+    candidates: list[MatchCandidate]
+
+
+class MatchSummary(TypedDict):
+    totalRows: int
+    autoMatchedCount: int
+    needsReviewCount: int
+    unmatchedCount: int
+    rejectedConflictCount: int
+    manualMatchedCount: int
+    excludedCount: int
+    retrievalDegraded: bool
+
+
+class DocumentMatchResultInput(TypedDict):
+    jobId: str
+    runId: str
+    workerId: str
+    fenceToken: int
+    inputHash: str
+    policyVersion: str
+    indexGeneration: str | None
+    retrievalDegraded: bool
+    modelVersion: str
+    rows: list[RowMatchResult]
+
+
+class DocumentMatchRecorded(TypedDict):
+    documentId: str
+    documentStatus: str
+    matchRunId: str
+    jobId: str
+    jobState: str
+    summary: MatchSummary
+
+
+class CatalogIndexComponent(TypedDict):
+    ingredientCode: str
+    amount: str
+    unit: str
+    denominatorAmount: str
+    denominatorUnit: str
+
+
+class CatalogIndexSkuItem(TypedDict):
+    skuId: str
+    skuRevisionId: str
+    skuRevisionNo: int
+    skuCode: str
+    brand: str
+    genericName: str
+    dosageForm: str
+    route: str
+    releaseType: str
+    manufacturerCode: str
+    packOrderUnit: str
+    packBaseUnit: str
+    packBaseUnitsPerOrderPack: int
+    status: str
+    identitySignature: str
+    components: list[CatalogIndexComponent]
+    verifiedIdentifiers: list[str]
+    verifiedAliases: list[str]
+
+
+class CatalogIndexSnapshot(TypedDict):
+    tenantId: str
+    activeSkuCount: int
+    archivedSkuCount: int
+    checksum: str
+    watermarkAt: str
+    items: list[CatalogIndexSkuItem]
+
+
+class IndexGenerationPromoteInput(TypedDict):
+    tenantId: str
+    jobId: str
+    workerId: str
+    fenceToken: int
+    collectionName: str
+    expectedActiveCount: int
+    indexedCount: int
+    checksum: str
+    embeddingModel: str
+    sparseModel: str
+    rerankerModel: str
+
+
+class IndexGenerationPromoted(TypedDict):
+    generationId: str
+    status: str
+    activeGeneration: str | None
+    preservedPrevious: bool
+    reason: str | None
+
+
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
@@ -552,6 +692,68 @@ class Client:
             method="PUT",
             data=data,
             headers={"Content-Type": "application/octet-stream", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def recordDocumentMatchResult(
+        self,
+        documentId: str,
+        body: DocumentMatchResultInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/internal/v1/documents/{documentId}/match-result".replace(
+            "{documentId}", quote(documentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getCatalogIndexSnapshot(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/internal/v1/catalog/index-snapshot"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def promoteCatalogIndexGeneration(
+        self,
+        generationId: str,
+        body: IndexGenerationPromoteInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/internal/v1/catalog/index/generations/{generationId}/promote".replace(
+            "{generationId}", quote(generationId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
         )
         with urlopen(request, timeout=10) as response:
             return json.load(response)

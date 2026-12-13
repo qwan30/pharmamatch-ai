@@ -302,6 +302,135 @@ type DocumentArtifactUploaded struct {
 	SizeBytes    int64  `json:"sizeBytes"`
 	Sha256       string `json:"sha256"`
 }
+type GateEvaluations struct {
+	G01 string `json:"G01"`
+	G02 string `json:"G02"`
+	G03 string `json:"G03"`
+	G04 string `json:"G04"`
+	G05 string `json:"G05"`
+	G06 string `json:"G06"`
+	G07 string `json:"G07"`
+	G08 string `json:"G08"`
+	G09 string `json:"G09"`
+	G10 string `json:"G10"`
+	G11 string `json:"G11"`
+}
+type MatchCandidate struct {
+	SkuId            string          `json:"skuId"`
+	SkuRevisionId    string          `json:"skuRevisionId"`
+	SkuCode          string          `json:"skuCode"`
+	SkuRevisionNo    int64           `json:"skuRevisionNo"`
+	Brand            string          `json:"brand"`
+	ExactMatch       bool            `json:"exactMatch"`
+	Bm25Rank         *int64          `json:"bm25Rank"`
+	DenseRank        *int64          `json:"denseRank"`
+	FuzzyRank        *int64          `json:"fuzzyRank"`
+	RrfScoreBps      int64           `json:"rrfScoreBps"`
+	RerankerScoreBps int64           `json:"rerankerScoreBps"`
+	CalibratedPBps   *int64          `json:"calibratedPBps"`
+	Gates            GateEvaluations `json:"gates"`
+	EligibleForAuto  bool            `json:"eligibleForAuto"`
+	RejectionReasons []string        `json:"rejectionReasons"`
+}
+type RowMatchResult struct {
+	RowId                 string           `json:"rowId"`
+	RowRevisionId         string           `json:"rowRevisionId"`
+	SourceRowKey          string           `json:"sourceRowKey"`
+	Decision              string           `json:"decision"`
+	DecisionReason        string           `json:"decisionReason"`
+	SelectedSkuId         *string          `json:"selectedSkuId"`
+	SelectedSkuRevisionId *string          `json:"selectedSkuRevisionId"`
+	CalibratedPBps        *int64           `json:"calibratedPBps"`
+	UsedExactFastPath     bool             `json:"usedExactFastPath"`
+	UsedSemanticRetrieval bool             `json:"usedSemanticRetrieval"`
+	ReasonCodes           []string         `json:"reasonCodes"`
+	Candidates            []MatchCandidate `json:"candidates"`
+}
+type MatchSummary struct {
+	TotalRows             int64 `json:"totalRows"`
+	AutoMatchedCount      int64 `json:"autoMatchedCount"`
+	NeedsReviewCount      int64 `json:"needsReviewCount"`
+	UnmatchedCount        int64 `json:"unmatchedCount"`
+	RejectedConflictCount int64 `json:"rejectedConflictCount"`
+	ManualMatchedCount    int64 `json:"manualMatchedCount"`
+	ExcludedCount         int64 `json:"excludedCount"`
+	RetrievalDegraded     bool  `json:"retrievalDegraded"`
+}
+type DocumentMatchResultInput struct {
+	JobId             string           `json:"jobId"`
+	RunId             string           `json:"runId"`
+	WorkerId          string           `json:"workerId"`
+	FenceToken        int64            `json:"fenceToken"`
+	InputHash         string           `json:"inputHash"`
+	PolicyVersion     string           `json:"policyVersion"`
+	IndexGeneration   *string          `json:"indexGeneration"`
+	RetrievalDegraded bool             `json:"retrievalDegraded"`
+	ModelVersion      string           `json:"modelVersion"`
+	Rows              []RowMatchResult `json:"rows"`
+}
+type DocumentMatchRecorded struct {
+	DocumentId     string       `json:"documentId"`
+	DocumentStatus string       `json:"documentStatus"`
+	MatchRunId     string       `json:"matchRunId"`
+	JobId          string       `json:"jobId"`
+	JobState       string       `json:"jobState"`
+	Summary        MatchSummary `json:"summary"`
+}
+type CatalogIndexComponent struct {
+	IngredientCode    string `json:"ingredientCode"`
+	Amount            string `json:"amount"`
+	Unit              string `json:"unit"`
+	DenominatorAmount string `json:"denominatorAmount"`
+	DenominatorUnit   string `json:"denominatorUnit"`
+}
+type CatalogIndexSkuItem struct {
+	SkuId                     string                  `json:"skuId"`
+	SkuRevisionId             string                  `json:"skuRevisionId"`
+	SkuRevisionNo             int64                   `json:"skuRevisionNo"`
+	SkuCode                   string                  `json:"skuCode"`
+	Brand                     string                  `json:"brand"`
+	GenericName               string                  `json:"genericName"`
+	DosageForm                string                  `json:"dosageForm"`
+	Route                     string                  `json:"route"`
+	ReleaseType               string                  `json:"releaseType"`
+	ManufacturerCode          string                  `json:"manufacturerCode"`
+	PackOrderUnit             string                  `json:"packOrderUnit"`
+	PackBaseUnit              string                  `json:"packBaseUnit"`
+	PackBaseUnitsPerOrderPack int64                   `json:"packBaseUnitsPerOrderPack"`
+	Status                    string                  `json:"status"`
+	IdentitySignature         string                  `json:"identitySignature"`
+	Components                []CatalogIndexComponent `json:"components"`
+	VerifiedIdentifiers       []string                `json:"verifiedIdentifiers"`
+	VerifiedAliases           []string                `json:"verifiedAliases"`
+}
+type CatalogIndexSnapshot struct {
+	TenantId         string                `json:"tenantId"`
+	ActiveSkuCount   int64                 `json:"activeSkuCount"`
+	ArchivedSkuCount int64                 `json:"archivedSkuCount"`
+	Checksum         string                `json:"checksum"`
+	WatermarkAt      string                `json:"watermarkAt"`
+	Items            []CatalogIndexSkuItem `json:"items"`
+}
+type IndexGenerationPromoteInput struct {
+	TenantId            string `json:"tenantId"`
+	JobId               string `json:"jobId"`
+	WorkerId            string `json:"workerId"`
+	FenceToken          int64  `json:"fenceToken"`
+	CollectionName      string `json:"collectionName"`
+	ExpectedActiveCount int64  `json:"expectedActiveCount"`
+	IndexedCount        int64  `json:"indexedCount"`
+	Checksum            string `json:"checksum"`
+	EmbeddingModel      string `json:"embeddingModel"`
+	SparseModel         string `json:"sparseModel"`
+	RerankerModel       string `json:"rerankerModel"`
+}
+type IndexGenerationPromoted struct {
+	GenerationId      string  `json:"generationId"`
+	Status            string  `json:"status"`
+	ActiveGeneration  *string `json:"activeGeneration"`
+	PreservedPrevious bool    `json:"preservedPrevious"`
+	Reason            *string `json:"reason"`
+}
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -533,5 +662,65 @@ func (c Client) UploadDocumentArtifact(ctx context.Context, documentId string, a
 	if req.Header.Get("Content-Type") == "" {
 		req.Header.Set("Content-Type", "application/octet-stream")
 	}
+	return c.HTTP.Do(req)
+}
+func (c Client) RecordDocumentMatchResult(ctx context.Context, documentId string, body DocumentMatchResultInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/internal/v1/documents/{documentId}/match-result"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetCatalogIndexSnapshot(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/internal/v1/catalog/index-snapshot"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) PromoteCatalogIndexGeneration(ctx context.Context, generationId string, body IndexGenerationPromoteInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/internal/v1/catalog/index/generations/{generationId}/promote"
+	path = strings.Replace(path, "{generationId}", url.PathEscape(generationId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
 	return c.HTTP.Do(req)
 }

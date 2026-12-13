@@ -672,6 +672,89 @@ export type AiUsageSummary = {
   estimatedCostMicroUsd: number
   events: Array<AiUsageEvent>
 }
+export type GateEvaluations = {
+  G01: string
+  G02: string
+  G03: string
+  G04: string
+  G05: string
+  G06: string
+  G07: string
+  G08: string
+  G09: string
+  G10: string
+  G11: string
+}
+export type MatchCandidate = {
+  skuId: string
+  skuRevisionId: string
+  skuCode: string
+  skuRevisionNo: number
+  brand: string
+  exactMatch: boolean
+  bm25Rank: number | null
+  denseRank: number | null
+  fuzzyRank: number | null
+  rrfScoreBps: number
+  rerankerScoreBps: number
+  calibratedPBps: number | null
+  gates: GateEvaluations
+  eligibleForAuto: boolean
+  rejectionReasons: Array<string>
+}
+export type RowMatchResult = {
+  rowId: string
+  rowRevisionId: string
+  sourceRowKey: string
+  decision: string
+  decisionReason: string
+  selectedSkuId: string | null
+  selectedSkuRevisionId: string | null
+  calibratedPBps: number | null
+  usedExactFastPath: boolean
+  usedSemanticRetrieval: boolean
+  reasonCodes: Array<string>
+  candidates: Array<MatchCandidate>
+}
+export type MatchSummary = {
+  totalRows: number
+  autoMatchedCount: number
+  needsReviewCount: number
+  unmatchedCount: number
+  rejectedConflictCount: number
+  manualMatchedCount: number
+  excludedCount: number
+  retrievalDegraded: boolean
+}
+export type RematchInput = {
+  reason: string
+}
+export type IndexRebuildInput = {
+  reason: string
+}
+export type DocumentMatches = {
+  documentId: string
+  runId: string | null
+  policyVersion: string
+  indexGeneration: string | null
+  calibratedAutoEnabled: boolean
+  summary: MatchSummary
+  rows: Array<RowMatchResult>
+}
+export type CatalogIndexStatus = {
+  activeGenerationId: string | null
+  activeGeneration: string | null
+  collectionName: string | null
+  status: string
+  indexedSkuCount: number
+  activeSkuCount: number
+  lagCount: number
+  stale: boolean
+  lastPromotedAt: string | null
+  embeddingModel: string
+  sparseModel: string
+  rerankerModel: string
+}
 export class Client {
   constructor(private base: string) {}
   getProfile(options:Options={}) {
@@ -1122,5 +1205,31 @@ export class Client {
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  getDocumentMatches(documentId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/${encodeURIComponent(documentId)}/matches`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  rematchDocument(documentId:string, body:RematchInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/${encodeURIComponent(documentId)}/rematch`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getCatalogIndexStatus(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/index/status`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  rebuildCatalogIndex(body:IndexRebuildInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/catalog/index/rebuild`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
   }
 }

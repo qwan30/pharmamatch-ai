@@ -752,6 +752,97 @@ class AiUsageSummary(TypedDict):
     events: list[AiUsageEvent]
 
 
+class GateEvaluations(TypedDict):
+    G01: str
+    G02: str
+    G03: str
+    G04: str
+    G05: str
+    G06: str
+    G07: str
+    G08: str
+    G09: str
+    G10: str
+    G11: str
+
+
+class MatchCandidate(TypedDict):
+    skuId: str
+    skuRevisionId: str
+    skuCode: str
+    skuRevisionNo: int
+    brand: str
+    exactMatch: bool
+    bm25Rank: int | None
+    denseRank: int | None
+    fuzzyRank: int | None
+    rrfScoreBps: int
+    rerankerScoreBps: int
+    calibratedPBps: int | None
+    gates: GateEvaluations
+    eligibleForAuto: bool
+    rejectionReasons: list[str]
+
+
+class RowMatchResult(TypedDict):
+    rowId: str
+    rowRevisionId: str
+    sourceRowKey: str
+    decision: str
+    decisionReason: str
+    selectedSkuId: str | None
+    selectedSkuRevisionId: str | None
+    calibratedPBps: int | None
+    usedExactFastPath: bool
+    usedSemanticRetrieval: bool
+    reasonCodes: list[str]
+    candidates: list[MatchCandidate]
+
+
+class MatchSummary(TypedDict):
+    totalRows: int
+    autoMatchedCount: int
+    needsReviewCount: int
+    unmatchedCount: int
+    rejectedConflictCount: int
+    manualMatchedCount: int
+    excludedCount: int
+    retrievalDegraded: bool
+
+
+class RematchInput(TypedDict):
+    reason: str
+
+
+class IndexRebuildInput(TypedDict):
+    reason: str
+
+
+class DocumentMatches(TypedDict):
+    documentId: str
+    runId: str | None
+    policyVersion: str
+    indexGeneration: str | None
+    calibratedAutoEnabled: bool
+    summary: MatchSummary
+    rows: list[RowMatchResult]
+
+
+class CatalogIndexStatus(TypedDict):
+    activeGenerationId: str | None
+    activeGeneration: str | None
+    collectionName: str | None
+    status: str
+    indexedSkuCount: int
+    activeSkuCount: int
+    lagCount: int
+    stale: bool
+    lastPromotedAt: str | None
+    embeddingModel: str
+    sparseModel: str
+    rerankerModel: str
+
+
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
@@ -2092,6 +2183,86 @@ class Client:
         request = Request(
             url,
             method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getDocumentMatches(
+        self,
+        documentId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/documents/{documentId}/matches".replace(
+            "{documentId}", quote(documentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def rematchDocument(
+        self,
+        documentId: str,
+        body: RematchInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/documents/{documentId}/rematch".replace(
+            "{documentId}", quote(documentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getCatalogIndexStatus(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/catalog/index/status"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def rebuildCatalogIndex(
+        self,
+        body: IndexRebuildInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/catalog/index/rebuild"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
             data=data,
             headers={"Content-Type": "application/json", **(headers or {})},
         )

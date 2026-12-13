@@ -55,6 +55,10 @@ operations = {
     "/documents/{documentId}/retry": "post",
     "/documents/{documentId}/extracted": "get",
     "/documents/{documentId}/pages/{pageNo}/image-url": "get",
+    "/documents/{documentId}/matches": "get",
+    "/documents/{documentId}/rematch": "post",
+    "/catalog/index/status": "get",
+    "/catalog/index/rebuild": "post",
     "/ai/usage": "get",
     "/jobs": "get",
     "/jobs/{jobId}": "get",
@@ -72,6 +76,9 @@ internal_operations = {
     "/documents/{documentId}/quarantine-content": "get",
     "/documents/{documentId}/extraction-result": "post",
     "/documents/{documentId}/artifacts/{artifactName}": "put",
+    "/documents/{documentId}/match-result": "post",
+    "/catalog/index-snapshot": "get",
+    "/catalog/index/generations/{generationId}/promote": "post",
     "/ai/budget/reserve": "post",
     "/ai/usage": "post",
 }
@@ -81,6 +88,8 @@ ai_operations = {
     "/ai/v1/jobs/dispatch": "post",
     "/ai/v1/scan": "post",
     "/ai/v1/extract": "post",
+    "/ai/v1/match": "post",
+    "/ai/v1/index/rebuild": "post",
 }
 
 
@@ -345,6 +354,79 @@ class ContractTests(unittest.TestCase):
         self.assertFalse(ir_validator.is_valid({**ir_sample, "schemaVersion": "2.0"}))
         bad_row = {**ir_sample["rows"][0], "unitPriceVnd": "95000.50"}
         self.assertFalse(ir_validator.is_valid({**ir_sample, "rows": [bad_row]}))
+
+    def test_wp05_events_and_gate_vectors(self):
+        uid = "11111111-1111-4111-8111-111111111111"
+        sha = "c" * 64
+        trace = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        events = {
+            "document.match.completed.v1": (
+                "DOCUMENT_RUN",
+                {
+                    "document_id": uid,
+                    "match_run_id": uid,
+                    "job_id": uid,
+                    "policy_version": "match-policy-v1",
+                    "auto_matched_count": 1,
+                    "needs_review_count": 2,
+                    "rejected_conflict_count": 1,
+                },
+            ),
+            "catalog.index.promoted.v1": (
+                "CATALOG_INDEX",
+                {
+                    "generation_id": uid,
+                    "collection_name": "pm_catalog_g0001",
+                    "indexed_sku_count": 120,
+                    "checksum": sha,
+                },
+            ),
+        }
+        for name, (agg_type, data) in events.items():
+            schema = json.loads(
+                (root / "contracts/events" / (name + ".json")).read_text(
+                    encoding="utf-8"
+                )
+            )
+            Draft202012Validator.check_schema(schema)
+            validator = Draft202012Validator(
+                schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+            )
+            payload = {
+                "event_id": uid,
+                "event_type": name,
+                "schema_version": 1,
+                "tenant_id": uid,
+                "aggregate_type": agg_type,
+                "aggregate_id": uid,
+                "aggregate_version": 1,
+                "occurred_at": "2026-12-13T00:00:00Z",
+                "traceparent": trace,
+                "data": data,
+            }
+            validator.validate(payload)
+            self.assertFalse(validator.is_valid({**payload, "unexpected": True}))
+
+        vec_path = root / "contracts/identity-rules/gate-test-vectors.jsonl"
+        lines = [
+            line
+            for line in vec_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        self.assertGreaterEqual(len(lines), 200)
+        seen_ids = set()
+        seen_conflicts = set()
+        for line in lines:
+            vec = json.loads(line)
+            self.assertNotIn(vec["id"], seen_ids)
+            seen_ids.add(vec["id"])
+            exp = vec["expected"]
+            for i in range(1, 12):
+                g = f"G{i:02d}"
+                self.assertIn(exp[g], {"PASS", "UNKNOWN", "CONFLICT", "NOT_APPLICABLE"})
+                if exp[g] == "CONFLICT":
+                    seen_conflicts.add(g)
+        self.assertTrue({f"G{i:02d}" for i in range(1, 11)} <= seen_conflicts)
 
     def test_foundation(self):
         expected_map = {

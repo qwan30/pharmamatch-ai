@@ -7997,8 +7997,10 @@
                 "DOCUMENT_PARSE_CHUNK",
                 "DOCUMENT_EXTRACT_CHUNK",
                 "DOCUMENT_MATCH_CHUNK",
+                "MATCH_ROWS",
                 "DOCUMENT_FINALIZE",
                 "CATALOG_IMPORT",
+                "CATALOG_INDEX_REBUILD",
                 "INDEX_BATCH",
                 "INDEX_PROMOTE",
                 "REPORT_EXPORT",
@@ -8906,8 +8908,10 @@
                 "DOCUMENT_PARSE_CHUNK",
                 "DOCUMENT_EXTRACT_CHUNK",
                 "DOCUMENT_MATCH_CHUNK",
+                "MATCH_ROWS",
                 "DOCUMENT_FINALIZE",
                 "CATALOG_IMPORT",
+                "CATALOG_INDEX_REBUILD",
                 "INDEX_BATCH",
                 "INDEX_PROMOTE",
                 "REPORT_EXPORT",
@@ -8985,6 +8989,491 @@
           }
         },
         "x-work-package": "WP04"
+      }
+    },
+    "/documents/{documentId}/matches": {
+      "get": {
+        "operationId": "getDocumentMatches",
+        "summary": "get Document Match Results",
+        "description": "document.read. Returns latest match run summary, per-row decisions, ranked candidates, and G01-G11 hard gate verdicts.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DocumentMatches"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP05"
+      }
+    },
+    "/documents/{documentId}/rematch": {
+      "post": {
+        "operationId": "rematchDocument",
+        "summary": "enqueue Document Rematch",
+        "description": "document.upload. Schedules a MATCH_ROWS durable job for the document's current extracted rows. Requires If-Match and Idempotency-Key.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[1-9][0-9]*\"$"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Job"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP05",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RematchInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/catalog/index/status": {
+      "get": {
+        "operationId": "getCatalogIndexStatus",
+        "summary": "get Catalog Vector Index Status",
+        "description": "catalog.read. Returns active Qdrant catalog index generation, SKU counts, lag, staleness flag, and model manifest versions.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CatalogIndexStatus"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP05"
+      }
+    },
+    "/catalog/index/rebuild": {
+      "post": {
+        "operationId": "rebuildCatalogIndex",
+        "summary": "enqueue Catalog Vector Index Rebuild",
+        "description": "org.manage. Schedules a CATALOG_INDEX_REBUILD durable job to build and atomically promote a new Qdrant catalog generation.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Job"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP05",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndexRebuildInput"
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -11539,8 +12028,10 @@
               "DOCUMENT_PARSE_CHUNK",
               "DOCUMENT_EXTRACT_CHUNK",
               "DOCUMENT_MATCH_CHUNK",
+              "MATCH_ROWS",
               "DOCUMENT_FINALIZE",
               "CATALOG_IMPORT",
+              "CATALOG_INDEX_REBUILD",
               "INDEX_BATCH",
               "INDEX_PROMOTE",
               "REPORT_EXPORT",
@@ -12412,8 +12903,10 @@
               "DOCUMENT_PARSE_CHUNK",
               "DOCUMENT_EXTRACT_CHUNK",
               "DOCUMENT_MATCH_CHUNK",
+              "MATCH_ROWS",
               "DOCUMENT_FINALIZE",
               "CATALOG_IMPORT",
+              "CATALOG_INDEX_REBUILD",
               "INDEX_BATCH",
               "INDEX_PROMOTE",
               "REPORT_EXPORT",
@@ -12763,6 +13256,516 @@
           "totalCalls",
           "estimatedCostMicroUsd",
           "events"
+        ]
+      },
+      "GateEvaluations": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "G01": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G02": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G03": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G04": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G05": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G06": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G07": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G08": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G09": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G10": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G11": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          }
+        },
+        "required": [
+          "G01",
+          "G02",
+          "G03",
+          "G04",
+          "G05",
+          "G06",
+          "G07",
+          "G08",
+          "G09",
+          "G10",
+          "G11"
+        ]
+      },
+      "MatchCandidate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "skuId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skuRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skuCode": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "skuRevisionNo": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "exactMatch": {
+            "type": "boolean"
+          },
+          "bm25Rank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "denseRank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "fuzzyRank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "rrfScoreBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "rerankerScoreBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "calibratedPBps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "gates": {
+            "$ref": "#/components/schemas/GateEvaluations"
+          },
+          "eligibleForAuto": {
+            "type": "boolean"
+          },
+          "rejectionReasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          }
+        },
+        "required": [
+          "skuId",
+          "skuRevisionId",
+          "skuCode",
+          "skuRevisionNo",
+          "brand",
+          "exactMatch",
+          "bm25Rank",
+          "denseRank",
+          "fuzzyRank",
+          "rrfScoreBps",
+          "rerankerScoreBps",
+          "calibratedPBps",
+          "gates",
+          "eligibleForAuto",
+          "rejectionReasons"
+        ]
+      },
+      "RowMatchResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "rowId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rowRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceRowKey": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "AUTO_MATCHED",
+              "NEEDS_REVIEW",
+              "UNMATCHED",
+              "REJECTED_CONFLICT",
+              "MANUAL_MATCHED",
+              "EXCLUDED"
+            ]
+          },
+          "decisionReason": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "selectedSkuId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "selectedSkuRevisionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "calibratedPBps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "usedExactFastPath": {
+            "type": "boolean"
+          },
+          "usedSemanticRetrieval": {
+            "type": "boolean"
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchCandidate"
+            }
+          }
+        },
+        "required": [
+          "rowId",
+          "rowRevisionId",
+          "sourceRowKey",
+          "decision",
+          "decisionReason",
+          "selectedSkuId",
+          "selectedSkuRevisionId",
+          "calibratedPBps",
+          "usedExactFastPath",
+          "usedSemanticRetrieval",
+          "reasonCodes",
+          "candidates"
+        ]
+      },
+      "MatchSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "totalRows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "autoMatchedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "needsReviewCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unmatchedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejectedConflictCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "manualMatchedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "excludedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "retrievalDegraded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "totalRows",
+          "autoMatchedCount",
+          "needsReviewCount",
+          "unmatchedCount",
+          "rejectedConflictCount",
+          "manualMatchedCount",
+          "excludedCount",
+          "retrievalDegraded"
+        ]
+      },
+      "RematchInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "IndexRebuildInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "DocumentMatches": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "policyVersion": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "indexGeneration": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "calibratedAutoEnabled": {
+            "type": "boolean"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/MatchSummary"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowMatchResult"
+            }
+          }
+        },
+        "required": [
+          "documentId",
+          "runId",
+          "policyVersion",
+          "indexGeneration",
+          "calibratedAutoEnabled",
+          "summary",
+          "rows"
+        ]
+      },
+      "CatalogIndexStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "activeGenerationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "activeGeneration": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "collectionName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "UNINITIALIZED",
+              "BUILDING",
+              "ACTIVE",
+              "STALE",
+              "FAILED"
+            ]
+          },
+          "indexedSkuCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "activeSkuCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lagCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "lastPromotedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "embeddingModel": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "sparseModel": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "rerankerModel": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "activeGenerationId",
+          "activeGeneration",
+          "collectionName",
+          "status",
+          "indexedSkuCount",
+          "activeSkuCount",
+          "lagCount",
+          "stale",
+          "lastPromotedAt",
+          "embeddingModel",
+          "sparseModel",
+          "rerankerModel"
         ]
       }
     }

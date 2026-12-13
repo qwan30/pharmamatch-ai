@@ -186,6 +186,100 @@ export type ExtractReport = {
   budgetExhausted: boolean
   retryable: boolean
 }
+export type GateEvaluations = {
+  G01: string
+  G02: string
+  G03: string
+  G04: string
+  G05: string
+  G06: string
+  G07: string
+  G08: string
+  G09: string
+  G10: string
+  G11: string
+}
+export type MatchCandidate = {
+  skuId: string
+  skuRevisionId: string
+  skuCode: string
+  skuRevisionNo: number
+  brand: string
+  exactMatch: boolean
+  bm25Rank: number | null
+  denseRank: number | null
+  fuzzyRank: number | null
+  rrfScoreBps: number
+  rerankerScoreBps: number
+  calibratedPBps: number | null
+  gates: GateEvaluations
+  eligibleForAuto: boolean
+  rejectionReasons: Array<string>
+}
+export type RowMatchResult = {
+  rowId: string
+  rowRevisionId: string
+  sourceRowKey: string
+  decision: string
+  decisionReason: string
+  selectedSkuId: string | null
+  selectedSkuRevisionId: string | null
+  calibratedPBps: number | null
+  usedExactFastPath: boolean
+  usedSemanticRetrieval: boolean
+  reasonCodes: Array<string>
+  candidates: Array<MatchCandidate>
+}
+export type MatchSummary = {
+  totalRows: number
+  autoMatchedCount: number
+  needsReviewCount: number
+  unmatchedCount: number
+  rejectedConflictCount: number
+  manualMatchedCount: number
+  excludedCount: number
+  retrievalDegraded: boolean
+}
+export type MatchRequest = {
+  documentId: string
+  jobId: string
+  runId: string
+  tenantId: string
+  workerId: string
+  fenceToken: number
+  policyVersion: string
+  calibratedAutoEnabled: boolean
+  simulateQdrantOutage?: boolean
+}
+export type MatchReport = {
+  documentId: string
+  runId: string
+  policyVersion: string
+  indexGeneration: string | null
+  retrievalDegraded: boolean
+  modelVersion: string
+  summary: MatchSummary
+  rows: Array<RowMatchResult>
+}
+export type AiIndexRebuildRequest = {
+  tenantId: string
+  jobId: string
+  generationId: string
+  workerId: string
+  fenceToken: number
+  simulateInterrupt?: boolean
+  simulateCountMismatch?: boolean
+}
+export type AiIndexRebuildReport = {
+  tenantId: string
+  generationId: string
+  collectionName: string
+  status: string
+  expectedActiveCount: number
+  indexedCount: number
+  checksum: string
+  preservedPrevious: boolean
+}
 export class Client {
   constructor(private base: string) {}
   ailive(options:Options={}) {
@@ -216,6 +310,20 @@ export class Client {
   }
   extractDocument(body:ExtractRequest, options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/ai/v1/extract`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  matchDocumentRows(body:MatchRequest, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/ai/v1/match`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  rebuildAiCatalogIndex(body:AiIndexRebuildRequest, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/ai/v1/index/rebuild`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     headers.set("Content-Type","application/json")

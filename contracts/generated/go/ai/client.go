@@ -200,6 +200,100 @@ type ExtractReport struct {
 	BudgetExhausted      bool              `json:"budgetExhausted"`
 	Retryable            bool              `json:"retryable"`
 }
+type GateEvaluations struct {
+	G01 string `json:"G01"`
+	G02 string `json:"G02"`
+	G03 string `json:"G03"`
+	G04 string `json:"G04"`
+	G05 string `json:"G05"`
+	G06 string `json:"G06"`
+	G07 string `json:"G07"`
+	G08 string `json:"G08"`
+	G09 string `json:"G09"`
+	G10 string `json:"G10"`
+	G11 string `json:"G11"`
+}
+type MatchCandidate struct {
+	SkuId            string          `json:"skuId"`
+	SkuRevisionId    string          `json:"skuRevisionId"`
+	SkuCode          string          `json:"skuCode"`
+	SkuRevisionNo    int64           `json:"skuRevisionNo"`
+	Brand            string          `json:"brand"`
+	ExactMatch       bool            `json:"exactMatch"`
+	Bm25Rank         *int64          `json:"bm25Rank"`
+	DenseRank        *int64          `json:"denseRank"`
+	FuzzyRank        *int64          `json:"fuzzyRank"`
+	RrfScoreBps      int64           `json:"rrfScoreBps"`
+	RerankerScoreBps int64           `json:"rerankerScoreBps"`
+	CalibratedPBps   *int64          `json:"calibratedPBps"`
+	Gates            GateEvaluations `json:"gates"`
+	EligibleForAuto  bool            `json:"eligibleForAuto"`
+	RejectionReasons []string        `json:"rejectionReasons"`
+}
+type RowMatchResult struct {
+	RowId                 string           `json:"rowId"`
+	RowRevisionId         string           `json:"rowRevisionId"`
+	SourceRowKey          string           `json:"sourceRowKey"`
+	Decision              string           `json:"decision"`
+	DecisionReason        string           `json:"decisionReason"`
+	SelectedSkuId         *string          `json:"selectedSkuId"`
+	SelectedSkuRevisionId *string          `json:"selectedSkuRevisionId"`
+	CalibratedPBps        *int64           `json:"calibratedPBps"`
+	UsedExactFastPath     bool             `json:"usedExactFastPath"`
+	UsedSemanticRetrieval bool             `json:"usedSemanticRetrieval"`
+	ReasonCodes           []string         `json:"reasonCodes"`
+	Candidates            []MatchCandidate `json:"candidates"`
+}
+type MatchSummary struct {
+	TotalRows             int64 `json:"totalRows"`
+	AutoMatchedCount      int64 `json:"autoMatchedCount"`
+	NeedsReviewCount      int64 `json:"needsReviewCount"`
+	UnmatchedCount        int64 `json:"unmatchedCount"`
+	RejectedConflictCount int64 `json:"rejectedConflictCount"`
+	ManualMatchedCount    int64 `json:"manualMatchedCount"`
+	ExcludedCount         int64 `json:"excludedCount"`
+	RetrievalDegraded     bool  `json:"retrievalDegraded"`
+}
+type MatchRequest struct {
+	DocumentId            string `json:"documentId"`
+	JobId                 string `json:"jobId"`
+	RunId                 string `json:"runId"`
+	TenantId              string `json:"tenantId"`
+	WorkerId              string `json:"workerId"`
+	FenceToken            int64  `json:"fenceToken"`
+	PolicyVersion         string `json:"policyVersion"`
+	CalibratedAutoEnabled bool   `json:"calibratedAutoEnabled"`
+	SimulateQdrantOutage  bool   `json:"simulateQdrantOutage,omitempty"`
+}
+type MatchReport struct {
+	DocumentId        string           `json:"documentId"`
+	RunId             string           `json:"runId"`
+	PolicyVersion     string           `json:"policyVersion"`
+	IndexGeneration   *string          `json:"indexGeneration"`
+	RetrievalDegraded bool             `json:"retrievalDegraded"`
+	ModelVersion      string           `json:"modelVersion"`
+	Summary           MatchSummary     `json:"summary"`
+	Rows              []RowMatchResult `json:"rows"`
+}
+type AiIndexRebuildRequest struct {
+	TenantId              string `json:"tenantId"`
+	JobId                 string `json:"jobId"`
+	GenerationId          string `json:"generationId"`
+	WorkerId              string `json:"workerId"`
+	FenceToken            int64  `json:"fenceToken"`
+	SimulateInterrupt     bool   `json:"simulateInterrupt,omitempty"`
+	SimulateCountMismatch bool   `json:"simulateCountMismatch,omitempty"`
+}
+type AiIndexRebuildReport struct {
+	TenantId            string `json:"tenantId"`
+	GenerationId        string `json:"generationId"`
+	CollectionName      string `json:"collectionName"`
+	Status              string `json:"status"`
+	ExpectedActiveCount int64  `json:"expectedActiveCount"`
+	IndexedCount        int64  `json:"indexedCount"`
+	Checksum            string `json:"checksum"`
+	PreservedPrevious   bool   `json:"preservedPrevious"`
+}
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -281,6 +375,48 @@ func (c Client) ScanDocument(ctx context.Context, body ScanRequest, headers http
 }
 func (c Client) ExtractDocument(ctx context.Context, body ExtractRequest, headers http.Header, query url.Values) (*http.Response, error) {
 	path := "/ai/v1/extract"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) MatchDocumentRows(ctx context.Context, body MatchRequest, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/ai/v1/match"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RebuildAiCatalogIndex(ctx context.Context, body AiIndexRebuildRequest, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/ai/v1/index/rebuild"
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}

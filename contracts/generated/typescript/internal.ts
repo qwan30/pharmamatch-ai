@@ -288,6 +288,135 @@ export type DocumentArtifactUploaded = {
   sizeBytes: number
   sha256: string
 }
+export type GateEvaluations = {
+  G01: string
+  G02: string
+  G03: string
+  G04: string
+  G05: string
+  G06: string
+  G07: string
+  G08: string
+  G09: string
+  G10: string
+  G11: string
+}
+export type MatchCandidate = {
+  skuId: string
+  skuRevisionId: string
+  skuCode: string
+  skuRevisionNo: number
+  brand: string
+  exactMatch: boolean
+  bm25Rank: number | null
+  denseRank: number | null
+  fuzzyRank: number | null
+  rrfScoreBps: number
+  rerankerScoreBps: number
+  calibratedPBps: number | null
+  gates: GateEvaluations
+  eligibleForAuto: boolean
+  rejectionReasons: Array<string>
+}
+export type RowMatchResult = {
+  rowId: string
+  rowRevisionId: string
+  sourceRowKey: string
+  decision: string
+  decisionReason: string
+  selectedSkuId: string | null
+  selectedSkuRevisionId: string | null
+  calibratedPBps: number | null
+  usedExactFastPath: boolean
+  usedSemanticRetrieval: boolean
+  reasonCodes: Array<string>
+  candidates: Array<MatchCandidate>
+}
+export type MatchSummary = {
+  totalRows: number
+  autoMatchedCount: number
+  needsReviewCount: number
+  unmatchedCount: number
+  rejectedConflictCount: number
+  manualMatchedCount: number
+  excludedCount: number
+  retrievalDegraded: boolean
+}
+export type DocumentMatchResultInput = {
+  jobId: string
+  runId: string
+  workerId: string
+  fenceToken: number
+  inputHash: string
+  policyVersion: string
+  indexGeneration: string | null
+  retrievalDegraded: boolean
+  modelVersion: string
+  rows: Array<RowMatchResult>
+}
+export type DocumentMatchRecorded = {
+  documentId: string
+  documentStatus: string
+  matchRunId: string
+  jobId: string
+  jobState: string
+  summary: MatchSummary
+}
+export type CatalogIndexComponent = {
+  ingredientCode: string
+  amount: string
+  unit: string
+  denominatorAmount: string
+  denominatorUnit: string
+}
+export type CatalogIndexSkuItem = {
+  skuId: string
+  skuRevisionId: string
+  skuRevisionNo: number
+  skuCode: string
+  brand: string
+  genericName: string
+  dosageForm: string
+  route: string
+  releaseType: string
+  manufacturerCode: string
+  packOrderUnit: string
+  packBaseUnit: string
+  packBaseUnitsPerOrderPack: number
+  status: string
+  identitySignature: string
+  components: Array<CatalogIndexComponent>
+  verifiedIdentifiers: Array<string>
+  verifiedAliases: Array<string>
+}
+export type CatalogIndexSnapshot = {
+  tenantId: string
+  activeSkuCount: number
+  archivedSkuCount: number
+  checksum: string
+  watermarkAt: string
+  items: Array<CatalogIndexSkuItem>
+}
+export type IndexGenerationPromoteInput = {
+  tenantId: string
+  jobId: string
+  workerId: string
+  fenceToken: number
+  collectionName: string
+  expectedActiveCount: number
+  indexedCount: number
+  checksum: string
+  embeddingModel: string
+  sparseModel: string
+  rerankerModel: string
+}
+export type IndexGenerationPromoted = {
+  generationId: string
+  status: string
+  activeGeneration: string | null
+  preservedPrevious: boolean
+  reason: string | null
+}
 export class Client {
   constructor(private base: string) {}
   internalready(options:Options={}) {
@@ -364,5 +493,25 @@ export class Client {
     const headers=new Headers(options.headers)
     if(!headers.has("Content-Type")) headers.set("Content-Type","application/octet-stream")
     return fetch(url,{method:"PUT",headers,signal:options.signal,redirect:"error",body})
+  }
+  recordDocumentMatchResult(documentId:string, body:DocumentMatchResultInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/internal/v1/documents/${encodeURIComponent(documentId)}/match-result`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getCatalogIndexSnapshot(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/internal/v1/catalog/index-snapshot`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  promoteCatalogIndexGeneration(generationId:string, body:IndexGenerationPromoteInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/internal/v1/catalog/index/generations/${encodeURIComponent(generationId)}/promote`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
   }
 }

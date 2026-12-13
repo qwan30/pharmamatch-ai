@@ -686,6 +686,89 @@ type AiUsageSummary struct {
 	EstimatedCostMicroUsd int64          `json:"estimatedCostMicroUsd"`
 	Events                []AiUsageEvent `json:"events"`
 }
+type GateEvaluations struct {
+	G01 string `json:"G01"`
+	G02 string `json:"G02"`
+	G03 string `json:"G03"`
+	G04 string `json:"G04"`
+	G05 string `json:"G05"`
+	G06 string `json:"G06"`
+	G07 string `json:"G07"`
+	G08 string `json:"G08"`
+	G09 string `json:"G09"`
+	G10 string `json:"G10"`
+	G11 string `json:"G11"`
+}
+type MatchCandidate struct {
+	SkuId            string          `json:"skuId"`
+	SkuRevisionId    string          `json:"skuRevisionId"`
+	SkuCode          string          `json:"skuCode"`
+	SkuRevisionNo    int64           `json:"skuRevisionNo"`
+	Brand            string          `json:"brand"`
+	ExactMatch       bool            `json:"exactMatch"`
+	Bm25Rank         *int64          `json:"bm25Rank"`
+	DenseRank        *int64          `json:"denseRank"`
+	FuzzyRank        *int64          `json:"fuzzyRank"`
+	RrfScoreBps      int64           `json:"rrfScoreBps"`
+	RerankerScoreBps int64           `json:"rerankerScoreBps"`
+	CalibratedPBps   *int64          `json:"calibratedPBps"`
+	Gates            GateEvaluations `json:"gates"`
+	EligibleForAuto  bool            `json:"eligibleForAuto"`
+	RejectionReasons []string        `json:"rejectionReasons"`
+}
+type RowMatchResult struct {
+	RowId                 string           `json:"rowId"`
+	RowRevisionId         string           `json:"rowRevisionId"`
+	SourceRowKey          string           `json:"sourceRowKey"`
+	Decision              string           `json:"decision"`
+	DecisionReason        string           `json:"decisionReason"`
+	SelectedSkuId         *string          `json:"selectedSkuId"`
+	SelectedSkuRevisionId *string          `json:"selectedSkuRevisionId"`
+	CalibratedPBps        *int64           `json:"calibratedPBps"`
+	UsedExactFastPath     bool             `json:"usedExactFastPath"`
+	UsedSemanticRetrieval bool             `json:"usedSemanticRetrieval"`
+	ReasonCodes           []string         `json:"reasonCodes"`
+	Candidates            []MatchCandidate `json:"candidates"`
+}
+type MatchSummary struct {
+	TotalRows             int64 `json:"totalRows"`
+	AutoMatchedCount      int64 `json:"autoMatchedCount"`
+	NeedsReviewCount      int64 `json:"needsReviewCount"`
+	UnmatchedCount        int64 `json:"unmatchedCount"`
+	RejectedConflictCount int64 `json:"rejectedConflictCount"`
+	ManualMatchedCount    int64 `json:"manualMatchedCount"`
+	ExcludedCount         int64 `json:"excludedCount"`
+	RetrievalDegraded     bool  `json:"retrievalDegraded"`
+}
+type RematchInput struct {
+	Reason string `json:"reason"`
+}
+type IndexRebuildInput struct {
+	Reason string `json:"reason"`
+}
+type DocumentMatches struct {
+	DocumentId            string           `json:"documentId"`
+	RunId                 *string          `json:"runId"`
+	PolicyVersion         string           `json:"policyVersion"`
+	IndexGeneration       *string          `json:"indexGeneration"`
+	CalibratedAutoEnabled bool             `json:"calibratedAutoEnabled"`
+	Summary               MatchSummary     `json:"summary"`
+	Rows                  []RowMatchResult `json:"rows"`
+}
+type CatalogIndexStatus struct {
+	ActiveGenerationId *string `json:"activeGenerationId"`
+	ActiveGeneration   *string `json:"activeGeneration"`
+	CollectionName     *string `json:"collectionName"`
+	Status             string  `json:"status"`
+	IndexedSkuCount    int64   `json:"indexedSkuCount"`
+	ActiveSkuCount     int64   `json:"activeSkuCount"`
+	LagCount           int64   `json:"lagCount"`
+	Stale              bool    `json:"stale"`
+	LastPromotedAt     *string `json:"lastPromotedAt"`
+	EmbeddingModel     string  `json:"embeddingModel"`
+	SparseModel        string  `json:"sparseModel"`
+	RerankerModel      string  `json:"rerankerModel"`
+}
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -1996,6 +2079,82 @@ func (c Client) ListAiUsage(ctx context.Context, headers http.Header, query url.
 	}
 	var content io.Reader
 	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetDocumentMatches(ctx context.Context, documentId string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/documents/{documentId}/matches"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RematchDocument(ctx context.Context, documentId string, body RematchInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/documents/{documentId}/rematch"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetCatalogIndexStatus(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/catalog/index/status"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RebuildCatalogIndex(ctx context.Context, body IndexRebuildInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/catalog/index/rebuild"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
 	if err != nil {
 		return nil, err
 	}

@@ -1382,6 +1382,379 @@
         },
         "x-work-package": "WP04"
       }
+    },
+    "/documents/{documentId}/match-result": {
+      "post": {
+        "operationId": "recordDocumentMatchResult",
+        "summary": "record Fenced Document Match Result",
+        "description": "Scoped workload credential (documents.match). Locks job FOR UPDATE with strict lease_until > clock_timestamp(); Go Core independently re-evaluates G01-G11 against authoritative SQL sku_revisions, rejects policyVersion mismatch with 422 MATCH_POLICY_MISMATCH, blocks AUTO_MATCHED when CALIBRATED_AUTO_ENABLED=false (except verified exact ID) or any gate fails, and commits match_runs/match_candidates/match_decisions/audit/outbox atomically.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DocumentMatchRecorded"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP05",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentMatchResultInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/catalog/index-snapshot": {
+      "get": {
+        "operationId": "getCatalogIndexSnapshot",
+        "summary": "get Tenant Catalog Index Snapshot",
+        "description": "Scoped workload credential (catalog.index). Returns tenant-scoped active and archived SKU snapshots with verified aliases and supplier mappings for Qdrant indexing.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "tenantId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CatalogIndexSnapshot"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP05"
+      }
+    },
+    "/catalog/index/generations/{generationId}/promote": {
+      "post": {
+        "operationId": "promoteCatalogIndexGeneration",
+        "summary": "promote Catalog Index Generation",
+        "description": "Scoped workload credential (catalog.index). Fenced atomic generation promotion verifying expectedActiveCount and checksum; preserves previous active generation on mismatch (AT-34).",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          },
+          {
+            "name": "generationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/IndexGenerationPromoted"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP05",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndexGenerationPromoteInput"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2603,8 +2976,10 @@
               "DOCUMENT_PARSE_CHUNK",
               "DOCUMENT_EXTRACT_CHUNK",
               "DOCUMENT_MATCH_CHUNK",
+              "MATCH_ROWS",
               "DOCUMENT_FINALIZE",
               "CATALOG_IMPORT",
+              "CATALOG_INDEX_REBUILD",
               "INDEX_BATCH",
               "INDEX_PROMOTE",
               "REPORT_EXPORT",
@@ -3032,8 +3407,10 @@
               "DOCUMENT_PARSE_CHUNK",
               "DOCUMENT_EXTRACT_CHUNK",
               "DOCUMENT_MATCH_CHUNK",
+              "MATCH_ROWS",
               "DOCUMENT_FINALIZE",
               "CATALOG_IMPORT",
+              "CATALOG_INDEX_REBUILD",
               "INDEX_BATCH",
               "INDEX_PROMOTE",
               "REPORT_EXPORT",
@@ -3171,6 +3548,749 @@
           "contentType",
           "sizeBytes",
           "sha256"
+        ]
+      },
+      "GateEvaluations": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "G01": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G02": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G03": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G04": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G05": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G06": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G07": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G08": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G09": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G10": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          },
+          "G11": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "UNKNOWN",
+              "CONFLICT",
+              "NOT_APPLICABLE"
+            ]
+          }
+        },
+        "required": [
+          "G01",
+          "G02",
+          "G03",
+          "G04",
+          "G05",
+          "G06",
+          "G07",
+          "G08",
+          "G09",
+          "G10",
+          "G11"
+        ]
+      },
+      "MatchCandidate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "skuId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skuRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skuCode": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "skuRevisionNo": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "exactMatch": {
+            "type": "boolean"
+          },
+          "bm25Rank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "denseRank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "fuzzyRank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "rrfScoreBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "rerankerScoreBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "calibratedPBps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "gates": {
+            "$ref": "#/components/schemas/GateEvaluations"
+          },
+          "eligibleForAuto": {
+            "type": "boolean"
+          },
+          "rejectionReasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          }
+        },
+        "required": [
+          "skuId",
+          "skuRevisionId",
+          "skuCode",
+          "skuRevisionNo",
+          "brand",
+          "exactMatch",
+          "bm25Rank",
+          "denseRank",
+          "fuzzyRank",
+          "rrfScoreBps",
+          "rerankerScoreBps",
+          "calibratedPBps",
+          "gates",
+          "eligibleForAuto",
+          "rejectionReasons"
+        ]
+      },
+      "RowMatchResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "rowId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rowRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceRowKey": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "AUTO_MATCHED",
+              "NEEDS_REVIEW",
+              "UNMATCHED",
+              "REJECTED_CONFLICT",
+              "MANUAL_MATCHED",
+              "EXCLUDED"
+            ]
+          },
+          "decisionReason": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "selectedSkuId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "selectedSkuRevisionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "calibratedPBps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "usedExactFastPath": {
+            "type": "boolean"
+          },
+          "usedSemanticRetrieval": {
+            "type": "boolean"
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchCandidate"
+            }
+          }
+        },
+        "required": [
+          "rowId",
+          "rowRevisionId",
+          "sourceRowKey",
+          "decision",
+          "decisionReason",
+          "selectedSkuId",
+          "selectedSkuRevisionId",
+          "calibratedPBps",
+          "usedExactFastPath",
+          "usedSemanticRetrieval",
+          "reasonCodes",
+          "candidates"
+        ]
+      },
+      "MatchSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "totalRows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "autoMatchedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "needsReviewCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unmatchedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejectedConflictCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "manualMatchedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "excludedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "retrievalDegraded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "totalRows",
+          "autoMatchedCount",
+          "needsReviewCount",
+          "unmatchedCount",
+          "rejectedConflictCount",
+          "manualMatchedCount",
+          "excludedCount",
+          "retrievalDegraded"
+        ]
+      },
+      "DocumentMatchResultInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "runId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "fenceToken": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "inputHash": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "policyVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "indexGeneration": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retrievalDegraded": {
+            "type": "boolean"
+          },
+          "modelVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowMatchResult"
+            }
+          }
+        },
+        "required": [
+          "jobId",
+          "runId",
+          "workerId",
+          "fenceToken",
+          "inputHash",
+          "policyVersion",
+          "indexGeneration",
+          "retrievalDegraded",
+          "modelVersion",
+          "rows"
+        ]
+      },
+      "DocumentMatchRecorded": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documentStatus": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "matchRunId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobState": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "summary": {
+            "$ref": "#/components/schemas/MatchSummary"
+          }
+        },
+        "required": [
+          "documentId",
+          "documentStatus",
+          "matchRunId",
+          "jobId",
+          "jobState",
+          "summary"
+        ]
+      },
+      "CatalogIndexComponent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ingredientCode": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "amount": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "denominatorAmount": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "denominatorUnit": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "ingredientCode",
+          "amount",
+          "unit",
+          "denominatorAmount",
+          "denominatorUnit"
+        ]
+      },
+      "CatalogIndexSkuItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "skuId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skuRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "skuRevisionNo": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "skuCode": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "genericName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "dosageForm": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "route": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "releaseType": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "manufacturerCode": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "packOrderUnit": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "packBaseUnit": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "packBaseUnitsPerOrderPack": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "ARCHIVED"
+            ]
+          },
+          "identitySignature": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogIndexComponent"
+            }
+          },
+          "verifiedIdentifiers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 160
+            }
+          },
+          "verifiedAliases": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        },
+        "required": [
+          "skuId",
+          "skuRevisionId",
+          "skuRevisionNo",
+          "skuCode",
+          "brand",
+          "genericName",
+          "dosageForm",
+          "route",
+          "releaseType",
+          "manufacturerCode",
+          "packOrderUnit",
+          "packBaseUnit",
+          "packBaseUnitsPerOrderPack",
+          "status",
+          "identitySignature",
+          "components",
+          "verifiedIdentifiers",
+          "verifiedAliases"
+        ]
+      },
+      "CatalogIndexSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activeSkuCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "archivedSkuCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "checksum": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "watermarkAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogIndexSkuItem"
+            }
+          }
+        },
+        "required": [
+          "tenantId",
+          "activeSkuCount",
+          "archivedSkuCount",
+          "checksum",
+          "watermarkAt",
+          "items"
+        ]
+      },
+      "IndexGenerationPromoteInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "fenceToken": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "collectionName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "expectedActiveCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "indexedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "checksum": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "embeddingModel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "sparseModel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "rerankerModel": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "tenantId",
+          "jobId",
+          "workerId",
+          "fenceToken",
+          "collectionName",
+          "expectedActiveCount",
+          "indexedCount",
+          "checksum",
+          "embeddingModel",
+          "sparseModel",
+          "rerankerModel"
+        ]
+      },
+      "IndexGenerationPromoted": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "FAILED"
+            ]
+          },
+          "activeGeneration": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preservedPrevious": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "generationId",
+          "status",
+          "activeGeneration",
+          "preservedPrevious",
+          "reason"
         ]
       }
     }
