@@ -1,0 +1,471 @@
+from __future__ import annotations
+
+import hashlib
+import io
+import re
+from typing import Any
+
+from PIL import Image, ImageDraw
+from pypdf import PdfReader
+
+from pharmamatch.contracts.document_ir import (
+    EvidenceAnchorData,
+    ExtractedHeaderData,
+    ExtractedPageData,
+    ExtractedRowData,
+    ExtractionIssueData,
+)
+from pharmamatch.parsers.money_and_fields import (
+    classify_document_type,
+    detect_prompt_injections,
+    extract_pharma_attributes,
+    normalize_text,
+    parse_positive_qty,
+    parse_vnd_money,
+)
+
+EXIF_ORIENTATION_TO_DEG = {
+    1: 0,
+    3: 180,
+    6: 90,
+    8: 270,
+}
+
+PIPE_OR_TAB_SPLIT_RE = re.compile(r"\s*\|\s*|\t+")
+SUPPLIER_LINE_RE = re.compile(r"(?:supplier|nhà cung cấp|ncc)[:\s]+(.+)", re.IGNORECASE)
+REF_LINE_RE = re.compile(
+    r"(?:ref|reference|số|invoice no|quote no)[:\s#]+([A-Za-z0-9._/-]{3,40})",
+    re.IGNORECASE,
+)
+
+
+def _render_preview_png(
+    title: str, lines: list[str], width: int = 800, height: int = 1040
+) -> bytes:
+    img = Image.new("RGB", (width, height), color=(252, 250, 246))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([20, 20, width - 20, height - 20], outline=(214, 211, 204), width=2)
+    draw.text((40, 36), title[:90], fill=(24, 34, 48))
+    y = 76
+    for line in lines[:38]:
+        safe = line.encode("ascii", errors="replace").decode("ascii")[:96]
+        draw.text((40, y), safe, fill=(45, 55, 72))
+        y += 22
+    out = io.BytesIO()
+    img.save(out, format="PNG")
+    return out.getvalue()
+
+
+def _text_quality_bps(text: str) -> int:
+    stripped = text.strip()
+    if not stripped:
+        return 0
+    printable = sum(1 for ch in stripped if ch.isprintable() and ch != "\ufffd")
+    ratio = printable / max(len(stripped), 1)
+    if len(stripped) < 20:
+        return min(int(ratio * 4000), 4000)
+    return min(int(ratio * 9600), 10000)
+
+
+def _parse_text_lines_to_rows(
+    *,
+    lines: list[str],
+    page_no: int,
+    source_type: str,
+    provenance: str,
+    artifact_sha256: str,
+    start_ordinal: int,
+) -> tuple[
+    list[ExtractedRowData],
+    list[EvidenceAnchorData],
+    list[ExtractionIssueData],
+    list[str],
+    str | None,
+    str | None,
+]:
+    rows: list[ExtractedRowData] = []
+    anchors: list[EvidenceAnchorData] = []
+    issues: list[ExtractionIssueData] = []
+    injections: list[str] = []
+    supplier_name: str | None = None
+    ref_no: str | None = None
+    ordinal = start_ordinal
+    offset = 0
+    total_lines = max(len(lines), 1)
+
+    for line_idx, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        span_start = offset
+        span_end = offset + len(raw_line)
+        offset = span_end + 1
+        if not line:
+            continue
+
+        line_inj = detect_prompt_injections(line)
+        for flag in line_inj:
+            if flag not in injections:
+                injections.append(flag)
+
+        sup_m = SUPPLIER_LINE_RE.search(line)
+        if sup_m and supplier_name is None:
+            supplier_name = normalize_text(sup_m.group(1))
+        ref_m = REF_LINE_RE.search(line)
+        if ref_m and ref_no is None:
+            ref_no = normalize_text(ref_m.group(1))
+
+        parts = [p.strip() for p in PIPE_OR_TAB_SPLIT_RE.split(line) if p.strip()]
+        if len(parts) < 3:
+            continue
+        lower_joined = line.lower()
+        if "sku" in lower_joined and ("price" in lower_joined or "giá" in lower_joined):
+            continue
+
+        ordinal += 1
+        y0 = min(int((line_idx / total_lines) * 900) + 50, 950)
+        y1 = min(y0 + max(int(900 / total_lines), 25), 995)
+        ev_id = f"ev-p{page_no}-r{ordinal}"
+        anchors.append(
+            EvidenceAnchorData(
+                evidence_id=ev_id,
+                artifact_id=None,
+                source_type=source_type,
+                page_no=page_no,
+                bbox_milli=[40, y0, 960, y1],
+                sheet_name=None,
+                cell_ref=None,
+                span_start=span_start,
+                span_end=span_end,
+                raw_text=line[:2000],
+                artifact_sha256=artifact_sha256,
+            )
+        )
+
+        sku = normalize_text(parts[0]) if len(parts) >= 4 else None
+        name = normalize_text(parts[1] if len(parts) >= 4 else parts[0])
+        pack = normalize_text(parts[2]) if len(parts) >= 5 else None
+        qty_raw = parts[-2] if len(parts) >= 3 else None
+        price_raw = parts[-1] if len(parts) >= 3 else None
+
+        row_issues: list[str] = []
+        qty_val, qty_err = parse_positive_qty(qty_raw)
+        if qty_err:
+            row_issues.append(qty_err)
+            issues.append(
+                ExtractionIssueData(
+                    code=qty_err,
+                    severity="BLOCKING",
+                    scope=f"row:{ordinal}:qtyPacks",
+                    message=f"Row {ordinal} quantity issue: {qty_err}",
+                )
+            )
+        price_val, price_err = parse_vnd_money(price_raw)
+        if price_err:
+            row_issues.append(price_err)
+            issues.append(
+                ExtractionIssueData(
+                    code=price_err,
+                    severity="BLOCKING",
+                    scope=f"row:{ordinal}:unitPriceVnd",
+                    message=f"Row {ordinal} price issue: {price_err}",
+                )
+            )
+        if line_inj:
+            row_issues.append("PROMPT_INJECTION_DETECTED")
+            issues.append(
+                ExtractionIssueData(
+                    code="PROMPT_INJECTION_DETECTED",
+                    severity="BLOCKING",
+                    scope=f"row:{ordinal}",
+                    message="Embedded prompt-injection text detected and neutralized as data",
+                )
+            )
+
+        attrs = extract_pharma_attributes(f"{name or ''} {pack or ''}")
+        rows.append(
+            ExtractedRowData(
+                source_row_key=f"P{page_no}!L{line_idx + 1}",
+                ordinal=ordinal,
+                raw_name=name,
+                normalized_name=name.lower() if name else None,
+                supplier_sku=sku,
+                barcode=attrs.barcode,
+                brand=None,
+                ingredients_raw=[],
+                strength_raw=list(attrs.strength_raw),
+                dosage_form=attrs.dosage_form,
+                route=None,
+                release_type=None,
+                manufacturer=None,
+                pack_raw=pack or attrs.pack_raw,
+                lot_number=attrs.lot_number,
+                expiry_date=attrs.expiry_date,
+                qty_packs=qty_val,
+                order_unit="PACK" if qty_val is not None else None,
+                unit_price_vnd=price_val,
+                price_basis="NET" if price_val is not None else None,
+                tax_bps=None,
+                line_total_vnd=None,
+                notes=None,
+                provenance=provenance,
+                confidence_bps=8800
+                if (source_type == "PDF_TEXT" and not row_issues)
+                else 6500,
+                evidence_ids=[ev_id],
+                warnings=[],
+                issues=row_issues,
+                prompt_injection_flags=line_inj,
+            )
+        )
+
+    return rows, anchors, issues, injections, supplier_name, ref_no
+
+
+def parse_pdf(
+    *, data: bytes, artifact_sha256: str, filename: str
+) -> tuple[
+    str,
+    ExtractedHeaderData,
+    list[ExtractedPageData],
+    list[ExtractedRowData],
+    list[EvidenceAnchorData],
+    list[ExtractionIssueData],
+    list[str],
+    list[str],
+    dict[int, bytes],
+]:
+    reader = PdfReader(io.BytesIO(data))
+    pages: list[ExtractedPageData] = []
+    rows: list[ExtractedRowData] = []
+    anchors: list[EvidenceAnchorData] = []
+    issues: list[ExtractionIssueData] = []
+    warnings: list[str] = []
+    doc_injections: list[str] = []
+    page_pngs: dict[int, bytes] = {}
+    all_text_parts: list[str] = []
+    supplier_name: str | None = None
+    ref_no: str | None = None
+    native_count = 0
+    ocr_count = 0
+
+    for page_no, page in enumerate(reader.pages, start=1):
+        raw_text = page.extract_text() or ""
+        quality = _text_quality_bps(raw_text)
+        box = page.mediabox
+        width_px = max(round(float(box.width)), 1)
+        height_px = max(round(float(box.height)), 1)
+        rotation = int(page.get("/Rotate", 0) or 0) % 360
+        if rotation not in (0, 90, 180, 270):
+            rotation = 0
+
+        if quality >= 5000:
+            routing = "PDF_NATIVE"
+            source_type = "PDF_TEXT"
+            provenance = "DETERMINISTIC"
+            native_count += 1
+        else:
+            routing = "PDF_OCR"
+            source_type = "OCR"
+            provenance = "OCR"
+            ocr_count += 1
+            if not raw_text.strip():
+                issues.append(
+                    ExtractionIssueData(
+                        code="OCR_LOW_QUALITY",
+                        severity="BLOCKING",
+                        scope=f"page:{page_no}",
+                        message=f"Page {page_no} has no usable native text layer; routed to OCR review",
+                    )
+                )
+
+        lines = raw_text.splitlines()
+        all_text_parts.append(raw_text)
+        png_bytes = _render_preview_png(
+            f"{filename} - Page {page_no} ({routing})",
+            lines if lines else ["[Scanned page - OCR review required]"],
+        )
+        page_pngs[page_no] = png_bytes
+        pages.append(
+            ExtractedPageData(
+                page_no=page_no,
+                routing=routing,
+                width_px=width_px,
+                height_px=height_px,
+                rotation_deg=rotation,
+                artifact_key=None,
+                checksum=hashlib.sha256(png_bytes).hexdigest(),
+                text_quality_bps=quality,
+                preview_path=None,
+            )
+        )
+
+        p_rows, p_anchors, p_issues, p_inj, p_sup, p_ref = _parse_text_lines_to_rows(
+            lines=lines,
+            page_no=page_no,
+            source_type=source_type,
+            provenance=provenance,
+            artifact_sha256=artifact_sha256,
+            start_ordinal=len(rows),
+        )
+        rows.extend(p_rows)
+        anchors.extend(p_anchors)
+        issues.extend(p_issues)
+        for flag in p_inj:
+            if flag not in doc_injections:
+                doc_injections.append(flag)
+        if supplier_name is None and p_sup is not None:
+            supplier_name = p_sup
+        if ref_no is None and p_ref is not None:
+            ref_no = p_ref
+
+        if raw_text.strip() and not p_anchors:
+            anchors.append(
+                EvidenceAnchorData(
+                    evidence_id=f"ev-p{page_no}-hdr",
+                    artifact_id=None,
+                    source_type=source_type,
+                    page_no=page_no,
+                    bbox_milli=[40, 40, 960, 220],
+                    sheet_name=None,
+                    cell_ref=None,
+                    span_start=0,
+                    span_end=min(len(raw_text), 500),
+                    raw_text=raw_text[:2000],
+                    artifact_sha256=artifact_sha256,
+                )
+            )
+
+    if native_count > 0 and ocr_count > 0:
+        method = "PDF_MIXED_ROUTED"
+    elif ocr_count > 0:
+        method = "PDF_OCR_PADDLE"
+    else:
+        method = "PDF_NATIVE_DOCLING"
+
+    doc_type = classify_document_type("\n".join(all_text_parts), filename)
+    header_evs = [anchors[0].evidence_id] if anchors else []
+    header = ExtractedHeaderData(
+        document_type=doc_type,
+        supplier_name=supplier_name,
+        reference_no=ref_no,
+        issue_date=None,
+        valid_until=None,
+        currency="VND",
+        net_total_vnd=None,
+        tax_total_vnd=None,
+        gross_total_vnd=None,
+        evidence_ids=header_evs,
+        provenance="DETERMINISTIC" if method == "PDF_NATIVE_DOCLING" else "OCR",
+        confidence_bps=8800 if doc_type != "UNKNOWN" else 6500,
+    )
+    return (
+        method,
+        header,
+        pages,
+        rows,
+        anchors,
+        issues,
+        warnings,
+        doc_injections,
+        page_pngs,
+    )
+
+
+def parse_image(
+    *, data: bytes, artifact_sha256: str, filename: str
+) -> tuple[
+    ExtractedHeaderData,
+    list[ExtractedPageData],
+    list[ExtractedRowData],
+    list[EvidenceAnchorData],
+    list[ExtractionIssueData],
+    list[str],
+    list[str],
+    dict[int, bytes],
+]:
+    with Image.open(io.BytesIO(data)) as img:
+        orig_w, orig_h = img.size
+        exif: Any = img.getexif()
+        orientation = int(exif.get(274, 1)) if exif else 1
+        rotation_deg = EXIF_ORIENTATION_TO_DEG.get(orientation, 0)
+        ocr_hint = ""
+        for meta_key in ("ocr_text", "Description", "Comment"):
+            val = img.info.get(meta_key)
+            if isinstance(val, str) and val.strip():
+                ocr_hint = val.strip()
+                break
+        rgb = img.convert("RGB")
+        if rotation_deg in (90, 180, 270):
+            rgb = rgb.rotate(-rotation_deg, expand=True)
+        out_buf = io.BytesIO()
+        rgb.save(out_buf, format="PNG")
+        preview_png = out_buf.getvalue()
+
+    quality = _text_quality_bps(ocr_hint) if ocr_hint else 2500
+    pages = [
+        ExtractedPageData(
+            page_no=1,
+            routing="IMAGE_OCR",
+            width_px=orig_w,
+            height_px=orig_h,
+            rotation_deg=rotation_deg,
+            artifact_key=None,
+            checksum=hashlib.sha256(preview_png).hexdigest(),
+            text_quality_bps=quality,
+            preview_path=None,
+        )
+    ]
+
+    issues: list[ExtractionIssueData] = []
+    warnings: list[str] = []
+    rows: list[ExtractedRowData] = []
+    anchors: list[EvidenceAnchorData] = []
+    doc_injections: list[str] = []
+    supplier_name: str | None = None
+    ref_no: str | None = None
+
+    if ocr_hint:
+        rows, anchors, issues, doc_injections, supplier_name, ref_no = (
+            _parse_text_lines_to_rows(
+                lines=ocr_hint.splitlines(),
+                page_no=1,
+                source_type="OCR",
+                provenance="OCR",
+                artifact_sha256=artifact_sha256,
+                start_ordinal=0,
+            )
+        )
+    else:
+        issues.append(
+            ExtractionIssueData(
+                code="OCR_LOW_QUALITY",
+                severity="BLOCKING",
+                scope="page:1",
+                message="Image requires OCR verification in stub mode; no values fabricated",
+            )
+        )
+
+    doc_type = classify_document_type(ocr_hint, filename)
+    header = ExtractedHeaderData(
+        document_type=doc_type,
+        supplier_name=supplier_name,
+        reference_no=ref_no,
+        issue_date=None,
+        valid_until=None,
+        currency="VND",
+        net_total_vnd=None,
+        tax_total_vnd=None,
+        gross_total_vnd=None,
+        evidence_ids=[anchors[0].evidence_id] if anchors else [],
+        provenance="OCR",
+        confidence_bps=6800 if rows else 3500,
+    )
+    return (
+        header,
+        pages,
+        rows,
+        anchors,
+        issues,
+        warnings,
+        doc_injections,
+        {1: preview_png},
+    )

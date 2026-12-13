@@ -10,19 +10,19 @@ const manifest = {
   scopes: {
     [f1]: "wp01-foundation",
     [f2]: "wp02-catalog",
-    [f3]: "wp03-async",
+    [f3]: "wp04-extraction",
   },
   full_ready: false,
 }
 
-test("named partial and enabled scopes agree through WP03", () => {
+test("named partial and enabled scopes agree through WP04", () => {
   assert.deepEqual(resolveScopes(manifest, "--enabled"), [
     [f1, "wp01-foundation"],
     [f2, "wp02-catalog"],
-    [f3, "wp03-async"],
+    [f3, "wp04-extraction"],
   ])
-  assert.deepEqual(resolveScopes(manifest, f3), [[f3, "wp03-async"]])
-  assert.deepEqual(resolveScopes(manifest, f3, "wp03-async"), [[f3, "wp03-async"]])
+  assert.deepEqual(resolveScopes(manifest, f3), [[f3, "wp04-extraction"]])
+  assert.deepEqual(resolveScopes(manifest, f3, "wp04-extraction"), [[f3, "wp04-extraction"]])
   assert.throws(() => resolveScopes(manifest, f3, "full"))
   assert.throws(() => resolveScopes(manifest, f1, "full"))
   assert.throws(() => resolveScopes(manifest, "all"))

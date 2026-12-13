@@ -57,6 +57,17 @@ class QuarantinePayload:
     exceeded_max_bytes: bool
 
 
+@dataclass(frozen=True)
+class BudgetReservation:
+    allowed: bool
+    reason: str | None
+    day: str
+    daily_token_cap: int
+    reserved_tokens: int
+    remaining_tokens: int
+    reservation_id: str | None
+
+
 class CoreInternalProtocol(Protocol):
     def claim_job(
         self,
@@ -112,6 +123,52 @@ class CoreInternalProtocol(Protocol):
         error_message: str,
         retryable: bool,
         retry_after_seconds: int | None,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]: ...
+
+    def upload_document_artifact(
+        self,
+        *,
+        document_id: str,
+        artifact_name: str,
+        kind: str,
+        content: bytes,
+        job_id: str,
+        fence_token: int,
+        worker_id: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]: ...
+
+    def reserve_ai_budget(
+        self,
+        *,
+        tenant_id: str,
+        job_id: str | None,
+        call_id: str,
+        provider: str,
+        model: str,
+        estimated_tokens: int,
+        request_id: str,
+        traceparent: str,
+    ) -> BudgetReservation: ...
+
+    def record_ai_usage(
+        self,
+        *,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]: ...
+
+    def record_extraction_result(
+        self,
+        *,
+        document_id: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
         request_id: str,
         traceparent: str,
     ) -> dict[str, Any]: ...
@@ -430,3 +487,144 @@ class CoreInternalClient:
             declared_mime=declared_mime,
             exceeded_max_bytes=exceeded,
         )
+
+    def upload_document_artifact(
+        self,
+        *,
+        document_id: str,
+        artifact_name: str,
+        kind: str,
+        content: bytes,
+        job_id: str,
+        fence_token: int,
+        worker_id: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        idem = f"art:{job_id}:{fence_token}:{artifact_name}"[:128]
+        url = (
+            f"{self.base_url}/internal/v1/documents/"
+            f"{quote(document_id, safe='')}/artifacts/{quote(artifact_name, safe='')}"
+        )
+        headers = self._headers(
+            scope="documents.extract",
+            request_id=request_id,
+            traceparent=traceparent,
+            idempotency_key=idem,
+        )
+        headers["Content-Type"] = "application/octet-stream"
+        with httpx.Client(
+            timeout=max(self.timeout_seconds, 30.0), trust_env=False
+        ) as client:
+            resp = client.put(
+                url,
+                params={
+                    "jobId": job_id,
+                    "fenceToken": str(fence_token),
+                    "workerId": worker_id,
+                    "kind": kind,
+                },
+                headers=headers,
+                content=content,
+            )
+            _raise_for_status(resp)
+            data: dict[str, Any] = resp.json()["data"]
+            return data
+
+    def reserve_ai_budget(
+        self,
+        *,
+        tenant_id: str,
+        job_id: str | None,
+        call_id: str,
+        provider: str,
+        model: str,
+        estimated_tokens: int,
+        request_id: str,
+        traceparent: str,
+    ) -> BudgetReservation:
+        idem = f"budget:{call_id}"[:128]
+        url = f"{self.base_url}/internal/v1/ai/budget/reserve"
+        with httpx.Client(timeout=self.timeout_seconds, trust_env=False) as client:
+            resp = client.post(
+                url,
+                headers=self._headers(
+                    scope="ai.usage",
+                    request_id=request_id,
+                    traceparent=traceparent,
+                    idempotency_key=idem,
+                ),
+                json={
+                    "tenantId": tenant_id,
+                    "jobId": job_id,
+                    "callId": call_id,
+                    "provider": provider,
+                    "model": model,
+                    "estimatedTokens": estimated_tokens,
+                },
+            )
+            _raise_for_status(resp)
+            data: dict[str, Any] = resp.json()["data"]
+        return BudgetReservation(
+            allowed=bool(data["allowed"]),
+            reason=data.get("reason"),
+            day=str(data["day"]),
+            daily_token_cap=int(data["dailyTokenCap"]),
+            reserved_tokens=int(data["reservedTokens"]),
+            remaining_tokens=int(data["remainingTokens"]),
+            reservation_id=data.get("reservationId"),
+        )
+
+    def record_ai_usage(
+        self,
+        *,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        url = f"{self.base_url}/internal/v1/ai/usage"
+        with httpx.Client(timeout=self.timeout_seconds, trust_env=False) as client:
+            resp = client.post(
+                url,
+                headers=self._headers(
+                    scope="ai.usage",
+                    request_id=request_id,
+                    traceparent=traceparent,
+                    idempotency_key=idempotency_key,
+                ),
+                json=payload,
+            )
+            _raise_for_status(resp)
+            data: dict[str, Any] = resp.json()["data"]
+            return data
+
+    def record_extraction_result(
+        self,
+        *,
+        document_id: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        url = (
+            f"{self.base_url}/internal/v1/documents/"
+            f"{quote(document_id, safe='')}/extraction-result"
+        )
+        with httpx.Client(
+            timeout=max(self.timeout_seconds, 30.0), trust_env=False
+        ) as client:
+            resp = client.post(
+                url,
+                headers=self._headers(
+                    scope="documents.extract",
+                    request_id=request_id,
+                    traceparent=traceparent,
+                    idempotency_key=idempotency_key,
+                ),
+                json=payload,
+            )
+            _raise_for_status(resp)
+            data: dict[str, Any] = resp.json()["data"]
+            return data

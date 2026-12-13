@@ -40,8 +40,11 @@ const reads = [
   "documents",
   "documents/:id",
   "documents/:id/preview-url",
+  "documents/:id/extracted",
+  "documents/:id/pages/:revision/image-url",
   "jobs",
   "jobs/:id",
+  "ai/usage",
 ]
 const creates = [...lists, "catalog/imports", "catalog/exports", "offers/compare", "documents/upload-url"]
 const filters: Record<string, string[]> = {
@@ -49,6 +52,7 @@ const filters: Record<string, string[]> = {
   offers: ["skuId", "supplierId"],
   documents: ["status", "declaredType", "supplierId", "q"],
   jobs: ["state", "stage", "entityId"],
+  "ai/usage": ["day", "stage"],
   "catalog/skus": [
     "q",
     "brand",

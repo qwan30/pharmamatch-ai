@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 JobStage = Literal[
     "DOCUMENT_SCAN",
+    "DOCUMENT_EXTRACT",
     "DOCUMENT_PARSE_CHUNK",
     "DOCUMENT_EXTRACT_CHUNK",
     "DOCUMENT_MATCH_CHUNK",
@@ -77,3 +78,17 @@ class ScanReport(BaseModel):
     reasonCodes: list[str]
     scannerVersion: str = Field(min_length=1, max_length=80)
     retryable: bool
+
+
+class ExtractRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    documentId: UUID
+    jobId: UUID
+    runId: UUID
+    tenantId: UUID
+    workerId: str = Field(min_length=1, max_length=160)
+    fenceToken: int = Field(ge=1)
+    filename: str = Field(min_length=1, max_length=255)
+    declaredMime: str = Field(max_length=160)
+    simulateFault: str | None = None

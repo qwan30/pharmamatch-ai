@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 from tests.wp03_helpers import (
     AI_ORIGIN,
+    CLEAN_POST_SCAN_STATUSES,
     CORE_ORIGIN,
     TENANT_A,
     TENANT_B,
@@ -167,8 +168,10 @@ def test_at06_clean_uploads_and_adversarial_quarantine_rejection() -> None:
             admin, TENANT_A, filename=fname, content_type=ctype, content=raw
         )
         doc_id = fin_res[2]["data"]["document"]["id"]
-        detail = wait_for_document_status(admin, TENANT_A, doc_id, ("QUEUED", "REJECTED", "FAILED"), timeout_s=60.0)
-        assert detail["document"]["status"] == "QUEUED", f"{label} failed scan: {detail}"
+        detail = wait_for_document_status(
+            admin, TENANT_A, doc_id, (*CLEAN_POST_SCAN_STATUSES, "REJECTED", "FAILED"), timeout_s=60.0
+        )
+        assert detail["document"]["status"] in CLEAN_POST_SCAN_STATUSES, f"{label} failed scan: {detail}"
         assert detail["document"]["sha256"] == expected_sha
         assert detail["scanResults"], f"Missing scanResults for {label}"
         latest = detail["scanResults"][-1]
@@ -330,8 +333,8 @@ def test_at01_cross_tenant_documents_jobs_signed_urls_and_sse() -> None:
     doc_b = fin_b[2]["data"]["document"]["id"]
     job_b = fin_b[2]["data"]["job"]["id"]
 
-    wait_for_document_status(admin_a, TENANT_A, doc_a, ("QUEUED",), timeout_s=60.0)
-    wait_for_document_status(south_b, TENANT_B, doc_b, ("QUEUED",), timeout_s=60.0)
+    wait_for_document_status(admin_a, TENANT_A, doc_a, CLEAN_POST_SCAN_STATUSES, timeout_s=60.0)
+    wait_for_document_status(south_b, TENANT_B, doc_b, CLEAN_POST_SCAN_STATUSES, timeout_s=60.0)
     logs.append(f"seeded doc_a={doc_a} job_a={job_a} | doc_b={doc_b} job_b={job_b}")
 
     # 1. Cross-tenant document & job IDOR must return indistinguishable 404 (Tenant B ID vs unknown UUID)
@@ -528,14 +531,14 @@ def test_at01_cross_tenant_documents_jobs_signed_urls_and_sse() -> None:
     )
     sse_doc_b = sse_b_fin[2]["data"]["document"]["id"]
     sse_job_b = sse_b_fin[2]["data"]["job"]["id"]
-    wait_for_document_status(south_b, TENANT_B, sse_doc_b, ("QUEUED",), timeout_s=45.0)
+    wait_for_document_status(south_b, TENANT_B, sse_doc_b, CLEAN_POST_SCAN_STATUSES, timeout_s=45.0)
 
     _, _, sse_a_fin = upload_and_finalize(
         admin_a, TENANT_A, filename=f"sse-a-{run_tag}.pdf", content_type="application/pdf", content=make_clean_pdf("SSEA-" + run_tag)
     )
     sse_doc_a = sse_a_fin[2]["data"]["document"]["id"]
     target_doc_a.append(sse_doc_a)
-    wait_for_document_status(admin_a, TENANT_A, sse_doc_a, ("QUEUED",), timeout_s=45.0)
+    wait_for_document_status(admin_a, TENANT_A, sse_doc_a, CLEAN_POST_SCAN_STATUSES, timeout_s=45.0)
 
     t.join(timeout=15.0)
 

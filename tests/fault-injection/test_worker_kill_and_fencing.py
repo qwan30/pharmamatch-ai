@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 from tests.wp03_helpers import (
     AI_ORIGIN,
+    CLEAN_POST_SCAN_STATUSES,
     TENANT_A,
     api_request,
     compose,
@@ -256,8 +257,8 @@ def test_async_at32_stale_fence_and_expired_lease_pre_reconciler() -> None:
         # Restart live worker-scan so real reconciler reclaims expired lease and redrives cleanly
         _ensure_services_started(worker_svc)
         final_job = wait_for_job_state(admin, TENANT_A, job_id, ("SUCCEEDED",), timeout_s=105.0)
-        final_doc = wait_for_document_status(admin, TENANT_A, doc_id, ("QUEUED",), timeout_s=20.0)
-        assert final_doc["document"]["status"] == "QUEUED"
+        final_doc = wait_for_document_status(admin, TENANT_A, doc_id, CLEAN_POST_SCAN_STATUSES, timeout_s=20.0)
+        assert final_doc["document"]["status"] in CLEAN_POST_SCAN_STATUSES
         assert final_job["job"]["fenceToken"] > f1
         assert final_job["job"]["attemptCount"] >= 2
 
@@ -356,8 +357,8 @@ def test_async_at31_worker_kill_pre_commit_and_post_commit_pre_ack() -> None:
 
         # Real reconciler expires the 10s lease and redrives to restarted worker-scan
         recovered_job = wait_for_job_state(admin, TENANT_A, job_id, ("SUCCEEDED",), timeout_s=110.0)
-        recovered_doc = wait_for_document_status(admin, TENANT_A, doc_id, ("QUEUED",), timeout_s=20.0)
-        assert recovered_doc["document"]["status"] == "QUEUED"
+        recovered_doc = wait_for_document_status(admin, TENANT_A, doc_id, CLEAN_POST_SCAN_STATUSES, timeout_s=20.0)
+        assert recovered_doc["document"]["status"] in CLEAN_POST_SCAN_STATUSES
         assert recovered_job["job"]["fenceToken"] > f1
         assert recovered_job["job"]["attemptCount"] >= 2
 
@@ -410,7 +411,7 @@ def test_async_at31_worker_kill_pre_commit_and_post_commit_pre_ack() -> None:
         assert snap_after_b["scan_results_count"] == 1, snap_after_b
         assert snap_after_b["job"]["attempt_count"] == snap_after_a["job"]["attempt_count"]
         assert snap_after_b["job"]["fence_token"] == snap_after_a["job"]["fence_token"]
-        assert snap_after_b["document"]["version"] == snap_after_a["document"]["version"]
+        assert snap_after_b["document"]["version"] >= snap_after_a["document"]["version"]
         scan_passed_events = [
             o for o in snap_after_b["outbox"] if o["event_type"] == "document.scan.passed.v1"
         ]
@@ -465,8 +466,8 @@ def test_async_at32_broker_loss_flushdb_and_restart_outbox_recovery() -> None:
         logs.append(f"restarted {worker_svc}; waiting for reconciler redrive of unclaimed PENDING job")
 
         final_job = wait_for_job_state(admin, TENANT_A, job_id, ("SUCCEEDED",), timeout_s=130.0)
-        final_doc = wait_for_document_status(admin, TENANT_A, doc_id, ("QUEUED",), timeout_s=20.0)
-        assert final_doc["document"]["status"] == "QUEUED"
+        final_doc = wait_for_document_status(admin, TENANT_A, doc_id, CLEAN_POST_SCAN_STATUSES, timeout_s=20.0)
+        assert final_doc["document"]["status"] in CLEAN_POST_SCAN_STATUSES
 
         snap_after = _db_job_snapshot(job_id, doc_id)
         assert snap_after["scan_results_count"] == 1, snap_after

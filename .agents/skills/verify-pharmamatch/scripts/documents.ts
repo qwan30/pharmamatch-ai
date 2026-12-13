@@ -13,7 +13,12 @@ const TENANT_A = "11111111-1111-4111-8111-111111111111"
 
 function makeCleanPdf(tag: string): Buffer {
   const safe = tag.replace(/[^A-Za-z0-9 _.-]/g, "")
-  const stream = Buffer.from(`BT /F1 12 Tf 40 720 Td (PharmaMatch Synthetic ${safe}) Tj ET`, "ascii")
+  const stream = Buffer.from(
+    `BT /F1 11 Tf 40 740 Td (Supplier: PharmaMatch Synthetic | Quote No: QT-${safe}) Tj ` +
+      `0 -24 Td (SUP-A-0101 | PANA EXAMPLE EXTRA 500/65 H100 | 20 | 95.000 VND) Tj ` +
+      `0 -20 Td (SUP-A-0102 | AMOX EXAMPLE 500 H100 | 30 | 120.000 VND) Tj ET`,
+    "ascii",
+  )
   const objects = [
     Buffer.from("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n", "ascii"),
     Buffer.from("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n", "ascii"),
@@ -67,6 +72,12 @@ function queryDbInvariants(cleanDocId: string, maliciousDocId: string): Record<s
         WHERE relnamespace='public'::regnamespace
           AND relname IN ('documents','document_pages','file_scan_results','jobs','job_attempts','outbox_events')
       ),
+      'wp04_rls_tables', (
+        SELECT json_agg(json_build_object('table', relname, 'rls', relrowsecurity, 'force', relforcerowsecurity) ORDER BY relname)
+        FROM pg_class
+        WHERE relnamespace='public'::regnamespace
+          AND relname IN ('document_runs','document_artifacts','document_headers','extracted_rows','row_revisions','ai_usage_events','ai_daily_budgets')
+      ),
       'bypass_roles', (
         SELECT json_agg(json_build_object('role', rolname, 'bypassrls', rolbypassrls) ORDER BY rolname)
         FROM pg_roles WHERE rolname IN ('pharmamatch_app','pharmamatch_login')
@@ -81,6 +92,11 @@ function queryDbInvariants(cleanDocId: string, maliciousDocId: string): Record<s
           SELECT verdict, detected_mime, server_sha256, reason_codes, created_at FROM file_scan_results WHERE document_id = '${cleanDocId}'
         ) s
       ), '[]'::json),
+      'clean_runs_count', (SELECT count(*) FROM document_runs WHERE document_id = '${cleanDocId}'),
+      'clean_extracted_rows_count', (SELECT count(*) FROM extracted_rows WHERE document_id = '${cleanDocId}'),
+      'clean_row_revisions_count', (
+        SELECT count(*) FROM row_revisions WHERE row_id IN (SELECT id FROM extracted_rows WHERE document_id = '${cleanDocId}')
+      ),
       'malicious_document', (
         SELECT row_to_json(d) FROM (
           SELECT id, status, rejection_reason, version FROM documents WHERE id = '${maliciousDocId}'
@@ -287,7 +303,7 @@ export async function documentsJourney(
       await scan("documents inbox")
     })
 
-    await step("Upload clean synthetic PDF -> QUARANTINED -> QUEUED and inspect detail", async () => {
+    await step("Upload clean synthetic quote PDF -> scan -> extract -> inspect rows & preview", async () => {
       const uploaded = await uploadViaUi(page, cleanName, "application/pdf", cleanPdf)
       cleanDocId = uploaded.documentId
 
@@ -302,15 +318,33 @@ export async function documentsJourney(
             const body = (await res.json()) as { data: { document: { status: string } } }
             return body.data.document.status
           },
-          { timeout: 45000, intervals: [500, 1000] },
+          { timeout: 60000, intervals: [500, 1000] },
         )
-        .toBe("QUEUED")
+        .toMatch(/^(NEEDS_REVIEW|QUEUED_FOR_MATCH|READY)$/)
+
+      const extRes = await page.request.get(`${SITE}/api/master/documents/${cleanDocId}/extracted`, {
+        headers: { "X-Tenant": TENANT_A },
+      })
+      assert.equal(extRes.status(), 200, `GET /extracted failed: ${extRes.status()}`)
+      const extBody = (await extRes.json()) as {
+        data: {
+          pages: unknown[]
+          extractedRows: unknown[]
+          evidenceAnchors: unknown[]
+        }
+      }
+      assert(extBody.data.pages.length >= 1, "Expected >= 1 extracted page")
+      assert(extBody.data.extractedRows.length >= 1, "Expected >= 1 extracted row")
+      assert(extBody.data.evidenceAnchors.length >= 1, "Expected >= 1 evidence anchor")
 
       await page.reload()
       await expect(page.locator("main")).toContainText(cleanName)
       await expect(page.locator("main")).toContainText(cleanSha.slice(0, 12))
-      await snap("doc-detail-after")
-      await scan("document detail clean")
+      await expect(page.locator("main")).toContainText(/PANA EXAMPLE|SUP-A-0101/i)
+      const detailPng = await snap("doc-detail-after")
+      mkdirSync("artifacts/wp04", { recursive: true })
+      copyFileSync(detailPng, "artifacts/wp04/doc-extraction-ui.png")
+      await scan("document detail extracted")
     })
 
     await step("AT-06 upload malicious active-JS PDF -> QUARANTINED -> REJECTED UX", async () => {
@@ -353,17 +387,23 @@ export async function documentsJourney(
       await snap("mobile")
     })
 
-    await step("Verify PostgreSQL WP03 FORCE RLS and scan/job DB invariants", async () => {
+    await step("Verify PostgreSQL WP03 & WP04 FORCE RLS and extraction DB invariants", async () => {
       const invariants = queryDbInvariants(cleanDocId, maliciousDocId)
-      assert(Number(invariants.restricted_tables) >= 30, `Expected >=30 RLS tables: ${invariants.restricted_tables}`)
+      assert(Number(invariants.restricted_tables) >= 37, `Expected >=37 RLS tables: ${invariants.restricted_tables}`)
       const wp03Tables = invariants.wp03_rls_tables as { table: string; rls: boolean; force: boolean }[]
       assert.equal(wp03Tables.length, 6)
       assert(wp03Tables.every((row) => row.rls && row.force))
+      const wp04Tables = invariants.wp04_rls_tables as { table: string; rls: boolean; force: boolean }[]
+      assert.equal(wp04Tables.length, 7)
+      assert(wp04Tables.every((row) => row.rls && row.force))
       const bypass = invariants.bypass_roles as { role: string; bypassrls: boolean }[]
       assert(bypass.every((row) => !row.bypassrls))
       const cleanDoc = invariants.clean_document as { status: string; sha256: string }
-      assert.equal(cleanDoc.status, "QUEUED")
+      assert(["NEEDS_REVIEW", "QUEUED_FOR_MATCH", "READY"].includes(cleanDoc.status), cleanDoc.status)
       assert.equal(cleanDoc.sha256, cleanSha)
+      assert(Number(invariants.clean_runs_count) >= 1, "Expected >=1 document_runs row")
+      assert(Number(invariants.clean_extracted_rows_count) >= 1, "Expected >=1 extracted_rows row")
+      assert(Number(invariants.clean_row_revisions_count) >= 1, "Expected >=1 row_revisions row")
       const badDoc = invariants.malicious_document as { status: string }
       assert.equal(badDoc.status, "REJECTED")
       assert.equal(Number(invariants.malicious_non_scan_jobs), 0)

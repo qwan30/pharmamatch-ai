@@ -29,8 +29,10 @@ const (
 	StateDeadLetter = "DEAD_LETTER"
 	StateCancelled  = "CANCELLED"
 
-	StageDocumentScan = "DOCUMENT_SCAN"
-	QueueScan         = "scan"
+	StageDocumentScan    = "DOCUMENT_SCAN"
+	StageDocumentExtract = "DOCUMENT_EXTRACT"
+	QueueScan            = "scan"
+	QueueExtract         = "extract"
 
 	DefaultLeaseSeconds = 90
 	DefaultMaxAttempts  = 4
@@ -407,6 +409,15 @@ func Claim(ctx context.Context, tx *db.TenantTx, jobID string, in ClaimInput) (C
 		WorkerID:   in.WorkerID,
 	}); err != nil {
 		return ClaimResult{}, 0, command.Problem("UNAVAILABLE", 503)
+	}
+	if claimed.Stage == StageDocumentExtract {
+		if doc, derr := tx.Queries().GetDocumentForUpdate(ctx, claimed.EntityID); derr == nil && doc.Status == "QUEUED" {
+			_, _ = tx.Queries().UpdateDocumentStatus(ctx, q.UpdateDocumentStatusParams{
+				Status:         "PROCESSING",
+				RetentionState: "ACTIVE",
+				ID:             doc.ID,
+			})
+		}
 	}
 	payload := map[string]any{}
 	_ = json.Unmarshal(claimed.Payload, &payload)
@@ -868,7 +879,7 @@ func validJobState(s string) bool {
 
 func validJobStage(s string) bool {
 	switch s {
-	case "DOCUMENT_SCAN", "DOCUMENT_PARSE_CHUNK", "DOCUMENT_EXTRACT_CHUNK", "DOCUMENT_MATCH_CHUNK", "DOCUMENT_FINALIZE",
+	case "DOCUMENT_SCAN", "DOCUMENT_EXTRACT", "DOCUMENT_PARSE_CHUNK", "DOCUMENT_EXTRACT_CHUNK", "DOCUMENT_MATCH_CHUNK", "DOCUMENT_FINALIZE",
 		"CATALOG_IMPORT", "INDEX_BATCH", "INDEX_PROMOTE", "REPORT_EXPORT", "EVAL_SHARD":
 		return true
 	default:

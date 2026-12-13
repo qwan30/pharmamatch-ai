@@ -222,6 +222,12 @@ func Run(ctx context.Context, tx *db.TenantTx, req command.Request, deps Runtime
 	case "getDocument":
 		res, err := getDocument(ctx, tx, req.ID)
 		return res, nil, err
+	case "getDocumentExtracted":
+		res, err := getDocumentExtracted(ctx, tx, req.ID)
+		return res, nil, err
+	case "getDocumentPageImageUrl":
+		res, err := getPageImageURL(ctx, tx, req.ID, int32(req.Revision), deps)
+		return res, nil, err
 	case "getDocumentPreviewUrl":
 		res, err := getPreviewURL(ctx, tx, req.ID, deps)
 		return res, nil, err
@@ -619,7 +625,7 @@ func getPreviewURL(ctx context.Context, tx *db.TenantTx, docID string, deps Runt
 	if err != nil {
 		return command.Result{}, err
 	}
-	if doc.Status == "UPLOADING" || doc.Status == "REJECTED" || doc.Status == "CANCELLED" {
+	if !CanPreviewStatus(doc.Status, hasCleanScan(ctx, tx, doc.ID, doc.Status)) {
 		return command.Result{}, command.Problem("DOCUMENT_NOT_PREVIEWABLE", 409)
 	}
 	expiresAt := time.Now().UTC().Add(PreviewCapabilityTTL)
@@ -668,18 +674,28 @@ func DownloadContent(ctx context.Context, store *db.Store, s3 *storage.Client, s
 		if err != nil {
 			return err
 		}
-		if doc.Status == "UPLOADING" || doc.Status == "REJECTED" || doc.Status == "CANCELLED" {
+		if !CanPreviewStatus(doc.Status, hasCleanScan(ctx, tx, doc.ID, doc.Status)) {
 			return command.Problem("DOCUMENT_NOT_PREVIEWABLE", 409)
 		}
-		if doc.ObjectKey != claim.ObjectKey {
+		if doc.ObjectKey == claim.ObjectKey {
+			objectKey = doc.ObjectKey
+			contentType = doc.ContentType
+			if doc.DetectedMime.Valid && doc.DetectedMime.String != "" {
+				contentType = doc.DetectedMime.String
+			}
+			filename = doc.Filename
+			return nil
+		}
+		art, aerr := tx.Queries().GetDocumentArtifactByKey(ctx, q.GetDocumentArtifactByKeyParams{
+			DocumentID: doc.ID,
+			ObjectKey:  claim.ObjectKey,
+		})
+		if aerr != nil {
 			return command.Problem("FORBIDDEN", 403)
 		}
-		objectKey = doc.ObjectKey
-		contentType = doc.ContentType
-		if doc.DetectedMime.Valid && doc.DetectedMime.String != "" {
-			contentType = doc.DetectedMime.String
-		}
-		filename = doc.Filename
+		objectKey = art.ObjectKey
+		contentType = art.MediaType
+		filename = art.ArtifactName
 		return nil
 	}); err != nil {
 		var f *command.Failure
@@ -931,6 +947,13 @@ func RecordScanResult(ctx context.Context, tx *db.TenantTx, docID, requestID, tr
 			return ScanRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 		}
 		emitted = append(emitted, outbox.ToSSEEvent(obRow))
+		sizeBytes := in.SizeBytes
+		if sizeBytes <= 0 {
+			sizeBytes = doc.SizeBytes
+		}
+		if _, err := enqueueExtractJob(ctx, tx, docID, updatedDoc.Version, doc.Filename, doc.ContentType, detectedMime, doc.DeclaredType, in.ServerSHA256, sizeBytes, curJob.RequestedBy, curJob.TraceID, tp, 1); err != nil {
+			return ScanRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
+		}
 		docStatus, jobState, docVersion = updatedDoc.Status, comp.State, updatedDoc.Version
 
 	case "REJECTED":
@@ -1077,7 +1100,7 @@ func OpenQuarantineContent(ctx context.Context, store *db.Store, s3 *storage.Cli
 		if err != nil {
 			return err
 		}
-		if doc.Status != "QUARANTINED" {
+		if doc.Status != "QUARANTINED" && doc.Status != "QUEUED" && doc.Status != "PROCESSING" {
 			return command.Problem("INVALID_STATE", 409)
 		}
 		objectKey = doc.ObjectKey
@@ -1131,7 +1154,7 @@ func validDeclaredType(t string) bool {
 
 func validDocStatus(s string) bool {
 	switch s {
-	case "UPLOADING", "QUARANTINED", "QUEUED", "PROCESSING", "NEEDS_REVIEW", "READY", "APPLIED", "REJECTED", "FAILED", "CANCELLED":
+	case "UPLOADING", "QUARANTINED", "QUEUED", "PROCESSING", "QUEUED_FOR_MATCH", "NEEDS_REVIEW", "READY", "APPLIED", "REJECTED", "FAILED", "CANCELLED":
 		return true
 	default:
 		return false

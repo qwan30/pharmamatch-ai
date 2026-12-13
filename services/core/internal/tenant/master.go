@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"pharmamatch/core/internal/aiusage"
 	"pharmamatch/core/internal/catalog"
 	"pharmamatch/core/internal/documents"
 	"pharmamatch/core/internal/events"
@@ -62,6 +63,8 @@ var MasterRoutes = []Route{
 	{"POST", "/documents/{id}/finalize", "finalizeDocument", "document.upload", "", 202, true},
 	{"GET", "/documents", "listDocuments", "document.read", "status declaredType supplierId q", 200, false},
 	{"GET", "/documents/{id}", "getDocument", "document.read", "", 200, false},
+	{"GET", "/documents/{id}/extracted", "getDocumentExtracted", "document.read", "", 200, false},
+	{"GET", "/documents/{id}/pages/{revision}/image-url", "getDocumentPageImageUrl", "document.read", "", 200, false},
 	{"GET", "/documents/{id}/preview-url", "getDocumentPreviewUrl", "document.read", "", 200, false},
 	{"POST", "/documents/{id}/cancel", "cancelDocument", "document.upload", "", 200, true},
 	{"POST", "/documents/{id}/retry", "retryDocument", "document.upload", "", 202, true},
@@ -69,6 +72,7 @@ var MasterRoutes = []Route{
 	{"GET", "/jobs/{id}", "getJob", "job.inspect", "", 200, false},
 	{"POST", "/jobs/{id}/retry", "retryJob", "job.retry", "", 202, true},
 	{"POST", "/jobs/{id}/cancel", "cancelJob", "job.retry", "", 200, true},
+	{"GET", "/ai/usage", "listAiUsage", "audit.read", "day stage", 200, false},
 }
 
 func Master(op string) (Route, bool) {
@@ -108,6 +112,9 @@ func (r Request) master(ctx context.Context, t *db.TenantTx, after string, s *Se
 		})
 	case strings.HasPrefix(route.Path, "/jobs"):
 		res, err := jobs.Run(ctx, t, req)
+		return res, nil, err
+	case strings.HasPrefix(route.Path, "/ai/"):
+		res, err := aiusage.Run(ctx, t, req)
 		return res, nil, err
 	default:
 		res, err := supplier.Run(ctx, t, req)

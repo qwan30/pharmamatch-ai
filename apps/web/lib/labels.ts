@@ -70,4 +70,13 @@ export const statuses: Record<
   RETRYABLE_FAILURE: ["Retryable failure", "Lỗi có thể thử lại", "warning"],
   PERMANENT_FAILURE: ["Permanent failure", "Lỗi vĩnh viễn", "danger"],
   LEASE_EXPIRED: ["Lease expired", "Hết hạn giữ tác vụ", "warning"],
+  QUEUED_FOR_MATCH: ["Queued for match", "Chờ đối khớp", "info"],
+  COMPLETED: ["Completed", "Hoàn tất", "success"],
+  EXTRACTION_COMPLETE: ["Extraction complete", "Trích xuất xong", "success"],
+  EXTRACTION_INCOMPLETE: ["Incomplete extraction", "Trích xuất chưa đủ", "warning"],
+  EXTRACTION_FAILED: ["Extraction failed", "Trích xuất thất bại", "danger"],
+  BLOCKED: ["Blocked", "Bị chặn", "danger"],
+  BUDGET_EXCEEDED: ["Budget exceeded", "Vượt ngân sách", "warning"],
+  DETERMINISTIC: ["Deterministic", "Xác định", "neutral"],
+  AI_FALLBACK: ["AI extracted", "AI trích xuất", "ai"],
 }

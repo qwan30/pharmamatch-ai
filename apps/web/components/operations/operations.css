@@ -40,6 +40,18 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.ops-budget-track {
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--chart-track);
+  overflow: hidden;
+}
+.ops-budget-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+}
 @container (max-width: 720px) {
   .ops-filters {
     grid-template-columns: minmax(0, 1fr);

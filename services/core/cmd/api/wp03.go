@@ -40,6 +40,7 @@ func (h handler) mountWP03Internal(m chi.Router) {
 		r.Post("/jobs/{jobId}/fail", h.internalJobFail)
 		r.Post("/documents/{documentId}/scan-result", h.internalDocumentScanResult)
 		r.Get("/documents/{documentId}/quarantine-content", h.internalDocumentQuarantineContent)
+		h.mountWP04Internal(r)
 	})
 }
 
@@ -209,8 +210,9 @@ func (h handler) decodeInternalPost(r *http.Request, scope string, dst any) *ten
 	if ct != "application/json" {
 		return tenant.Problem("MEDIA", 415)
 	}
-	buf, err := io.ReadAll(io.LimitReader(r.Body, 262144+1))
-	if err != nil || len(buf) > 262144 {
+	const maxInternalBody = 8 << 20
+	buf, err := io.ReadAll(io.LimitReader(r.Body, maxInternalBody+1))
+	if err != nil || len(buf) > maxInternalBody {
 		return tenant.Problem("TOO_LARGE", 413)
 	}
 	if !utf8.Valid(buf) || !json.Valid(buf) {
@@ -451,7 +453,8 @@ func (h handler) internalDocumentScanResult(w http.ResponseWriter, r *http.Reque
 }
 
 func (h handler) internalDocumentQuarantineContent(w http.ResponseWriter, r *http.Request) {
-	if !h.auth.WorkloadScope(r.Header.Get("Authorization"), "documents.scan") {
+	authHdr := r.Header.Get("Authorization")
+	if !h.auth.WorkloadScope(authHdr, "documents.scan") && !h.auth.WorkloadScope(authHdr, "documents.extract") {
 		fail(w, tenant.Problem("UNAUTHORIZED", 401))
 		return
 	}

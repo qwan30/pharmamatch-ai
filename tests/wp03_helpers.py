@@ -21,6 +21,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS_WP03 = ROOT / "artifacts/wp03"
+ARTIFACTS_WP04 = ROOT / "artifacts/wp04"
 ENV_FILE = ROOT / ".env.wp01"
 
 CORE_ORIGIN = "http://127.0.0.1:8181"
@@ -45,6 +46,24 @@ WP03_RLS_TABLES = (
     "jobs",
     "job_attempts",
     "outbox_events",
+)
+
+WP04_RLS_TABLES = (
+    "document_runs",
+    "document_headers",
+    "extracted_rows",
+    "row_revisions",
+    "ai_usage_events",
+    "ai_daily_budgets",
+)
+
+CLEAN_POST_SCAN_STATUSES = (
+    "QUEUED",
+    "PROCESSING",
+    "NEEDS_REVIEW",
+    "QUEUED_FOR_MATCH",
+    "READY",
+    "APPLIED",
 )
 
 
@@ -499,6 +518,13 @@ def open_sse_stream(
 def write_wp03_log(filename: str, lines: list[str]) -> Path:
     ARTIFACTS_WP03.mkdir(parents=True, exist_ok=True)
     path = ARTIFACTS_WP03 / filename
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def write_wp04_log(filename: str, lines: list[str]) -> Path:
+    ARTIFACTS_WP04.mkdir(parents=True, exist_ok=True)
+    path = ARTIFACTS_WP04 / filename
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 

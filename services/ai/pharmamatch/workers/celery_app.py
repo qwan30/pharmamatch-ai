@@ -9,6 +9,7 @@ DEFAULT_BROKER_URL = "redis://broker:6379/0"
 
 STAGE_ROUTING: dict[str, tuple[str, str]] = {
     "DOCUMENT_SCAN": ("scan", "pharmamatch.scan.document"),
+    "DOCUMENT_EXTRACT": ("extract", "pharmamatch.extract.document"),
     "DOCUMENT_PARSE_CHUNK": ("ocr", "pharmamatch.ocr.parse_chunk"),
     "DOCUMENT_EXTRACT_CHUNK": ("extract", "pharmamatch.extract.chunk"),
     "DOCUMENT_MATCH_CHUNK": ("match", "pharmamatch.match.chunk"),
@@ -20,6 +21,11 @@ STAGE_ROUTING: dict[str, tuple[str, str]] = {
     "EVAL_SHARD": ("eval", "pharmamatch.eval.shard"),
 }
 
+STAGE_ALLOWED_QUEUES: dict[str, frozenset[str]] = {
+    stage: frozenset({queue}) for stage, (queue, _task) in STAGE_ROUTING.items()
+}
+STAGE_ALLOWED_QUEUES["DOCUMENT_EXTRACT"] = frozenset({"extract", "ocr"})
+
 
 def create_celery_app(broker_url: str | None = None) -> Any:
     url = broker_url or os.getenv("CELERY_BROKER_URL") or DEFAULT_BROKER_URL
@@ -27,7 +33,10 @@ def create_celery_app(broker_url: str | None = None) -> Any:
         "pharmamatch",
         broker=url,
         backend=None,
-        include=["pharmamatch.workers.scan_worker"],
+        include=[
+            "pharmamatch.workers.scan_worker",
+            "pharmamatch.workers.extract_worker",
+        ],
     )
     app.conf.update(
         result_backend=None,

@@ -5,5 +5,6 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-cache
 COPY app ./app
 COPY pharmamatch ./pharmamatch
+COPY model-manifest.json ./model-manifest.json
 USER 65534:65534
 CMD [".venv/bin/uvicorn","app.main:app","--host","0.0.0.0","--port","8182","--no-access-log"]

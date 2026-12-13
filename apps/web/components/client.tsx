@@ -162,7 +162,7 @@ function Provider() {
           queryKey: tenantQueryKey(activeTenantId, "master"),
           predicate: ({ queryKey }) => {
             const url = String(queryKey.at(-1))
-            return url.startsWith("documents") || url.startsWith("jobs")
+            return url.startsWith("documents") || url.startsWith("jobs") || url.startsWith("ai/usage")
           },
         })
       } catch {
@@ -175,6 +175,8 @@ function Provider() {
       "document.upload.finalized.v1",
       "document.scan.passed.v1",
       "document.scan.rejected.v1",
+      "document.extraction.completed.v1",
+      "document.extraction.failed.v1",
       "job.dead_lettered.v1",
     ]) {
       events.addEventListener(type, listener)

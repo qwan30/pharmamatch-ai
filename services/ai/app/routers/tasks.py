@@ -10,13 +10,21 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from app.schemas import JobDispatchAck, JobDispatchInput, ScanReport, ScanRequest
+from app.schemas import (
+    ExtractRequest,
+    JobDispatchAck,
+    JobDispatchInput,
+    ScanReport,
+    ScanRequest,
+)
 from pharmamatch.clients.core_internal import (
     CoreInternalClient,
     CoreInternalError,
     StaleFenceError,
 )
+from pharmamatch.extraction.pipeline import run_extraction_pipeline
 from pharmamatch.security.sandbox_scanner import (
+    HARD_MAX_FILE_BYTES,
     SCANNER_VERSION,
     scan_bytes_isolated,
 )
@@ -24,7 +32,11 @@ from pharmamatch.security.workload_auth import (
     WorkloadAuthError,
     verify_workload_token,
 )
-from pharmamatch.workers.celery_app import STAGE_ROUTING, enqueue_task
+from pharmamatch.workers.celery_app import (
+    STAGE_ALLOWED_QUEUES,
+    STAGE_ROUTING,
+    enqueue_task,
+)
 
 AI_AUDIENCE = "pm-ai"
 REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
@@ -134,8 +146,9 @@ def dispatch_job(payload: JobDispatchInput, request: Request) -> JSONResponse:
             headers=headers,
         )
 
-    expected_queue, task_name = STAGE_ROUTING[payload.stage]
-    if payload.queue != expected_queue:
+    _expected_queue, task_name = STAGE_ROUTING[payload.stage]
+    allowed_queues = STAGE_ALLOWED_QUEUES[payload.stage]
+    if payload.queue not in allowed_queues:
         return problem_response(
             status_code=422,
             code="INVALID_QUEUE",
@@ -297,6 +310,97 @@ def scan_document(payload: ScanRequest, request: Request) -> JSONResponse:
     return JSONResponse(
         {
             "data": report.model_dump(),
+            "meta": {"request_id": request_id, "version": 1},
+        },
+        status_code=200,
+        headers=headers,
+    )
+
+
+@router.post("/ai/v1/extract")
+def extract_document(payload: ExtractRequest, request: Request) -> JSONResponse:
+    request_id, out_trace, headers = extract_correlation(request)
+    try:
+        verify_workload_token(
+            authorization=request.headers.get("authorization"),
+            secret=os.getenv("PM_WORKLOAD_KEY", ""),
+            expected_audience=AI_AUDIENCE,
+            required_scope="documents.extract",
+        )
+    except WorkloadAuthError as exc:
+        return problem_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            title=exc.title,
+            request_id=request_id,
+            headers=headers,
+        )
+
+    if _require_idempotency_key(request) is None:
+        return problem_response(
+            status_code=400,
+            code="BAD_REQUEST",
+            title="Valid Idempotency-Key header is required",
+            request_id=request_id,
+            headers=headers,
+        )
+
+    document_id_str = str(payload.documentId)
+    job_id_str = str(payload.jobId)
+    run_id_str = str(payload.runId)
+    tenant_id_str = str(payload.tenantId)
+    core = build_core_client()
+    try:
+        quarantine = core.fetch_quarantine_content(
+            document_id=document_id_str,
+            job_id=job_id_str,
+            fence_token=payload.fenceToken,
+            worker_id=payload.workerId,
+            max_bytes=HARD_MAX_FILE_BYTES,
+            request_id=request_id,
+            traceparent=out_trace,
+        )
+    except StaleFenceError:
+        return problem_response(
+            status_code=409,
+            code="STALE_FENCE",
+            title="Job lease expired or fence token is stale",
+            request_id=request_id,
+            headers=headers,
+        )
+    except CoreInternalError as exc:
+        return problem_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            title=exc.message[:160],
+            request_id=request_id,
+            headers=headers,
+        )
+    except (httpx.HTTPError, OSError, RuntimeError, ValueError):
+        return problem_response(
+            status_code=503,
+            code="CORE_UNAVAILABLE",
+            title="Core quarantine stream unavailable",
+            request_id=request_id,
+            headers=headers,
+        )
+
+    output = run_extraction_pipeline(
+        data=quarantine.content,
+        document_id=document_id_str,
+        run_id=run_id_str,
+        tenant_id=tenant_id_str,
+        job_id=job_id_str,
+        filename=quarantine.filename or payload.filename,
+        declared_mime=quarantine.declared_mime or payload.declaredMime,
+        request_id=request_id,
+        traceparent=out_trace,
+        core=core,
+        simulate_fault=payload.simulateFault,
+    )
+    return JSONResponse(
+        {
+            "data": output.to_extract_report_dict(),
             "meta": {"request_id": request_id, "version": 1},
         },
         status_code=200,

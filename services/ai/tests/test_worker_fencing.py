@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 from pharmamatch.clients.core_internal import (
+    BudgetReservation,
     ClaimedJob,
     QuarantinePayload,
     StaleFenceError,
@@ -148,6 +149,64 @@ class StubCoreClient:
             }
         )
         return {"jobId": job_id, "state": "RETRY_WAIT"}
+
+    def upload_document_artifact(
+        self,
+        *,
+        document_id: str,
+        artifact_name: str,
+        kind: str,
+        content: bytes,
+        job_id: str,
+        fence_token: int,
+        worker_id: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        return {}
+
+    def reserve_ai_budget(
+        self,
+        *,
+        tenant_id: str,
+        job_id: str | None,
+        call_id: str,
+        provider: str,
+        model: str,
+        estimated_tokens: int,
+        request_id: str,
+        traceparent: str,
+    ) -> BudgetReservation:
+        return BudgetReservation(
+            allowed=True,
+            reason=None,
+            day="2026-12-13",
+            daily_token_cap=50000,
+            reserved_tokens=estimated_tokens,
+            remaining_tokens=40000,
+            reservation_id=None,
+        )
+
+    def record_ai_usage(
+        self,
+        *,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        return {}
+
+    def record_extraction_result(
+        self,
+        *,
+        document_id: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        request_id: str,
+        traceparent: str,
+    ) -> dict[str, Any]:
+        return {}
 
 
 def test_celery_configuration_matches_spec() -> None:

@@ -82,6 +82,7 @@ def health(ready=True):
         "keycloak",
         "ai",
         "worker-scan",
+        "worker-extract",
         "web",
         "core",
         "dispatcher",
@@ -182,7 +183,7 @@ def recovery():
             "SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity",
             capture_output=True,
         )
-        assert count.stdout.strip() == b"30", count.stdout.strip()
+        assert count.stdout.strip() == b"37", count.stdout.strip()
     finally:
         compose(*cmd, "dropdb", "-U", "postgres", probe)
 
@@ -247,6 +248,19 @@ def catalog():
 def integration():
     foundation()
     catalog()
+    wp04_test = ROOT / "tests/integration/test_wp04_extraction.py"
+    if wp04_test.exists():
+        run(
+            "uv",
+            "run",
+            "--frozen",
+            "--project",
+            "services/ai",
+            "pytest",
+            "-v",
+            str(wp04_test),
+            log="wp04-integration.log",
+        )
 
 
 def security():

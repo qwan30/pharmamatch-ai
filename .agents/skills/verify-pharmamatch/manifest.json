@@ -7,7 +7,7 @@
   "scopes": {
     "auth-and-tenant-isolation": "wp01-foundation",
     "catalog-and-indexing": "wp02-catalog",
-    "document-ingestion-ocr": "wp03-async"
+    "document-ingestion-ocr": "wp04-extraction"
   },
   "full_ready": false
 }

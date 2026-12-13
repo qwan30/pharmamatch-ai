@@ -3,7 +3,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { ArrowUpRight, AlertTriangle } from "lucide-react"
 import { z } from "zod"
-import type { Job, JobDetail } from "@/lib/core.generated"
+import type { AiUsageSummary, Job, JobDetail } from "@/lib/core.generated"
 import { useApp } from "@/lib/app"
 import { Badge, Button, Empty, PageHeader, Search, Status, Tabs } from "@/components/ui"
 import { Results, useList, useResource } from "@/components/catalog/api"
@@ -14,6 +14,7 @@ import "./operations.css"
 
 const JOB_STAGES = [
   "DOCUMENT_SCAN",
+  "DOCUMENT_EXTRACT",
   "DOCUMENT_PARSE_CHUNK",
   "DOCUMENT_EXTRACT_CHUNK",
   "DOCUMENT_MATCH_CHUNK",
@@ -148,7 +149,108 @@ function JobsInbox() {
         date={date}
         reset={reset}
       />
+      {w.permissions?.includes("audit.read") && <AiUsagePanel />}
     </>
+  )
+}
+
+function AiUsagePanel() {
+  const { t, date } = useApp()
+  const usageQuery = useResource<AiUsageSummary>("ai/usage")
+  const usage = usageQuery.data?.data
+  const consumed = usage ? usage.usedInputTokens + usage.usedOutputTokens + usage.reservedTokens : 0
+  const pct = usage && usage.dailyTokenCap > 0 ? Math.min(100, Math.round((consumed / usage.dailyTokenCap) * 100)) : 0
+
+  return (
+    <section className="panel stack" aria-label={t("Daily AI token budget", "Ngân sách token AI hằng ngày")}>
+      <div className="between">
+        <div>
+          <h2>{t("Daily AI token budget", "Ngân sách token AI hằng ngày")}</h2>
+          {usage && (
+            <p className="small muted">
+              {usage.day} · {usage.totalCalls} {t("calls", "lượt gọi")} · $
+              {(usage.estimatedCostMicroUsd / 1_000_000).toFixed(4)} {t("estimated", "ước tính")}
+            </p>
+          )}
+        </div>
+        {usage && (
+          <Badge tone={pct >= 90 ? "warning" : "ai"}>
+            {pct}% {t("of daily cap", "hạn mức ngày")}
+          </Badge>
+        )}
+      </div>
+      <Results query={usageQuery}>
+        {usage && (
+          <>
+            <div
+              className="ops-budget-track"
+              role="progressbar"
+              aria-label={t("Daily token usage", "Mức dùng token trong ngày")}
+              aria-valuenow={consumed}
+              aria-valuemin={0}
+              aria-valuemax={usage.dailyTokenCap}
+            >
+              <div className="ops-budget-fill" style={{ width: pct + "%" }} />
+            </div>
+            <div className="ops-metrics">
+              <div className="ops-metric">
+                <div className="ops-metric-inner">
+                  <span className="small muted">{t("Daily cap", "Hạn mức ngày")}</span>
+                  <span className="ops-metric-value">{usage.dailyTokenCap.toLocaleString("en-US")}</span>
+                </div>
+              </div>
+              <div className="ops-metric">
+                <div className="ops-metric-inner">
+                  <span className="small muted">{t("Used tokens", "Đã dùng")}</span>
+                  <span className="ops-metric-value">
+                    {(usage.usedInputTokens + usage.usedOutputTokens).toLocaleString("en-US")}
+                  </span>
+                </div>
+              </div>
+              <div className="ops-metric">
+                <div className="ops-metric-inner">
+                  <span className="small muted">{t("Reserved", "Đang giữ chỗ")}</span>
+                  <span className="ops-metric-value">{usage.reservedTokens.toLocaleString("en-US")}</span>
+                </div>
+              </div>
+              <div className="ops-metric">
+                <div className="ops-metric-inner">
+                  <span className="small muted">{t("Remaining", "Còn lại")}</span>
+                  <span className="ops-metric-value">{usage.remainingTokens.toLocaleString("en-US")}</span>
+                </div>
+              </div>
+            </div>
+            <Grid
+              name={t("AI usage events", "Nhật ký sử dụng AI")}
+              rows={usage.events}
+              identify={(ev) => ev.id}
+              columns={[
+                [t("Stage", "Giai đoạn"), (ev) => ev.stage],
+                [t("Provider / Model", "Nhà cung cấp / Mô hình"), (ev) => `${ev.provider} · ${ev.model}`],
+                [t("Status", "Trạng thái"), (ev) => <Status value={ev.status} />],
+                [
+                  t("Tokens (in/out)", "Token (vào/ra)"),
+                  (ev) => `${ev.inputTokens.toLocaleString("en-US")} / ${ev.outputTokens.toLocaleString("en-US")}`,
+                ],
+                [
+                  t("Recovery", "Phục hồi"),
+                  (ev) => (
+                    <div className="row">
+                      {ev.repairUsed && <Badge tone="warning">{t("Repair", "Sửa lược đồ")}</Badge>}
+                      {ev.fallbackUsed && <Badge tone="ai">{t("Fallback", "Dự phòng")}</Badge>}
+                      {!ev.repairUsed && !ev.fallbackUsed && "—"}
+                    </div>
+                  ),
+                ],
+                [t("Latency", "Độ trễ"), (ev) => `${ev.latencyMs} ms`],
+                [t("Recorded", "Thời điểm"), (ev) => date(ev.createdAt)],
+              ]}
+              empty={<Empty title={t("No AI model calls recorded today", "Chưa ghi nhận lượt gọi AI nào hôm nay")} />}
+            />
+          </>
+        )}
+      </Results>
+    </section>
   )
 }
 

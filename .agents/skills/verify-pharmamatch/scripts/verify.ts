@@ -60,7 +60,8 @@ if ((values["strict-release"] || target === "all") && pending.length > 0)
 const scopes = resolveScopes(manifest, target, values.scope)
 for (const [name, scope] of scopes) {
   const catalog = name === "catalog-and-indexing" && scope === "wp02-catalog"
-  const documents = name === "document-ingestion-ocr" && scope === "wp03-async"
+  const documents =
+    name === "document-ingestion-ocr" && (scope === "wp03-async" || scope === "wp04-extraction")
   const foundation = name === "auth-and-tenant-isolation" && scope === "wp01-foundation"
   if (!catalog && !documents && !foundation)
     throw new Error("No implemented checks for requested scope")
@@ -114,6 +115,30 @@ for (const [name, scope] of scopes) {
         const p = join(root, "artifacts/wp03", fn)
         assert(existsSync(p) && read(p).length > 50, "Missing WP03 evidence log: " + fn)
       }
+      if (scope === "wp04-extraction") {
+        execFileSync(
+          "uv",
+          [
+            "run",
+            "--frozen",
+            "--project",
+            "services/ai",
+            "pytest",
+            "-v",
+            "tests/integration/test_wp04_extraction.py",
+          ],
+          { windowsHide: true, stdio: "inherit", env },
+        )
+        for (const fn of [
+          "at04-xlsx-extraction.log",
+          "at05-pdf-photo-routing.log",
+          "at30-doc-prompt-injection.log",
+          "at33-provider-fault-budget.log",
+        ]) {
+          const p = join(root, "artifacts/wp04", fn)
+          assert(existsSync(p) && read(p).length > 50, "Missing WP04 evidence log: " + fn)
+        }
+      }
       await new Promise((done) => setTimeout(done, 65000))
     } else {
       execFileSync(
@@ -146,7 +171,9 @@ for (const [name, scope] of scopes) {
     }
     steps.push({
       name: documents
-        ? "AT-06 quarantine matrix and AT-01 document/job/signed-URL/SSE isolation assertions"
+        ? scope === "wp04-extraction"
+          ? "AT-04, AT-05, AT-06, AT-30, AT-33 and AT-01 extraction, quarantine, budget and isolation assertions"
+          : "AT-06 quarantine matrix and AT-01 document/job/signed-URL/SSE isolation assertions"
         : catalog
           ? "AT-02, AT-03, AT-16 and AT-35 catalog API and SQL assertions"
           : "AT-01, AT-36, AT-39, INV-04, INV-10 API and SQL assertions",

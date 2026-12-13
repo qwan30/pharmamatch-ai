@@ -64,6 +64,50 @@ const reasons: Record<string, [string, string]> = {
   NOT_RETRYABLE: ["This state cannot be retried.", "Trạng thái hiện tại không thể thử lại."],
   NOT_CANCELLABLE: ["This state cannot be cancelled.", "Trạng thái hiện tại không thể hủy."],
   INVALID_STATE: ["Action is not valid in the current state.", "Thao tác không hợp lệ ở trạng thái hiện tại."],
+  FORMULA_MISSING_CACHED_VALUE: [
+    "Spreadsheet formula had no cached value; left blank for review.",
+    "Ô công thức không có giá trị lưu sẵn; để trống để kiểm duyệt.",
+  ],
+  FORMULA_NOT_EXECUTED: [
+    "Spreadsheet formulas are never executed; cached values only.",
+    "Không thực thi công thức bảng tính; chỉ đọc giá trị lưu sẵn.",
+  ],
+  AMBIGUOUS_DECIMAL_SEPARATOR: [
+    "Price separator is ambiguous and requires human confirmation.",
+    "Dấu phân cách thập phân không rõ ràng, cần người kiểm duyệt xác nhận.",
+  ],
+  EVIDENCE_MISSING: [
+    "Extracted field lacked a verifiable source anchor.",
+    "Trường trích xuất thiếu neo bằng chứng nguồn hợp lệ.",
+  ],
+  PROMPT_INJECTION_DETECTED: [
+    "Untrusted instruction-like text was isolated as plain data.",
+    "Văn bản giống lệnh điều khiển đã được cô lập như dữ liệu thuần.",
+  ],
+  AI_BUDGET_EXCEEDED: [
+    "Daily AI token budget reached; routed for human review.",
+    "Đã chạm hạn mức token AI trong ngày; chuyển kiểm duyệt thủ công.",
+  ],
+  MODEL_SCHEMA_INVALID: [
+    "AI output failed strict schema validation; routed for review.",
+    "Kết quả AI không đạt kiểm tra lược đồ; chuyển kiểm duyệt.",
+  ],
+  PROVIDER_429: [
+    "AI provider rate-limited; bounded fallback exhausted.",
+    "Nhà cung cấp AI giới hạn tốc độ; đã hết lượt dự phòng.",
+  ],
+  PROVIDER_5XX: [
+    "AI provider temporarily unavailable; routed for review.",
+    "Nhà cung cấp AI tạm thời gián đoạn; chuyển kiểm duyệt.",
+  ],
+  OCR_LOW_QUALITY: [
+    "Low OCR quality detected; verify fields against the source page.",
+    "Chất lượng OCR thấp; vui lòng đối chiếu với trang gốc.",
+  ],
+  EXTRACTION_INCOMPLETE: [
+    "Extraction incomplete; inspect flagged fields before proceeding.",
+    "Trích xuất chưa đầy đủ; kiểm tra các trường được gắn cờ trước khi tiếp tục.",
+  ],
 }
 export function reason(code: string, t: Translate) {
   const label = reasons[code]

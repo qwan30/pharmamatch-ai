@@ -3,13 +3,14 @@ import { useState } from "react"
 import Link from "next/link"
 import { ArrowUpRight, Download, FileText, ShieldAlert, UploadCloud } from "lucide-react"
 import { z } from "zod"
-import type { CapabilityDownload, Document, DocumentDetail, Supplier } from "@/lib/core.generated"
+import type { CapabilityDownload, Document, DocumentDetail, DocumentExtracted, Supplier } from "@/lib/core.generated"
 import { useApp } from "@/lib/app"
 import { Badge, Button, Empty, PageHeader, Search, Status, Tabs } from "@/components/ui"
 import { Feedback, Results, send, useDirectory, useList, useResource } from "@/components/catalog/api"
 import { Back, Confirm, Grid } from "@/components/catalog/shared"
 import { reason } from "@/components/catalog/reasons"
 import { UploadModal } from "./upload-modal"
+import { ExtractedWorkspace } from "./extracted"
 import { DECLARED_TYPES, declaredTypeLabel, formatBytes, isDocumentActive } from "./upload"
 import "../catalog/catalog.css"
 import "./documents.css"
@@ -79,6 +80,7 @@ function DocumentsInbox() {
           { value: "QUARANTINED", label: t("Quarantined", "Cách ly") },
           { value: "QUEUED", label: t("Queued", "Đang chờ") },
           { value: "PROCESSING", label: t("Processing", "Đang xử lý") },
+          { value: "QUEUED_FOR_MATCH", label: t("Queued for match", "Chờ đối khớp") },
           { value: "NEEDS_REVIEW", label: t("Needs review", "Cần xem xét") },
           { value: "READY", label: t("Ready", "Sẵn sàng") },
           { value: "REJECTED", label: t("Rejected", "Từ chối") },
@@ -253,7 +255,7 @@ function DocumentsTable({
 }
 
 function stageState(status: string, step: "UPLOADING" | "QUARANTINED" | "QUEUED" | "READY") {
-  const order = ["UPLOADING", "QUARANTINED", "QUEUED", "PROCESSING", "NEEDS_REVIEW", "READY", "APPLIED"]
+  const order = ["UPLOADING", "QUARANTINED", "QUEUED", "PROCESSING", "QUEUED_FOR_MATCH", "NEEDS_REVIEW", "READY", "APPLIED"]
   if (status === "REJECTED" || status === "FAILED" || status === "CANCELLED") {
     if (step === "UPLOADING") return "done"
     if (step === "QUARANTINED") return status === "REJECTED" ? "error" : "done"
@@ -263,7 +265,8 @@ function stageState(status: string, step: "UPLOADING" | "QUARANTINED" | "QUEUED"
   const currentIdx = order.indexOf(status)
   const stepIdx = order.indexOf(step)
   if (currentIdx > stepIdx || status === "APPLIED") return "done"
-  if (currentIdx === stepIdx || (step === "QUEUED" && status === "PROCESSING")) return "active"
+  if (currentIdx === stepIdx || (step === "QUEUED" && ["PROCESSING", "QUEUED_FOR_MATCH"].includes(status)))
+    return "active"
   return "pending"
 }
 
@@ -283,9 +286,12 @@ function DocumentDetailView({ id }: { id: string }) {
   })
   const detail = query.data?.data
   const doc = detail?.document
+  const hasExtraction =
+    !!doc && ["PROCESSING", "QUEUED_FOR_MATCH", "NEEDS_REVIEW", "READY", "APPLIED"].includes(doc.status)
+  const extractedQuery = useResource<DocumentExtracted>("documents/" + id + "/extracted", {}, hasExtraction)
   const canUpload = !!w.permissions?.includes("document.upload")
   const canInspectJobs = !!(w.permissions?.includes("job.inspect") || w.permissions?.includes("job.retry"))
-  const canPreview = !!doc && !["UPLOADING", "REJECTED"].includes(doc.status)
+  const canPreview = !!doc && !["UPLOADING", "QUARANTINED", "REJECTED"].includes(doc.status)
   const canCancel = canUpload && !!doc && ["UPLOADING", "QUARANTINED", "QUEUED", "PROCESSING"].includes(doc.status)
   const canRetry = canUpload && !!doc && ["FAILED", "QUARANTINED"].includes(doc.status)
 
@@ -433,6 +439,10 @@ function DocumentDetailView({ id }: { id: string }) {
                 </div>
               </dl>
             </section>
+
+            {hasExtraction && extractedQuery.data?.data && (
+              <ExtractedWorkspace data={extractedQuery.data.data} />
+            )}
 
             <section className="panel stack">
               <h2>{t("Quarantine scan results", "Kết quả quét cách ly")}</h2>
