@@ -124,6 +124,184 @@ type DocumentScanRecorded struct {
 	ScanResultId   string `json:"scanResultId"`
 	Verdict        string `json:"verdict"`
 }
+type EvidenceAnchor struct {
+	EvidenceId     string  `json:"evidenceId"`
+	ArtifactId     *string `json:"artifactId"`
+	SourceType     string  `json:"sourceType"`
+	PageNo         *int64  `json:"pageNo"`
+	BboxMilli      []int64 `json:"bboxMilli"`
+	SheetName      *string `json:"sheetName"`
+	CellRef        *string `json:"cellRef"`
+	SpanStart      *int64  `json:"spanStart"`
+	SpanEnd        *int64  `json:"spanEnd"`
+	RawText        string  `json:"rawText"`
+	ArtifactSha256 string  `json:"artifactSha256"`
+}
+type ExtractionIssue struct {
+	Code     string `json:"code"`
+	Severity string `json:"severity"`
+	Scope    string `json:"scope"`
+	Message  string `json:"message"`
+}
+type ExtractedHeader struct {
+	DocumentType  string   `json:"documentType"`
+	SupplierName  *string  `json:"supplierName"`
+	ReferenceNo   *string  `json:"referenceNo"`
+	IssueDate     *string  `json:"issueDate"`
+	ValidUntil    *string  `json:"validUntil"`
+	Currency      *string  `json:"currency"`
+	NetTotalVnd   *string  `json:"netTotalVnd"`
+	TaxTotalVnd   *string  `json:"taxTotalVnd"`
+	GrossTotalVnd *string  `json:"grossTotalVnd"`
+	EvidenceIds   []string `json:"evidenceIds"`
+	Provenance    string   `json:"provenance"`
+	ConfidenceBps int64    `json:"confidenceBps"`
+}
+type ExtractedPage struct {
+	PageNo         int64   `json:"pageNo"`
+	Routing        string  `json:"routing"`
+	WidthPx        *int64  `json:"widthPx"`
+	HeightPx       *int64  `json:"heightPx"`
+	RotationDeg    int64   `json:"rotationDeg"`
+	ArtifactKey    *string `json:"artifactKey"`
+	Checksum       *string `json:"checksum"`
+	TextQualityBps int64   `json:"textQualityBps"`
+	PreviewPath    *string `json:"previewPath"`
+}
+type ExtractedRow struct {
+	Id                   *string  `json:"id"`
+	RevisionNo           int64    `json:"revisionNo"`
+	SourceRowKey         string   `json:"sourceRowKey"`
+	Ordinal              int64    `json:"ordinal"`
+	RawName              *string  `json:"rawName"`
+	NormalizedName       *string  `json:"normalizedName"`
+	SupplierSku          *string  `json:"supplierSku"`
+	Barcode              *string  `json:"barcode"`
+	Brand                *string  `json:"brand"`
+	IngredientsRaw       []string `json:"ingredientsRaw"`
+	StrengthRaw          []string `json:"strengthRaw"`
+	DosageForm           *string  `json:"dosageForm"`
+	Route                *string  `json:"route"`
+	ReleaseType          *string  `json:"releaseType"`
+	Manufacturer         *string  `json:"manufacturer"`
+	PackRaw              *string  `json:"packRaw"`
+	LotNumber            *string  `json:"lotNumber"`
+	ExpiryDate           *string  `json:"expiryDate"`
+	QtyPacks             *int64   `json:"qtyPacks"`
+	OrderUnit            *string  `json:"orderUnit"`
+	UnitPriceVnd         *string  `json:"unitPriceVnd"`
+	PriceBasis           *string  `json:"priceBasis"`
+	TaxBps               *int64   `json:"taxBps"`
+	LineTotalVnd         *string  `json:"lineTotalVnd"`
+	Notes                *string  `json:"notes"`
+	Provenance           string   `json:"provenance"`
+	ConfidenceBps        int64    `json:"confidenceBps"`
+	EvidenceIds          []string `json:"evidenceIds"`
+	Warnings             []string `json:"warnings"`
+	Issues               []string `json:"issues"`
+	PromptInjectionFlags []string `json:"promptInjectionFlags"`
+}
+type AiUsageEvent struct {
+	Id                    string  `json:"id"`
+	DocumentId            *string `json:"documentId"`
+	JobId                 *string `json:"jobId"`
+	RunId                 *string `json:"runId"`
+	CallId                string  `json:"callId"`
+	AttemptNo             int64   `json:"attemptNo"`
+	Stage                 string  `json:"stage"`
+	Provider              string  `json:"provider"`
+	Model                 string  `json:"model"`
+	PromptVersion         string  `json:"promptVersion"`
+	Status                string  `json:"status"`
+	InputTokens           int64   `json:"inputTokens"`
+	OutputTokens          int64   `json:"outputTokens"`
+	CacheTokens           int64   `json:"cacheTokens"`
+	LatencyMs             int64   `json:"latencyMs"`
+	EstimatedCostMicroUsd int64   `json:"estimatedCostMicroUsd"`
+	FallbackUsed          bool    `json:"fallbackUsed"`
+	RepairUsed            bool    `json:"repairUsed"`
+	ErrorCode             *string `json:"errorCode"`
+	CreatedAt             string  `json:"createdAt"`
+}
+type DocumentExtractionResultInput struct {
+	JobId                string            `json:"jobId"`
+	RunId                string            `json:"runId"`
+	WorkerId             string            `json:"workerId"`
+	FenceToken           int64             `json:"fenceToken"`
+	InputHash            string            `json:"inputHash"`
+	ExtractionMethod     string            `json:"extractionMethod"`
+	ExtractionStatus     string            `json:"extractionStatus"`
+	ConfidenceBps        int64             `json:"confidenceBps"`
+	ParserVersion        string            `json:"parserVersion"`
+	ModelVersion         string            `json:"modelVersion"`
+	PromptVersion        string            `json:"promptVersion"`
+	Header               ExtractedHeader   `json:"header"`
+	Pages                []ExtractedPage   `json:"pages"`
+	Rows                 []ExtractedRow    `json:"rows"`
+	EvidenceAnchors      []EvidenceAnchor  `json:"evidenceAnchors"`
+	Warnings             []string          `json:"warnings"`
+	PromptInjectionFlags []string          `json:"promptInjectionFlags"`
+	Issues               []ExtractionIssue `json:"issues"`
+	Retryable            bool              `json:"retryable"`
+}
+type DocumentExtractionRecorded struct {
+	DocumentId     string `json:"documentId"`
+	DocumentStatus string `json:"documentStatus"`
+	RunId          string `json:"runId"`
+	JobId          string `json:"jobId"`
+	JobState       string `json:"jobState"`
+	RowCount       int64  `json:"rowCount"`
+	PageCount      int64  `json:"pageCount"`
+}
+type AiBudgetReserveInput struct {
+	TenantId        string  `json:"tenantId"`
+	JobId           *string `json:"jobId"`
+	CallId          string  `json:"callId"`
+	Provider        string  `json:"provider"`
+	Model           string  `json:"model"`
+	EstimatedTokens int64   `json:"estimatedTokens"`
+	Day             *string `json:"day,omitempty"`
+}
+type AiBudgetReservation struct {
+	Allowed         bool    `json:"allowed"`
+	Reason          *string `json:"reason"`
+	Day             string  `json:"day"`
+	DailyTokenCap   int64   `json:"dailyTokenCap"`
+	ReservedTokens  int64   `json:"reservedTokens"`
+	RemainingTokens int64   `json:"remainingTokens"`
+	ReservationId   *string `json:"reservationId"`
+}
+type AiUsageRecordInput struct {
+	TenantId              string  `json:"tenantId"`
+	DocumentId            *string `json:"documentId"`
+	JobId                 *string `json:"jobId"`
+	RunId                 *string `json:"runId"`
+	CallId                string  `json:"callId"`
+	AttemptNo             int64   `json:"attemptNo"`
+	Stage                 string  `json:"stage"`
+	Provider              string  `json:"provider"`
+	Model                 string  `json:"model"`
+	PromptVersion         string  `json:"promptVersion"`
+	Status                string  `json:"status"`
+	InputTokens           int64   `json:"inputTokens"`
+	OutputTokens          int64   `json:"outputTokens"`
+	CacheTokens           int64   `json:"cacheTokens"`
+	LatencyMs             int64   `json:"latencyMs"`
+	EstimatedCostMicroUsd int64   `json:"estimatedCostMicroUsd"`
+	FallbackUsed          bool    `json:"fallbackUsed"`
+	RepairUsed            bool    `json:"repairUsed"`
+	ErrorCode             *string `json:"errorCode"`
+}
+type DocumentArtifactUploaded struct {
+	ArtifactId   string `json:"artifactId"`
+	DocumentId   string `json:"documentId"`
+	ObjectKey    string `json:"objectKey"`
+	ArtifactName string `json:"artifactName"`
+	Kind         string `json:"kind"`
+	ContentType  string `json:"contentType"`
+	SizeBytes    int64  `json:"sizeBytes"`
+	Sha256       string `json:"sha256"`
+}
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -270,5 +448,90 @@ func (c Client) GetDocumentQuarantineContent(ctx context.Context, documentId str
 		req.Header = headers.Clone()
 	}
 	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RecordDocumentExtractionResult(ctx context.Context, documentId string, body DocumentExtractionResultInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/internal/v1/documents/{documentId}/extraction-result"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ReserveAiBudget(ctx context.Context, body AiBudgetReserveInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/internal/v1/ai/budget/reserve"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RecordAiUsage(ctx context.Context, body AiUsageRecordInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/internal/v1/ai/usage"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) UploadDocumentArtifact(ctx context.Context, documentId string, artifactName string, body io.Reader, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/internal/v1/documents/{documentId}/artifacts/{artifactName}"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
+	path = strings.Replace(path, "{artifactName}", url.PathEscape(artifactName), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	content = body
+	req, err := http.NewRequestWithContext(ctx, "PUT", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	if req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", "application/octet-stream")
+	}
 	return c.HTTP.Do(req)
 }

@@ -1,0 +1,626 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pharmamatch:schema:document-ir:v1",
+  "title": "DocumentIR v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "documentId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "runId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "documentType": {
+      "type": "string",
+      "enum": [
+        "SUPPLIER_QUOTE",
+        "PURCHASE_LIST",
+        "SUPPLIER_INVOICE",
+        "UNKNOWN"
+      ]
+    },
+    "extractionMethod": {
+      "type": "string",
+      "enum": [
+        "XLSX_DETERMINISTIC",
+        "CSV_DETERMINISTIC",
+        "PDF_NATIVE_DOCLING",
+        "PDF_OCR_PADDLE",
+        "PDF_MIXED_ROUTED",
+        "IMAGE_OCR_PADDLE",
+        "LLM_FALLBACK"
+      ]
+    },
+    "extractionStatus": {
+      "type": "string",
+      "enum": [
+        "NEEDS_REVIEW",
+        "QUEUED_FOR_MATCH",
+        "EXTRACTION_INCOMPLETE",
+        "FAILED"
+      ]
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    "parserVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "modelVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "promptVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "headers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "supplierName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "referenceNo": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issueDate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "validUntil": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "currency": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "netTotalVnd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(0|[1-9][0-9]{0,18})$"
+        },
+        "taxTotalVnd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(0|[1-9][0-9]{0,18})$"
+        },
+        "grossTotalVnd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(0|[1-9][0-9]{0,18})$"
+        },
+        "evidenceIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "provenance": {
+          "type": "string",
+          "enum": [
+            "DETERMINISTIC",
+            "OCR",
+            "MODEL_EXTRACTED",
+            "USER_VERIFIED"
+          ]
+        }
+      },
+      "required": [
+        "supplierName",
+        "referenceNo",
+        "issueDate",
+        "validUntil",
+        "currency",
+        "netTotalVnd",
+        "taxTotalVnd",
+        "grossTotalVnd",
+        "evidenceIds",
+        "provenance"
+      ]
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pageNo": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "routing": {
+            "type": "string",
+            "enum": [
+              "SHEET",
+              "PDF_NATIVE",
+              "PDF_OCR",
+              "IMAGE_OCR"
+            ]
+          },
+          "widthPx": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "heightPx": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "rotationDeg": {
+            "type": "integer",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ]
+          },
+          "artifactKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checksum": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "textQuality": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0
+          }
+        },
+        "required": [
+          "pageNo",
+          "routing",
+          "widthPx",
+          "heightPx",
+          "rotationDeg",
+          "artifactKey",
+          "checksum",
+          "textQuality"
+        ]
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sourceRowKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "rawName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "normalizedName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplierSku": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "barcode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ingredientsRaw": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "strengthRaw": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "dosageForm": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "releaseType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manufacturer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "packRaw": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lotNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiryDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "qtyPacks": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "orderUnit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unitPriceVnd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "priceBasis": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taxBps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "lineTotalVnd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "DETERMINISTIC",
+              "OCR",
+              "MODEL_EXTRACTED",
+              "USER_VERIFIED"
+            ]
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "promptInjectionFlags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        },
+        "required": [
+          "sourceRowKey",
+          "ordinal",
+          "rawName",
+          "normalizedName",
+          "supplierSku",
+          "barcode",
+          "brand",
+          "ingredientsRaw",
+          "strengthRaw",
+          "dosageForm",
+          "route",
+          "releaseType",
+          "manufacturer",
+          "packRaw",
+          "lotNumber",
+          "expiryDate",
+          "qtyPacks",
+          "orderUnit",
+          "unitPriceVnd",
+          "priceBasis",
+          "taxBps",
+          "lineTotalVnd",
+          "notes",
+          "provenance",
+          "confidence",
+          "evidenceIds",
+          "warnings",
+          "issues",
+          "promptInjectionFlags"
+        ]
+      }
+    },
+    "evidenceAnchors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "evidenceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "artifactId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "sourceType": {
+            "type": "string",
+            "enum": [
+              "PDF_TEXT",
+              "OCR",
+              "SHEET",
+              "USER_CORRECTION"
+            ]
+          },
+          "pageNo": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "bbox": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 1.0
+            }
+          },
+          "sheetName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cellRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "textSpan": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "start": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ]
+          },
+          "rawText": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "artifactSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "evidenceId",
+          "artifactId",
+          "sourceType",
+          "pageNo",
+          "bbox",
+          "sheetName",
+          "cellRef",
+          "textSpan",
+          "rawText",
+          "artifactSha256"
+        ]
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 160
+      }
+    },
+    "promptInjectionFlags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 160
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "WARNING",
+              "BLOCKING"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "scope",
+          "message"
+        ]
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "documentId",
+    "runId",
+    "documentType",
+    "extractionMethod",
+    "extractionStatus",
+    "confidence",
+    "parserVersion",
+    "modelVersion",
+    "promptVersion",
+    "headers",
+    "pages",
+    "rows",
+    "evidenceAnchors",
+    "warnings",
+    "promptInjectionFlags",
+    "issues"
+  ]
+}

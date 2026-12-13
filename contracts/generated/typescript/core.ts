@@ -528,6 +528,150 @@ export type JobDetail = {
 export type JobActionInput = {
   reason: string
 }
+export type EvidenceAnchor = {
+  evidenceId: string
+  artifactId: string | null
+  sourceType: string
+  pageNo: number | null
+  bboxMilli: Array<number>
+  sheetName: string | null
+  cellRef: string | null
+  spanStart: number | null
+  spanEnd: number | null
+  rawText: string
+  artifactSha256: string
+}
+export type ExtractionIssue = {
+  code: string
+  severity: string
+  scope: string
+  message: string
+}
+export type ExtractedHeader = {
+  documentType: string
+  supplierName: string | null
+  referenceNo: string | null
+  issueDate: string | null
+  validUntil: string | null
+  currency: string | null
+  netTotalVnd: string | null
+  taxTotalVnd: string | null
+  grossTotalVnd: string | null
+  evidenceIds: Array<string>
+  provenance: string
+  confidenceBps: number
+}
+export type ExtractedPage = {
+  pageNo: number
+  routing: string
+  widthPx: number | null
+  heightPx: number | null
+  rotationDeg: number
+  artifactKey: string | null
+  checksum: string | null
+  textQualityBps: number
+  previewPath: string | null
+}
+export type ExtractedRow = {
+  id: string | null
+  revisionNo: number
+  sourceRowKey: string
+  ordinal: number
+  rawName: string | null
+  normalizedName: string | null
+  supplierSku: string | null
+  barcode: string | null
+  brand: string | null
+  ingredientsRaw: Array<string>
+  strengthRaw: Array<string>
+  dosageForm: string | null
+  route: string | null
+  releaseType: string | null
+  manufacturer: string | null
+  packRaw: string | null
+  lotNumber: string | null
+  expiryDate: string | null
+  qtyPacks: number | null
+  orderUnit: string | null
+  unitPriceVnd: string | null
+  priceBasis: string | null
+  taxBps: number | null
+  lineTotalVnd: string | null
+  notes: string | null
+  provenance: string
+  confidenceBps: number
+  evidenceIds: Array<string>
+  warnings: Array<string>
+  issues: Array<string>
+  promptInjectionFlags: Array<string>
+}
+export type AiUsageEvent = {
+  id: string
+  documentId: string | null
+  jobId: string | null
+  runId: string | null
+  callId: string
+  attemptNo: number
+  stage: string
+  provider: string
+  model: string
+  promptVersion: string
+  status: string
+  inputTokens: number
+  outputTokens: number
+  cacheTokens: number
+  latencyMs: number
+  estimatedCostMicroUsd: number
+  fallbackUsed: boolean
+  repairUsed: boolean
+  errorCode: string | null
+  createdAt: string
+}
+export type DocumentRun = {
+  id: string
+  documentId: string
+  runNo: number
+  status: string
+  extractionMethod: string
+  parserVersion: string
+  modelVersion: string
+  promptVersion: string
+  isCurrent: boolean
+  createdAt: string
+  completedAt: string | null
+}
+export type ExtractionSummary = {
+  extractionMethod: string
+  extractionStatus: string
+  confidenceBps: number
+  pageCount: number
+  rowCount: number
+  blockingIssueCount: number
+  warningCount: number
+  warnings: Array<string>
+  promptInjectionFlags: Array<string>
+  issues: Array<ExtractionIssue>
+}
+export type DocumentExtracted = {
+  document: Document
+  runs: Array<DocumentRun>
+  headers: Array<ExtractedHeader>
+  pages: Array<ExtractedPage>
+  extractedRows: Array<ExtractedRow>
+  evidenceAnchors: Array<EvidenceAnchor>
+  extractionSummary: ExtractionSummary
+}
+export type AiUsageSummary = {
+  day: string
+  dailyTokenCap: number
+  usedInputTokens: number
+  usedOutputTokens: number
+  reservedTokens: number
+  remainingTokens: number
+  totalCalls: number
+  estimatedCostMicroUsd: number
+  events: Array<AiUsageEvent>
+}
 export class Client {
   constructor(private base: string) {}
   getProfile(options:Options={}) {
@@ -957,6 +1101,24 @@ export class Client {
   }
   streamEvents(options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/events`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  getDocumentExtracted(documentId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/${encodeURIComponent(documentId)}/extracted`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  getDocumentPageImageUrl(documentId:string, pageNo:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/${encodeURIComponent(documentId)}/pages/${encodeURIComponent(pageNo)}/image-url`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  listAiUsage(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/ai/usage`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})

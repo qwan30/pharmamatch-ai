@@ -421,6 +421,121 @@
           }
         }
       }
+    },
+    "/ai/v1/extract": {
+      "post": {
+        "operationId": "extractDocument",
+        "summary": "extract Structured DocumentIR",
+        "description": "Scoped workload credential (documents.extract). Fetches quarantined/clean bytes via Go Core active lease, routes XLSX/CSV/PDF/image per page, runs deterministic extraction + bounded 1-repair/1-fallback LLM gateway under tenant daily budget, and returns DocumentIR.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ExtractReport"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP04",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtractRequest"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -538,6 +653,7 @@
             "type": "string",
             "enum": [
               "DOCUMENT_SCAN",
+              "DOCUMENT_EXTRACT",
               "DOCUMENT_PARSE_CHUNK",
               "DOCUMENT_EXTRACT_CHUNK",
               "DOCUMENT_MATCH_CHUNK",
@@ -727,6 +843,875 @@
           "pageCount",
           "reasonCodes",
           "scannerVersion",
+          "retryable"
+        ]
+      },
+      "EvidenceAnchor": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "evidenceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "artifactId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "sourceType": {
+            "type": "string",
+            "enum": [
+              "PDF_TEXT",
+              "OCR",
+              "SHEET",
+              "USER_CORRECTION"
+            ]
+          },
+          "pageNo": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "bboxMilli": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            }
+          },
+          "sheetName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cellRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spanStart": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "spanEnd": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "rawText": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "artifactSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "evidenceId",
+          "artifactId",
+          "sourceType",
+          "pageNo",
+          "bboxMilli",
+          "sheetName",
+          "cellRef",
+          "spanStart",
+          "spanEnd",
+          "rawText",
+          "artifactSha256"
+        ]
+      },
+      "ExtractionIssue": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "WARNING",
+              "BLOCKING"
+            ]
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "scope",
+          "message"
+        ]
+      },
+      "ExtractedHeader": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "documentType": {
+            "type": "string",
+            "enum": [
+              "SUPPLIER_QUOTE",
+              "PURCHASE_LIST",
+              "SUPPLIER_INVOICE",
+              "UNKNOWN"
+            ]
+          },
+          "supplierName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "referenceNo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issueDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "validUntil": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "netTotalVnd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "taxTotalVnd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "grossTotalVnd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "DETERMINISTIC",
+              "OCR",
+              "MODEL_EXTRACTED",
+              "USER_VERIFIED"
+            ]
+          },
+          "confidenceBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "documentType",
+          "supplierName",
+          "referenceNo",
+          "issueDate",
+          "validUntil",
+          "currency",
+          "netTotalVnd",
+          "taxTotalVnd",
+          "grossTotalVnd",
+          "evidenceIds",
+          "provenance",
+          "confidenceBps"
+        ]
+      },
+      "ExtractedPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pageNo": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "routing": {
+            "type": "string",
+            "enum": [
+              "SHEET",
+              "PDF_NATIVE",
+              "PDF_OCR",
+              "IMAGE_OCR"
+            ]
+          },
+          "widthPx": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "heightPx": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "rotationDeg": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 270
+          },
+          "artifactKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checksum": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "textQualityBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "previewPath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pageNo",
+          "routing",
+          "widthPx",
+          "heightPx",
+          "rotationDeg",
+          "artifactKey",
+          "checksum",
+          "textQualityBps",
+          "previewPath"
+        ]
+      },
+      "ExtractedRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "revisionNo": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sourceRowKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "rawName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "normalizedName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplierSku": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "barcode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ingredientsRaw": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "strengthRaw": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "dosageForm": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "releaseType": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manufacturer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "packRaw": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lotNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiryDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "qtyPacks": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "orderUnit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unitPriceVnd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "priceBasis": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taxBps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "lineTotalVnd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provenance": {
+            "type": "string",
+            "enum": [
+              "DETERMINISTIC",
+              "OCR",
+              "MODEL_EXTRACTED",
+              "USER_VERIFIED"
+            ]
+          },
+          "confidenceBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "promptInjectionFlags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        },
+        "required": [
+          "id",
+          "revisionNo",
+          "sourceRowKey",
+          "ordinal",
+          "rawName",
+          "normalizedName",
+          "supplierSku",
+          "barcode",
+          "brand",
+          "ingredientsRaw",
+          "strengthRaw",
+          "dosageForm",
+          "route",
+          "releaseType",
+          "manufacturer",
+          "packRaw",
+          "lotNumber",
+          "expiryDate",
+          "qtyPacks",
+          "orderUnit",
+          "unitPriceVnd",
+          "priceBasis",
+          "taxBps",
+          "lineTotalVnd",
+          "notes",
+          "provenance",
+          "confidenceBps",
+          "evidenceIds",
+          "warnings",
+          "issues",
+          "promptInjectionFlags"
+        ]
+      },
+      "AiUsageEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "jobId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "runId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "callId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "attemptNo": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "DOCUMENT_SCAN",
+              "DOCUMENT_EXTRACT",
+              "DOCUMENT_PARSE_CHUNK",
+              "DOCUMENT_EXTRACT_CHUNK",
+              "DOCUMENT_MATCH_CHUNK",
+              "DOCUMENT_FINALIZE",
+              "CATALOG_IMPORT",
+              "INDEX_BATCH",
+              "INDEX_PROMOTE",
+              "REPORT_EXPORT",
+              "EVAL_SHARD"
+            ]
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "promptVersion": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUCCEEDED",
+              "FAILED",
+              "FALLBACK",
+              "BUDGET_BLOCKED"
+            ]
+          },
+          "inputTokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outputTokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cacheTokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "latencyMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "estimatedCostMicroUsd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "fallbackUsed": {
+            "type": "boolean"
+          },
+          "repairUsed": {
+            "type": "boolean"
+          },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "documentId",
+          "jobId",
+          "runId",
+          "callId",
+          "attemptNo",
+          "stage",
+          "provider",
+          "model",
+          "promptVersion",
+          "status",
+          "inputTokens",
+          "outputTokens",
+          "cacheTokens",
+          "latencyMs",
+          "estimatedCostMicroUsd",
+          "fallbackUsed",
+          "repairUsed",
+          "errorCode",
+          "createdAt"
+        ]
+      },
+      "ExtractRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "runId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "fenceToken": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "declaredMime": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "simulateFault": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "documentId",
+          "jobId",
+          "runId",
+          "tenantId",
+          "workerId",
+          "fenceToken",
+          "filename",
+          "declaredMime"
+        ]
+      },
+      "ExtractReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "runId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documentType": {
+            "type": "string",
+            "enum": [
+              "SUPPLIER_QUOTE",
+              "PURCHASE_LIST",
+              "SUPPLIER_INVOICE",
+              "UNKNOWN"
+            ]
+          },
+          "extractionMethod": {
+            "type": "string",
+            "enum": [
+              "XLSX_DETERMINISTIC",
+              "CSV_DETERMINISTIC",
+              "PDF_NATIVE_DOCLING",
+              "PDF_OCR_PADDLE",
+              "PDF_MIXED_ROUTED",
+              "IMAGE_OCR_PADDLE",
+              "LLM_FALLBACK"
+            ]
+          },
+          "extractionStatus": {
+            "type": "string",
+            "enum": [
+              "NEEDS_REVIEW",
+              "QUEUED_FOR_MATCH",
+              "EXTRACTION_INCOMPLETE",
+              "FAILED"
+            ]
+          },
+          "confidenceBps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "pageCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rowCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "header": {
+            "$ref": "#/components/schemas/ExtractedHeader"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtractedPage"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtractedRow"
+            }
+          },
+          "evidenceAnchors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceAnchor"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 160
+            }
+          },
+          "promptInjectionFlags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 160
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtractionIssue"
+            }
+          },
+          "parserVersion": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "modelVersion": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "promptVersion": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "repairAttempts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "fallbackUsed": {
+            "type": "boolean"
+          },
+          "budgetExhausted": {
+            "type": "boolean"
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "documentId",
+          "runId",
+          "documentType",
+          "extractionMethod",
+          "extractionStatus",
+          "confidenceBps",
+          "pageCount",
+          "rowCount",
+          "header",
+          "pages",
+          "rows",
+          "evidenceAnchors",
+          "warnings",
+          "promptInjectionFlags",
+          "issues",
+          "parserVersion",
+          "modelVersion",
+          "promptVersion",
+          "repairAttempts",
+          "fallbackUsed",
+          "budgetExhausted",
           "retryable"
         ]
       }

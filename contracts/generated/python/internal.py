@@ -130,6 +130,196 @@ class DocumentScanRecorded(TypedDict):
     verdict: str
 
 
+class EvidenceAnchor(TypedDict):
+    evidenceId: str
+    artifactId: str | None
+    sourceType: str
+    pageNo: int | None
+    bboxMilli: list[int]
+    sheetName: str | None
+    cellRef: str | None
+    spanStart: int | None
+    spanEnd: int | None
+    rawText: str
+    artifactSha256: str
+
+
+class ExtractionIssue(TypedDict):
+    code: str
+    severity: str
+    scope: str
+    message: str
+
+
+class ExtractedHeader(TypedDict):
+    documentType: str
+    supplierName: str | None
+    referenceNo: str | None
+    issueDate: str | None
+    validUntil: str | None
+    currency: str | None
+    netTotalVnd: str | None
+    taxTotalVnd: str | None
+    grossTotalVnd: str | None
+    evidenceIds: list[str]
+    provenance: str
+    confidenceBps: int
+
+
+class ExtractedPage(TypedDict):
+    pageNo: int
+    routing: str
+    widthPx: int | None
+    heightPx: int | None
+    rotationDeg: int
+    artifactKey: str | None
+    checksum: str | None
+    textQualityBps: int
+    previewPath: str | None
+
+
+class ExtractedRow(TypedDict):
+    id: str | None
+    revisionNo: int
+    sourceRowKey: str
+    ordinal: int
+    rawName: str | None
+    normalizedName: str | None
+    supplierSku: str | None
+    barcode: str | None
+    brand: str | None
+    ingredientsRaw: list[str]
+    strengthRaw: list[str]
+    dosageForm: str | None
+    route: str | None
+    releaseType: str | None
+    manufacturer: str | None
+    packRaw: str | None
+    lotNumber: str | None
+    expiryDate: str | None
+    qtyPacks: int | None
+    orderUnit: str | None
+    unitPriceVnd: str | None
+    priceBasis: str | None
+    taxBps: int | None
+    lineTotalVnd: str | None
+    notes: str | None
+    provenance: str
+    confidenceBps: int
+    evidenceIds: list[str]
+    warnings: list[str]
+    issues: list[str]
+    promptInjectionFlags: list[str]
+
+
+class AiUsageEvent(TypedDict):
+    id: str
+    documentId: str | None
+    jobId: str | None
+    runId: str | None
+    callId: str
+    attemptNo: int
+    stage: str
+    provider: str
+    model: str
+    promptVersion: str
+    status: str
+    inputTokens: int
+    outputTokens: int
+    cacheTokens: int
+    latencyMs: int
+    estimatedCostMicroUsd: int
+    fallbackUsed: bool
+    repairUsed: bool
+    errorCode: str | None
+    createdAt: str
+
+
+class DocumentExtractionResultInput(TypedDict):
+    jobId: str
+    runId: str
+    workerId: str
+    fenceToken: int
+    inputHash: str
+    extractionMethod: str
+    extractionStatus: str
+    confidenceBps: int
+    parserVersion: str
+    modelVersion: str
+    promptVersion: str
+    header: ExtractedHeader
+    pages: list[ExtractedPage]
+    rows: list[ExtractedRow]
+    evidenceAnchors: list[EvidenceAnchor]
+    warnings: list[str]
+    promptInjectionFlags: list[str]
+    issues: list[ExtractionIssue]
+    retryable: bool
+
+
+class DocumentExtractionRecorded(TypedDict):
+    documentId: str
+    documentStatus: str
+    runId: str
+    jobId: str
+    jobState: str
+    rowCount: int
+    pageCount: int
+
+
+class AiBudgetReserveInput(TypedDict):
+    tenantId: str
+    jobId: str | None
+    callId: str
+    provider: str
+    model: str
+    estimatedTokens: int
+    day: NotRequired[str | None]
+
+
+class AiBudgetReservation(TypedDict):
+    allowed: bool
+    reason: str | None
+    day: str
+    dailyTokenCap: int
+    reservedTokens: int
+    remainingTokens: int
+    reservationId: str | None
+
+
+class AiUsageRecordInput(TypedDict):
+    tenantId: str
+    documentId: str | None
+    jobId: str | None
+    runId: str | None
+    callId: str
+    attemptNo: int
+    stage: str
+    provider: str
+    model: str
+    promptVersion: str
+    status: str
+    inputTokens: int
+    outputTokens: int
+    cacheTokens: int
+    latencyMs: int
+    estimatedCostMicroUsd: int
+    fallbackUsed: bool
+    repairUsed: bool
+    errorCode: str | None
+
+
+class DocumentArtifactUploaded(TypedDict):
+    artifactId: str
+    documentId: str
+    objectKey: str
+    artifactName: str
+    kind: str
+    contentType: str
+    sizeBytes: int
+    sha256: str
+
+
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
@@ -282,3 +472,86 @@ class Client:
         )
         with urlopen(request, timeout=10) as response:
             return response.read()
+
+    def recordDocumentExtractionResult(
+        self,
+        documentId: str,
+        body: DocumentExtractionResultInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/internal/v1/documents/{documentId}/extraction-result".replace(
+            "{documentId}", quote(documentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def reserveAiBudget(
+        self,
+        body: AiBudgetReserveInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/internal/v1/ai/budget/reserve"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def recordAiUsage(
+        self,
+        body: AiUsageRecordInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/internal/v1/ai/usage"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def uploadDocumentArtifact(
+        self,
+        documentId: str,
+        artifactName: str,
+        body: bytes,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/internal/v1/documents/{documentId}/artifacts/{artifactName}".replace(
+            "{documentId}", quote(documentId, safe="")
+        ).replace("{artifactName}", quote(artifactName, safe=""))
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = body
+        request = Request(
+            url,
+            method="PUT",
+            data=data,
+            headers={"Content-Type": "application/octet-stream", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)

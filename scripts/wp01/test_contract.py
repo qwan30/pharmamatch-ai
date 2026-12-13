@@ -53,6 +53,9 @@ operations = {
     "/documents/download/{token}": "get",
     "/documents/{documentId}/cancel": "post",
     "/documents/{documentId}/retry": "post",
+    "/documents/{documentId}/extracted": "get",
+    "/documents/{documentId}/pages/{pageNo}/image-url": "get",
+    "/ai/usage": "get",
     "/jobs": "get",
     "/jobs/{jobId}": "get",
     "/jobs/{jobId}/retry": "post",
@@ -67,12 +70,17 @@ internal_operations = {
     "/jobs/{jobId}/fail": "post",
     "/documents/{documentId}/scan-result": "post",
     "/documents/{documentId}/quarantine-content": "get",
+    "/documents/{documentId}/extraction-result": "post",
+    "/documents/{documentId}/artifacts/{artifactName}": "put",
+    "/ai/budget/reserve": "post",
+    "/ai/usage": "post",
 }
 ai_operations = {
     "/health/live": "get",
     "/health/ready": "get",
     "/ai/v1/jobs/dispatch": "post",
     "/ai/v1/scan": "post",
+    "/ai/v1/extract": "post",
 }
 
 
@@ -192,6 +200,151 @@ class ContractTests(unittest.TestCase):
                 {"raw_text": "forbidden"},
             ]:
                 self.assertFalse(validator.is_valid({**payload, **bad}))
+
+    def test_wp04_events_and_document_ir(self):
+        uid = "11111111-1111-4111-8111-111111111111"
+        sha = "b" * 64
+        trace = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        events = {
+            "document.extraction.completed.v1": {
+                "document_id": uid,
+                "run_id": uid,
+                "job_id": uid,
+                "extraction_method": "XLSX_DETERMINISTIC",
+                "extraction_status": "NEEDS_REVIEW",
+                "page_count": 1,
+                "row_count": 4,
+            },
+            "document.extraction.failed.v1": {
+                "document_id": uid,
+                "run_id": uid,
+                "job_id": uid,
+                "error_code": "PROVIDER_429",
+                "retryable": True,
+            },
+        }
+        for name, data in events.items():
+            schema = json.loads(
+                (root / "contracts/events" / (name + ".json")).read_text(
+                    encoding="utf-8"
+                )
+            )
+            Draft202012Validator.check_schema(schema)
+            validator = Draft202012Validator(
+                schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+            )
+            payload = {
+                "event_id": uid,
+                "event_type": name,
+                "schema_version": 1,
+                "tenant_id": uid,
+                "aggregate_type": "DOCUMENT_RUN",
+                "aggregate_id": uid,
+                "aggregate_version": 1,
+                "occurred_at": "2026-12-13T00:00:00Z",
+                "traceparent": trace,
+                "data": data,
+            }
+            validator.validate(payload)
+            self.assertFalse(validator.is_valid({**payload, "unexpected": True}))
+
+        ir_schema = json.loads(
+            (root / "contracts/schemas/document-ir.v1.json").read_text(encoding="utf-8")
+        )
+        Draft202012Validator.check_schema(ir_schema)
+        ir_validator = Draft202012Validator(
+            ir_schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+        )
+        ir_sample = {
+            "schemaVersion": "1.0",
+            "documentId": uid,
+            "runId": uid,
+            "documentType": "SUPPLIER_QUOTE",
+            "extractionMethod": "XLSX_DETERMINISTIC",
+            "extractionStatus": "NEEDS_REVIEW",
+            "confidence": 0.94,
+            "parserVersion": "xlsx-v1",
+            "modelVersion": "stub-v1",
+            "promptVersion": "extract-v1",
+            "headers": {
+                "supplierName": "Synthetic Labs",
+                "referenceNo": "Q-2026-001",
+                "issueDate": "2026-12-13",
+                "validUntil": "2026-12-31",
+                "currency": "VND",
+                "netTotalVnd": "1900000",
+                "taxTotalVnd": "95000",
+                "grossTotalVnd": "1995000",
+                "evidenceIds": ["ev_hdr_1"],
+                "provenance": "DETERMINISTIC",
+            },
+            "pages": [
+                {
+                    "pageNo": 1,
+                    "routing": "SHEET",
+                    "widthPx": None,
+                    "heightPx": None,
+                    "rotationDeg": 0,
+                    "artifactKey": None,
+                    "checksum": sha,
+                    "textQuality": 1.0,
+                }
+            ],
+            "rows": [
+                {
+                    "sourceRowKey": "Sheet1:R2",
+                    "ordinal": 1,
+                    "rawName": "Paracetamol 500mg Hop 100",
+                    "normalizedName": "paracetamol 500mg",
+                    "supplierSku": "SUP-001",
+                    "barcode": None,
+                    "brand": "SynPara",
+                    "ingredientsRaw": ["Paracetamol"],
+                    "strengthRaw": ["500 mg"],
+                    "dosageForm": "tablet",
+                    "route": "oral",
+                    "releaseType": "immediate",
+                    "manufacturer": "Synthetic Labs",
+                    "packRaw": "Hop 10 vi x 10 vien",
+                    "lotNumber": None,
+                    "expiryDate": None,
+                    "qtyPacks": 20,
+                    "orderUnit": "box",
+                    "unitPriceVnd": "95000",
+                    "priceBasis": "NET",
+                    "taxBps": 500,
+                    "lineTotalVnd": "1900000",
+                    "notes": None,
+                    "provenance": "DETERMINISTIC",
+                    "confidence": 0.98,
+                    "evidenceIds": ["ev_row_1"],
+                    "warnings": [],
+                    "issues": [],
+                    "promptInjectionFlags": [],
+                }
+            ],
+            "evidenceAnchors": [
+                {
+                    "evidenceId": "ev_row_1",
+                    "artifactId": uid,
+                    "sourceType": "SHEET",
+                    "pageNo": 1,
+                    "bbox": None,
+                    "sheetName": "Sheet1",
+                    "cellRef": "A2:G2",
+                    "textSpan": {"start": 0, "end": 25},
+                    "rawText": "Paracetamol 500mg Hop 100",
+                    "artifactSha256": sha,
+                }
+            ],
+            "warnings": [],
+            "promptInjectionFlags": [],
+            "issues": [],
+        }
+        ir_validator.validate(ir_sample)
+        self.assertFalse(ir_validator.is_valid({**ir_sample, "schemaVersion": "2.0"}))
+        bad_row = {**ir_sample["rows"][0], "unitPriceVnd": "95000.50"}
+        self.assertFalse(ir_validator.is_valid({**ir_sample, "rows": [bad_row]}))
 
     def test_foundation(self):
         expected_map = {
