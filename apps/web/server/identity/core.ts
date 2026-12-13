@@ -41,7 +41,7 @@ const warehouseInput = warehouse
   .extend({ id: id.optional(), version: revision.optional() })
   .strict()
 type Mutation = {
-  method: "POST" | "PATCH"
+  method: "POST" | "PATCH" | "DELETE"
   body: object | string
   key: string
   version?: number

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"pharmamatch/core/internal/auth"
+	"pharmamatch/core/internal/copilot"
 	"pharmamatch/core/internal/events"
 	"pharmamatch/core/internal/platform/cache"
 	"pharmamatch/core/internal/platform/db"
@@ -90,6 +91,7 @@ func run() error {
 			Signer:       signer,
 			PublicOrigin: publicOrigin,
 			Hub:          hub,
+			Copilot:      copilot.NewRunner(store, strings.TrimRight(envOr("COPILOT_AI_ORIGIN", "http://ai:8182"), "/"), []byte(secret), []byte(key)),
 		},
 		issuer: issuer,
 		auth:   auth.New(issuer, secret),

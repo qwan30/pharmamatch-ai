@@ -59,8 +59,13 @@ func (h handler) routes() http.Handler {
 	}
 	m.Get("/internal/v1/health/ready", h.endpoint("internal"))
 	h.mountWP03Internal(m)
+	m.Post("/internal/v1/copilot/tools/{toolName}", h.copilotTool)
 	m.Route("/api/v1", func(m chi.Router) {
 		for _, route := range tenant.MasterRoutes {
+			if route.Operation == "streamCopilotTurnEvents" {
+				m.Get(route.Path, h.copilotEvents)
+				continue
+			}
 			m.MethodFunc(route.Method, route.Path, h.endpoint(route.Operation))
 		}
 		h.mountWP03Public(m)

@@ -1629,6 +1629,98 @@ class PurchaseOrderCloseResult(TypedDict):
     blockingReasons: list[str]
 
 
+class CreateCopilotThreadInput(TypedDict):
+    title: str
+
+
+class StartCopilotTurnInput(TypedDict):
+    message: str
+    locale: str
+
+
+class CopilotConfirmationInput(TypedDict):
+    confirm: str
+
+
+class CopilotThread(TypedDict):
+    id: str
+    title: str
+    version: int
+    createdAt: str
+    updatedAt: str
+
+
+class CopilotSource(TypedDict):
+    label: str
+    href: str
+    asOf: str
+
+
+class CopilotTurnEvent(TypedDict):
+    id: int
+    type: str
+    at: str
+    text: NotRequired[str]
+    toolName: NotRequired[str]
+    sources: NotRequired[list[CopilotSource]]
+    proposalId: NotRequired[str]
+    result: NotRequired[dict[str, object]]
+
+
+class CopilotTurn(TypedDict):
+    id: str
+    threadId: str
+    message: str
+    locale: str
+    state: str
+    version: int
+    events: list[CopilotTurnEvent]
+    createdAt: str
+
+
+class CopilotThreadDetail(TypedDict):
+    thread: CopilotThread
+    turns: list[CopilotTurn]
+
+
+class CopilotDraftLine(TypedDict):
+    skuId: str
+    skuRevisionId: str
+    offerRevisionId: str
+    skuCode: str
+    qtyPacks: int
+    netUnitPriceVnd: str
+    discountVnd: str
+    lineTaxVnd: str
+    lineTotalVnd: str
+
+
+class CopilotDraftPreview(TypedDict):
+    supplierId: str
+    warehouseId: str
+    lines: list[CopilotDraftLine]
+    subtotalVnd: str
+    taxVnd: str
+    totalVnd: str
+    currency: str
+    statusAfterConfirmation: str
+    discountVnd: str
+    netTotalVnd: str
+    shippingVnd: str
+
+
+class CopilotProposal(TypedDict):
+    id: str
+    threadId: str
+    version: int
+    state: str
+    actionType: str
+    expiresAt: str
+    preview: CopilotDraftPreview
+    requiresExplicitConfirmation: str
+    purchaseOrderId: NotRequired[str]
+
+
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
@@ -4050,6 +4142,218 @@ class Client:
     ):
         path = "/api/v1/purchase-orders/{poId}/close".replace(
             "{poId}", quote(poId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listCopilotThreads(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/copilot/threads"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def createCopilotThread(
+        self,
+        body: CreateCopilotThreadInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/copilot/threads"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getCopilotThread(
+        self,
+        threadId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/copilot/threads/{threadId}".replace(
+            "{threadId}", quote(threadId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def deleteCopilotThread(
+        self,
+        threadId: str,
+        body: Empty,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/copilot/threads/{threadId}".replace(
+            "{threadId}", quote(threadId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="DELETE",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def startCopilotTurn(
+        self,
+        threadId: str,
+        body: StartCopilotTurnInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/copilot/threads/{threadId}/messages".replace(
+            "{threadId}", quote(threadId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def streamCopilotTurnEvents(
+        self,
+        threadId: str,
+        turnId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/copilot/threads/{threadId}/turns/{turnId}/events".replace(
+            "{threadId}", quote(threadId, safe="")
+        ).replace("{turnId}", quote(turnId, safe=""))
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return response.read()
+
+    def cancelCopilotTurn(
+        self,
+        threadId: str,
+        turnId: str,
+        body: Empty,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/copilot/threads/{threadId}/turns/{turnId}/cancel".replace(
+            "{threadId}", quote(threadId, safe="")
+        ).replace("{turnId}", quote(turnId, safe=""))
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getCopilotProposal(
+        self,
+        proposalId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/copilot/proposals/{proposalId}".replace(
+            "{proposalId}", quote(proposalId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def confirmCopilotProposal(
+        self,
+        proposalId: str,
+        body: CopilotConfirmationInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/copilot/proposals/{proposalId}/confirm".replace(
+            "{proposalId}", quote(proposalId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def cancelCopilotProposal(
+        self,
+        proposalId: str,
+        body: Empty,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/copilot/proposals/{proposalId}/cancel".replace(
+            "{proposalId}", quote(proposalId, safe="")
         )
         url = self.base + path + ("?" + urlencode(query) if query else "")
         data = json.dumps(body).encode()

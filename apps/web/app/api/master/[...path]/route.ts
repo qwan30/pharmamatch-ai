@@ -42,6 +42,9 @@ const transitions = [
   "purchase-orders/:id/revise",
   "purchase-orders/:id/dispatch",
   "purchase-orders/:id/cancel",
+  "copilot/threads/:id/turns/:id/cancel",
+  "copilot/proposals/:id/confirm",
+  "copilot/proposals/:id/cancel",
   "jobs/:id/retry",
   "jobs/:id/cancel",
 ]
@@ -68,6 +71,9 @@ const reads = [
   "jobs",
   "jobs/:id",
   "ai/usage",
+  "copilot/threads",
+  "copilot/threads/:id",
+  "copilot/proposals/:id",
 ]
 const creates = [
   ...lists,
@@ -77,6 +83,8 @@ const creates = [
   "offers/compare",
   "documents/upload-url",
   "purchase-requests/:id/sourcing/preview",
+  "copilot/threads",
+  "copilot/threads/:id/messages",
 ]
 const filters: Record<string, string[]> = {
   "catalog/aliases": ["skuId"],
@@ -145,9 +153,11 @@ async function handle(req: NextRequest) {
       )
     }
   } else {
-    check(method === "PATCH" || method === "POST", "NOT_FOUND", 404)
+    check(method === "PATCH" || method === "POST" || method === "DELETE", "NOT_FOUND", 404)
     check(
-      method === "PATCH" ? details.includes(route) : creates.includes(route) || transitions.includes(route),
+      method === "PATCH" ? details.includes(route) :
+        method === "DELETE" ? route === "copilot/threads/:id" :
+          creates.includes(route) || transitions.includes(route),
       "NOT_FOUND",
       404,
     )
@@ -160,7 +170,7 @@ async function handle(req: NextRequest) {
     check(key && /^[a-zA-Z0-9._:-]{1,128}$/.test(key), "PRECONDITION", 428)
     const match = req.headers.get("if-match")
     let version
-    if (method === "PATCH" || transitions.includes(route)) {
+    if (method === "PATCH" || method === "DELETE" || transitions.includes(route)) {
       check(match && /^"[1-9]\d*"$/.test(match), "PRECONDITION", 428)
       version = z
         .int()
@@ -206,4 +216,4 @@ async function handle(req: NextRequest) {
 async function master(req: NextRequest) {
   return handle(req).catch(failure)
 }
-export { master as GET, master as POST, master as PATCH }
+export { master as GET, master as POST, master as PATCH, master as DELETE }

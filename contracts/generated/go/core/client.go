@@ -1490,6 +1490,87 @@ type PurchaseOrderCloseResult struct {
 	AcceptedInvoiceCount int64         `json:"acceptedInvoiceCount"`
 	BlockingReasons      []string      `json:"blockingReasons"`
 }
+type CreateCopilotThreadInput struct {
+	Title string `json:"title"`
+}
+type StartCopilotTurnInput struct {
+	Message string `json:"message"`
+	Locale  string `json:"locale"`
+}
+type CopilotConfirmationInput struct {
+	Confirm string `json:"confirm"`
+}
+type CopilotThread struct {
+	Id        string `json:"id"`
+	Title     string `json:"title"`
+	Version   int64  `json:"version"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+}
+type CopilotSource struct {
+	Label string `json:"label"`
+	Href  string `json:"href"`
+	AsOf  string `json:"asOf"`
+}
+type CopilotTurnEvent struct {
+	Id         int64           `json:"id"`
+	Type       string          `json:"type"`
+	At         string          `json:"at"`
+	Text       string          `json:"text,omitempty"`
+	ToolName   string          `json:"toolName,omitempty"`
+	Sources    []CopilotSource `json:"sources,omitempty"`
+	ProposalId string          `json:"proposalId,omitempty"`
+	Result     map[string]any  `json:"result,omitempty"`
+}
+type CopilotTurn struct {
+	Id        string             `json:"id"`
+	ThreadId  string             `json:"threadId"`
+	Message   string             `json:"message"`
+	Locale    string             `json:"locale"`
+	State     string             `json:"state"`
+	Version   int64              `json:"version"`
+	Events    []CopilotTurnEvent `json:"events"`
+	CreatedAt string             `json:"createdAt"`
+}
+type CopilotThreadDetail struct {
+	Thread CopilotThread `json:"thread"`
+	Turns  []CopilotTurn `json:"turns"`
+}
+type CopilotDraftLine struct {
+	SkuId           string `json:"skuId"`
+	SkuRevisionId   string `json:"skuRevisionId"`
+	OfferRevisionId string `json:"offerRevisionId"`
+	SkuCode         string `json:"skuCode"`
+	QtyPacks        int64  `json:"qtyPacks"`
+	NetUnitPriceVnd string `json:"netUnitPriceVnd"`
+	DiscountVnd     string `json:"discountVnd"`
+	LineTaxVnd      string `json:"lineTaxVnd"`
+	LineTotalVnd    string `json:"lineTotalVnd"`
+}
+type CopilotDraftPreview struct {
+	SupplierId              string             `json:"supplierId"`
+	WarehouseId             string             `json:"warehouseId"`
+	Lines                   []CopilotDraftLine `json:"lines"`
+	SubtotalVnd             string             `json:"subtotalVnd"`
+	TaxVnd                  string             `json:"taxVnd"`
+	TotalVnd                string             `json:"totalVnd"`
+	Currency                string             `json:"currency"`
+	StatusAfterConfirmation string             `json:"statusAfterConfirmation"`
+	DiscountVnd             string             `json:"discountVnd"`
+	NetTotalVnd             string             `json:"netTotalVnd"`
+	ShippingVnd             string             `json:"shippingVnd"`
+}
+type CopilotProposal struct {
+	Id                           string              `json:"id"`
+	ThreadId                     string              `json:"threadId"`
+	Version                      int64               `json:"version"`
+	State                        string              `json:"state"`
+	ActionType                   string              `json:"actionType"`
+	ExpiresAt                    string              `json:"expiresAt"`
+	Preview                      CopilotDraftPreview `json:"preview"`
+	RequiresExplicitConfirmation string              `json:"requiresExplicitConfirmation"`
+	PurchaseOrderId              string              `json:"purchaseOrderId,omitempty"`
+}
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -3843,6 +3924,206 @@ func (c Client) RejectSupplierInvoice(ctx context.Context, invoiceId string, bod
 func (c Client) ClosePurchaseOrder(ctx context.Context, poId string, body ProcurementReasonInput, headers http.Header, query url.Values) (*http.Response, error) {
 	path := "/api/v1/purchase-orders/{poId}/close"
 	path = strings.Replace(path, "{poId}", url.PathEscape(poId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListCopilotThreads(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/copilot/threads"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CreateCopilotThread(ctx context.Context, body CreateCopilotThreadInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/copilot/threads"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetCopilotThread(ctx context.Context, threadId string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/copilot/threads/{threadId}"
+	path = strings.Replace(path, "{threadId}", url.PathEscape(threadId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) DeleteCopilotThread(ctx context.Context, threadId string, body Empty, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/copilot/threads/{threadId}"
+	path = strings.Replace(path, "{threadId}", url.PathEscape(threadId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "DELETE", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) StartCopilotTurn(ctx context.Context, threadId string, body StartCopilotTurnInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/copilot/threads/{threadId}/messages"
+	path = strings.Replace(path, "{threadId}", url.PathEscape(threadId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) StreamCopilotTurnEvents(ctx context.Context, threadId string, turnId string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/copilot/threads/{threadId}/turns/{turnId}/events"
+	path = strings.Replace(path, "{threadId}", url.PathEscape(threadId), 1)
+	path = strings.Replace(path, "{turnId}", url.PathEscape(turnId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CancelCopilotTurn(ctx context.Context, threadId string, turnId string, body Empty, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/copilot/threads/{threadId}/turns/{turnId}/cancel"
+	path = strings.Replace(path, "{threadId}", url.PathEscape(threadId), 1)
+	path = strings.Replace(path, "{turnId}", url.PathEscape(turnId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetCopilotProposal(ctx context.Context, proposalId string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/copilot/proposals/{proposalId}"
+	path = strings.Replace(path, "{proposalId}", url.PathEscape(proposalId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ConfirmCopilotProposal(ctx context.Context, proposalId string, body CopilotConfirmationInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/copilot/proposals/{proposalId}/confirm"
+	path = strings.Replace(path, "{proposalId}", url.PathEscape(proposalId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CancelCopilotProposal(ctx context.Context, proposalId string, body Empty, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/copilot/proposals/{proposalId}/cancel"
+	path = strings.Replace(path, "{proposalId}", url.PathEscape(proposalId), 1)
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}

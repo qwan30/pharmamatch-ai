@@ -460,6 +460,24 @@ class IndexGenerationPromoted(TypedDict):
     reason: str | None
 
 
+class CopilotToolInput(TypedDict):
+    arguments: dict[str, object]
+
+
+class CopilotToolSource(TypedDict):
+    label: str
+    href: str
+    asOf: str
+
+
+class CopilotToolResult(TypedDict):
+    asOf: str
+    data: dict[str, object]
+    sourceRefs: list[CopilotToolSource]
+    warnings: list[str]
+    truncated: bool
+
+
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
@@ -746,6 +764,28 @@ class Client:
     ):
         path = "/internal/v1/catalog/index/generations/{generationId}/promote".replace(
             "{generationId}", quote(generationId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def runCopilotTool(
+        self,
+        toolName: str,
+        body: CopilotToolInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/internal/v1/copilot/tools/{toolName}".replace(
+            "{toolName}", quote(toolName, safe="")
         )
         url = self.base + path + ("?" + urlencode(query) if query else "")
         data = json.dumps(body).encode()

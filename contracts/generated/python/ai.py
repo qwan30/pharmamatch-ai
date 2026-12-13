@@ -309,6 +309,20 @@ class AiIndexRebuildReport(TypedDict):
     preservedPrevious: bool
 
 
+class RunCopilotTurnInput(TypedDict):
+    turnId: str
+    message: str
+    locale: str
+    toolGrant: str
+    allowedTools: list[str]
+    deadline: str
+
+
+class CopilotPlanResult(TypedDict):
+    outcome: str
+    steps: int
+
+
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
@@ -433,6 +447,25 @@ class Client:
         query: dict[str, str] | None = None,
     ):
         path = "/ai/v1/index/rebuild"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def runCopilotTurn(
+        self,
+        body: RunCopilotTurnInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/internal/v1/copilot/turn"
         url = self.base + path + ("?" + urlencode(query) if query else "")
         data = json.dumps(body).encode()
         request = Request(

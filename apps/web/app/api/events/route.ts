@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto"
 import type { NextRequest } from "next/server"
+import { z } from "zod"
 import { check, DomainError } from "@/lib/permissions"
 import { configured } from "@/server/identity"
 import { settings } from "@/server/identity/config"
@@ -15,6 +16,15 @@ async function serviceEvents(req: NextRequest) {
   const login = lookup(req, cfg)
   check(login && login.tenant, "SESSION", 401)
   const tenant = login.tenant
+  const params = req.nextUrl.searchParams
+  let endpoint = "/api/v1/events"
+  if (params.has("thread") || params.has("turn")) {
+    const thread = params.get("thread")
+    const turn = params.get("turn")
+    check(params.get("tenant") === tenant, "FORBIDDEN", 403)
+    check(z.uuid().safeParse(thread).success && z.uuid().safeParse(turn).success, "INVALID", 422)
+    endpoint = `/api/v1/copilot/threads/${thread}/turns/${turn}/events`
+  }
   const upstreamAbort = new AbortController()
   const onAbort = () => upstreamAbort.abort()
   req.signal.addEventListener("abort", onAbort, { once: true })
@@ -33,7 +43,7 @@ async function serviceEvents(req: NextRequest) {
     const lastEventId = req.headers.get("last-event-id")
     if (lastEventId && /^[^\r\n]{1,160}$/.test(lastEventId)) headers.set("last-event-id", lastEventId)
 
-    const response = await fetch(cfg.api + "/api/v1/events", {
+    const response = await fetch(cfg.api + endpoint, {
       method: "GET",
       headers,
       redirect: "error",
@@ -58,6 +68,13 @@ async function serviceEvents(req: NextRequest) {
         }
         try {
           const { done, value } = await reader.read()
+          if (lookup(req, cfg) !== login || login.tenant !== tenant) {
+            req.signal.removeEventListener("abort", onAbort)
+            upstreamAbort.abort()
+            await reader.cancel().catch(() => {})
+            controller.close()
+            return
+          }
           if (done) {
             req.signal.removeEventListener("abort", onAbort)
             controller.close()

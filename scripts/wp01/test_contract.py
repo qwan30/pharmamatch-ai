@@ -99,6 +99,14 @@ operations = {
     "/invoices/{invoiceId}/issues/{issueId}/resolve": "post",
     "/invoices/{invoiceId}/accept": "post",
     "/invoices/{invoiceId}/reject": "post",
+    "/copilot/threads": "get post",
+    "/copilot/threads/{threadId}": "get delete",
+    "/copilot/threads/{threadId}/messages": "post",
+    "/copilot/threads/{threadId}/turns/{turnId}/events": "get",
+    "/copilot/threads/{threadId}/turns/{turnId}/cancel": "post",
+    "/copilot/proposals/{proposalId}": "get",
+    "/copilot/proposals/{proposalId}/confirm": "post",
+    "/copilot/proposals/{proposalId}/cancel": "post",
     "/catalog/index/status": "get",
     "/catalog/index/rebuild": "post",
     "/ai/usage": "get",
@@ -123,6 +131,7 @@ internal_operations = {
     "/catalog/index/generations/{generationId}/promote": "post",
     "/ai/budget/reserve": "post",
     "/ai/usage": "post",
+    "/copilot/tools/{toolName}": "post",
 }
 ai_operations = {
     "/health/live": "get",
@@ -132,6 +141,7 @@ ai_operations = {
     "/ai/v1/extract": "post",
     "/ai/v1/match": "post",
     "/ai/v1/index/rebuild": "post",
+    "/internal/v1/copilot/turn": "post",
 }
 
 
@@ -680,6 +690,34 @@ class ContractTests(unittest.TestCase):
                         {**payload, "data": {**data, "payment_initiated": True}}
                     )
                 )
+
+    def test_copilot_tool_schemas(self):
+        uid = "11111111-1111-4111-8111-111111111111"
+        examples = {
+            "search_catalog": {"query": "SYN-PM-0101", "limit": 5},
+            "get_sku": {"skuId": uid},
+            "get_inventory": {"skuId": uid, "warehouseId": uid},
+            "compare_offers": {"skuId": uid, "warehouseId": uid, "qtyPacks": 20},
+            "get_document_status": {"documentId": uid},
+            "list_review_tasks": {"documentId": uid, "limit": 20},
+            "get_purchase_status": {"poId": uid},
+            "get_invoice_exceptions": {"invoiceId": uid},
+            "preview_purchase_draft": {
+                "warehouseId": uid, "supplierId": uid,
+                "lines": [{"skuId": uid, "skuRevisionId": uid, "offerRevisionId": uid, "qtyPacks": 20}],
+            },
+            "propose_purchase_draft": {"previewId": uid},
+        }
+        directory = root / "contracts/schemas/tools"
+        self.assertEqual({p.name for p in directory.glob("*.json")}, {f"{key}.v1.json" for key in examples})
+        for tool, args in examples.items():
+            with self.subTest(tool=tool):
+                schema = json.loads((directory / (tool + ".v1.json")).read_text(encoding="utf-8"))
+                Draft202012Validator.check_schema(schema)
+                validator = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+                validator.validate(args)
+                for reserved in ("tenantId", "actorId", "operation"):
+                    self.assertFalse(validator.is_valid({**args, reserved: uid}))
 
     def test_foundation(self):
         expected_map = {

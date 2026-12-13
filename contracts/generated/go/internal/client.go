@@ -431,6 +431,21 @@ type IndexGenerationPromoted struct {
 	PreservedPrevious bool    `json:"preservedPrevious"`
 	Reason            *string `json:"reason"`
 }
+type CopilotToolInput struct {
+	Arguments map[string]any `json:"arguments"`
+}
+type CopilotToolSource struct {
+	Label string `json:"label"`
+	Href  string `json:"href"`
+	AsOf  string `json:"asOf"`
+}
+type CopilotToolResult struct {
+	AsOf       string              `json:"asOf"`
+	Data       map[string]any      `json:"data"`
+	SourceRefs []CopilotToolSource `json:"sourceRefs"`
+	Warnings   []string            `json:"warnings"`
+	Truncated  bool                `json:"truncated"`
+}
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -705,6 +720,28 @@ func (c Client) GetCatalogIndexSnapshot(ctx context.Context, headers http.Header
 func (c Client) PromoteCatalogIndexGeneration(ctx context.Context, generationId string, body IndexGenerationPromoteInput, headers http.Header, query url.Values) (*http.Response, error) {
 	path := "/internal/v1/catalog/index/generations/{generationId}/promote"
 	path = strings.Replace(path, "{generationId}", url.PathEscape(generationId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RunCopilotTool(ctx context.Context, toolName string, body CopilotToolInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/internal/v1/copilot/tools/{toolName}"
+	path = strings.Replace(path, "{toolName}", url.PathEscape(toolName), 1)
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}

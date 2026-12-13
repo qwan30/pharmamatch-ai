@@ -1476,6 +1476,87 @@ export type PurchaseOrderCloseResult = {
   acceptedInvoiceCount: number
   blockingReasons: Array<string>
 }
+export type CreateCopilotThreadInput = {
+  title: string
+}
+export type StartCopilotTurnInput = {
+  message: string
+  locale: string
+}
+export type CopilotConfirmationInput = {
+  confirm: true
+}
+export type CopilotThread = {
+  id: string
+  title: string
+  version: number
+  createdAt: string
+  updatedAt: string
+}
+export type CopilotSource = {
+  label: string
+  href: string
+  asOf: string
+}
+export type CopilotTurnEvent = {
+  id: number
+  type: string
+  at: string
+  text?: string
+  toolName?: string
+  sources?: Array<CopilotSource>
+  proposalId?: string
+  result?: Record<string, unknown>
+}
+export type CopilotTurn = {
+  id: string
+  threadId: string
+  message: string
+  locale: string
+  state: string
+  version: number
+  events: Array<CopilotTurnEvent>
+  createdAt: string
+}
+export type CopilotThreadDetail = {
+  thread: CopilotThread
+  turns: Array<CopilotTurn>
+}
+export type CopilotDraftLine = {
+  skuId: string
+  skuRevisionId: string
+  offerRevisionId: string
+  skuCode: string
+  qtyPacks: number
+  netUnitPriceVnd: string
+  discountVnd: string
+  lineTaxVnd: string
+  lineTotalVnd: string
+}
+export type CopilotDraftPreview = {
+  supplierId: string
+  warehouseId: string
+  lines: Array<CopilotDraftLine>
+  subtotalVnd: string
+  taxVnd: string
+  totalVnd: string
+  currency: "VND"
+  statusAfterConfirmation: "DRAFT"
+  discountVnd: string
+  netTotalVnd: string
+  shippingVnd: string
+}
+export type CopilotProposal = {
+  id: string
+  threadId: string
+  version: number
+  state: string
+  actionType: "CREATE_PO_DRAFT"
+  expiresAt: string
+  preview: CopilotDraftPreview
+  requiresExplicitConfirmation: true
+  purchaseOrderId?: string
+}
 export class Client {
   constructor(private base: string) {}
   getProfile(options:Options={}) {
@@ -2274,6 +2355,72 @@ export class Client {
   }
   closePurchaseOrder(poId:string, body:ProcurementReasonInput, options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/purchase-orders/${encodeURIComponent(poId)}/close`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listCopilotThreads(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/copilot/threads`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createCopilotThread(body:CreateCopilotThreadInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/copilot/threads`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getCopilotThread(threadId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/copilot/threads/${encodeURIComponent(threadId)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  deleteCopilotThread(threadId:string, body:Empty, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/copilot/threads/${encodeURIComponent(threadId)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"DELETE",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  startCopilotTurn(threadId:string, body:StartCopilotTurnInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/copilot/threads/${encodeURIComponent(threadId)}/messages`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  streamCopilotTurnEvents(threadId:string, turnId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/copilot/threads/${encodeURIComponent(threadId)}/turns/${encodeURIComponent(turnId)}/events`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  cancelCopilotTurn(threadId:string, turnId:string, body:Empty, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/copilot/threads/${encodeURIComponent(threadId)}/turns/${encodeURIComponent(turnId)}/cancel`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getCopilotProposal(proposalId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/copilot/proposals/${encodeURIComponent(proposalId)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  confirmCopilotProposal(proposalId:string, body:CopilotConfirmationInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/copilot/proposals/${encodeURIComponent(proposalId)}/confirm`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  cancelCopilotProposal(proposalId:string, body:Empty, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/copilot/proposals/${encodeURIComponent(proposalId)}/cancel`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     headers.set("Content-Type","application/json")
