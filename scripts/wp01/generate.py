@@ -56,7 +56,11 @@ def generate(name):
         'import ("context";"net/http";"net/url";"io";"strings")',
     ]
     methods = [(k, v, a) for k, ops in spec["paths"].items() for v, a in ops.items()]
-    if any("requestBody" in operation for _, _, operation in methods):
+    if any(
+        "requestBody" in operation
+        and "application/json" in operation["requestBody"]["content"]
+        for _, _, operation in methods
+    ):
         go.append('import ("encoding/json";"bytes")')
     for model, schema in spec["components"]["schemas"].items():
         ts.append(f"export type {model} = {{")
@@ -92,16 +96,20 @@ def generate(name):
             r"\{(\w+)\}", lambda m: "${encodeURIComponent(" + m[1] + ")}", url
         )
         writeop = "requestBody" in op
+        json_req = writeop and "application/json" in op["requestBody"]["content"]
+        binary_req = writeop and not json_req
+        ok_resp = next((v for k, v in op["responses"].items() if k.startswith("2")), {})
+        binary_resp = "application/json" not in ok_resp.get("content", {})
         schema = (
             op["requestBody"]["content"]["application/json"]["schema"]["$ref"].split(
                 "/"
             )[-1]
-            if writeop
+            if json_req
             else ""
         )
         args = (
             [p + ":string" for p in params]
-            + ([f"body:{schema}"] if writeop else [])
+            + ([f"body:{schema}"] if json_req else (["body:BodyInit"] if binary_req else []))
             + ["options:Options={}"]
         )
         ts.extend(
@@ -112,14 +120,22 @@ def generate(name):
                 "    const headers=new Headers(options.headers)",
             ]
         )
-        if writeop:
+        if json_req:
             ts.append('    headers.set("Content-Type","application/json")')
+        elif binary_req:
+            ts.append(
+                '    if(!headers.has("Content-Type")) headers.set("Content-Type","application/octet-stream")'
+            )
         ts.extend(
             [
                 '    return fetch(url,{method:"'
                 + method
                 + '",headers,signal:options.signal,redirect:"error"'
-                + (",body:JSON.stringify(body)" if writeop else "")
+                + (
+                    ",body:JSON.stringify(body)"
+                    if json_req
+                    else (",body" if binary_req else "")
+                )
                 + "})",
                 "  }",
             ]
@@ -127,10 +143,15 @@ def generate(name):
         args = (
             ["self"]
             + [p + ": str" for p in params]
-            + ([f"body: {schema}"] if writeop else [])
+            + ([f"body: {schema}"] if json_req else (["body: bytes"] if binary_req else []))
             + [
                 "*, headers: dict[str,str] | None=None, query: dict[str,str] | None=None"
             ]
+        )
+        py_ct = (
+            '"application/json"'
+            if json_req
+            else ('"application/octet-stream"' if binary_req else '"application/json"')
         )
         py.extend(
             [
@@ -141,18 +162,26 @@ def generate(name):
                     '.replace("{' + p + '}",quote(' + p + ',safe=""))' for p in params
                 ),
                 '        url=self.base+path+("?"+urlencode(query) if query else "")',
-                "        data=" + ("json.dumps(body).encode()" if writeop else "None"),
+                "        data="
+                + (
+                    "json.dumps(body).encode()"
+                    if json_req
+                    else ("body" if binary_req else "None")
+                ),
                 '        request=Request(url,method="'
                 + method
-                + '",data=data,headers={"Content-Type":"application/json",**(headers or {})})',
+                + '",data=data,headers={"Content-Type":'
+                + py_ct
+                + ",**(headers or {})})",
                 "        with urlopen(request,timeout=10) as response:",
-                "            return json.load(response)",
+                "            return "
+                + ("response.read()" if binary_resp else "json.load(response)"),
             ]
         )
         args = (
             ["ctx context.Context"]
             + [p + " string" for p in params]
-            + (["body " + schema] if writeop else [])
+            + (["body " + schema] if json_req else (["body io.Reader"] if binary_req else []))
             + ["headers http.Header", "query url.Values"]
         )
         go.extend(
@@ -173,17 +202,23 @@ def generate(name):
         go.extend(
             ['if len(query)>0{path+="?"+query.Encode()}', "var content io.Reader"]
         )
-        if writeop:
+        if json_req:
             go.append(
                 "payload,err:=json.Marshal(body); if err!=nil{return nil,err}; content=bytes.NewReader(payload)"
             )
+        elif binary_req:
+            go.append("content=body")
         go.extend(
             [
                 'req,err:=http.NewRequestWithContext(ctx,"'
                 + method
                 + '",strings.TrimRight(c.Base,"/")+path,content);if err!=nil{return nil,err}',
                 "if headers!=nil{req.Header=headers.Clone()}",
-                'req.Header.Set("Content-Type","application/json")',
+                (
+                    'if req.Header.Get("Content-Type")==""{req.Header.Set("Content-Type","application/octet-stream")}'
+                    if binary_req
+                    else 'req.Header.Set("Content-Type","application/json")'
+                ),
                 "return c.HTTP.Do(req)",
                 "}",
             ]

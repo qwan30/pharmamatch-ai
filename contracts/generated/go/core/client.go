@@ -400,6 +400,148 @@ type Comparison struct {
 	Allocations []Allocation    `json:"allocations"`
 	Feasible    bool            `json:"feasible"`
 }
+type DocumentUploadUrlInput struct {
+	Filename     string  `json:"filename"`
+	ContentType  string  `json:"contentType"`
+	SizeBytes    int64   `json:"sizeBytes"`
+	DeclaredType string  `json:"declaredType"`
+	SupplierId   *string `json:"supplierId,omitempty"`
+	ClientSha256 *string `json:"clientSha256,omitempty"`
+}
+type CapabilityUpload struct {
+	Method           string         `json:"method"`
+	Url              string         `json:"url"`
+	Path             string         `json:"path"`
+	Token            string         `json:"token"`
+	ExpiresAt        string         `json:"expiresAt"`
+	ExpiresInSeconds int64          `json:"expiresInSeconds"`
+	MaxBytes         int64          `json:"maxBytes"`
+	RequiredHeaders  map[string]any `json:"requiredHeaders"`
+}
+type CapabilityDownload struct {
+	DocumentId       string `json:"documentId"`
+	Method           string `json:"method"`
+	Url              string `json:"url"`
+	Path             string `json:"path"`
+	Token            string `json:"token"`
+	ContentType      string `json:"contentType"`
+	Filename         string `json:"filename"`
+	ExpiresAt        string `json:"expiresAt"`
+	ExpiresInSeconds int64  `json:"expiresInSeconds"`
+}
+type Document struct {
+	Id              string  `json:"id"`
+	Version         int64   `json:"version"`
+	Filename        string  `json:"filename"`
+	DeclaredType    string  `json:"declaredType"`
+	ContentType     string  `json:"contentType"`
+	DetectedMime    *string `json:"detectedMime"`
+	SizeBytes       int64   `json:"sizeBytes"`
+	Sha256          *string `json:"sha256"`
+	Status          string  `json:"status"`
+	SupplierId      *string `json:"supplierId"`
+	DuplicateOfId   *string `json:"duplicateOfId"`
+	UploadedBy      string  `json:"uploadedBy"`
+	PageCount       *int64  `json:"pageCount"`
+	RejectionReason *string `json:"rejectionReason"`
+	CreatedAt       string  `json:"createdAt"`
+	UpdatedAt       string  `json:"updatedAt"`
+}
+type DocumentUploadInit struct {
+	Document Document         `json:"document"`
+	Upload   CapabilityUpload `json:"upload"`
+}
+type DocumentUploadReceipt struct {
+	DocumentId  string `json:"documentId"`
+	ObjectKey   string `json:"objectKey"`
+	SizeBytes   int64  `json:"sizeBytes"`
+	Sha256      string `json:"sha256"`
+	ContentType string `json:"contentType"`
+	UploadedAt  string `json:"uploadedAt"`
+}
+type DocumentFinalizeInput struct {
+	Sha256         *string `json:"sha256,omitempty"`
+	AllowDuplicate bool    `json:"allowDuplicate,omitempty"`
+}
+type DocumentPage struct {
+	Id          string  `json:"id"`
+	DocumentId  string  `json:"documentId"`
+	PageNo      int64   `json:"pageNo"`
+	WidthPx     *int64  `json:"widthPx"`
+	HeightPx    *int64  `json:"heightPx"`
+	Checksum    *string `json:"checksum"`
+	ArtifactKey *string `json:"artifactKey"`
+	CreatedAt   string  `json:"createdAt"`
+}
+type FileScanResult struct {
+	Id             string   `json:"id"`
+	DocumentId     string   `json:"documentId"`
+	JobId          string   `json:"jobId"`
+	Verdict        string   `json:"verdict"`
+	DetectedMime   string   `json:"detectedMime"`
+	ServerSha256   string   `json:"serverSha256"`
+	SizeBytes      int64    `json:"sizeBytes"`
+	PageCount      *int64   `json:"pageCount"`
+	ReasonCodes    []string `json:"reasonCodes"`
+	ScannerVersion string   `json:"scannerVersion"`
+	CreatedAt      string   `json:"createdAt"`
+}
+type Job struct {
+	Id               string  `json:"id"`
+	Version          int64   `json:"version"`
+	EntityType       string  `json:"entityType"`
+	EntityId         string  `json:"entityId"`
+	RunId            string  `json:"runId"`
+	Stage            string  `json:"stage"`
+	ChunkId          string  `json:"chunkId"`
+	Queue            string  `json:"queue"`
+	State            string  `json:"state"`
+	Generation       int64   `json:"generation"`
+	FenceToken       int64   `json:"fenceToken"`
+	AttemptCount     int64   `json:"attemptCount"`
+	MaxAttempts      int64   `json:"maxAttempts"`
+	LeaseOwner       *string `json:"leaseOwner"`
+	LeaseUntil       *string `json:"leaseUntil"`
+	DueAt            string  `json:"dueAt"`
+	LastDispatchedAt *string `json:"lastDispatchedAt"`
+	InputHash        string  `json:"inputHash"`
+	LastErrorCode    *string `json:"lastErrorCode"`
+	LastErrorMessage *string `json:"lastErrorMessage"`
+	TraceId          string  `json:"traceId"`
+	RequestedBy      string  `json:"requestedBy"`
+	CreatedAt        string  `json:"createdAt"`
+	UpdatedAt        string  `json:"updatedAt"`
+}
+type JobAttempt struct {
+	Id           string  `json:"id"`
+	JobId        string  `json:"jobId"`
+	AttemptNo    int64   `json:"attemptNo"`
+	FenceToken   int64   `json:"fenceToken"`
+	WorkerId     string  `json:"workerId"`
+	Outcome      string  `json:"outcome"`
+	ErrorCode    *string `json:"errorCode"`
+	ErrorMessage *string `json:"errorMessage"`
+	StartedAt    string  `json:"startedAt"`
+	FinishedAt   *string `json:"finishedAt"`
+}
+type DocumentFinalizeResult struct {
+	Document      Document `json:"document"`
+	Job           Job      `json:"job"`
+	DuplicateOfId *string  `json:"duplicateOfId"`
+}
+type DocumentDetail struct {
+	Document    Document         `json:"document"`
+	Pages       []DocumentPage   `json:"pages"`
+	ScanResults []FileScanResult `json:"scanResults"`
+	Jobs        []Job            `json:"jobs"`
+}
+type JobDetail struct {
+	Job      Job          `json:"job"`
+	Attempts []JobAttempt `json:"attempts"`
+}
+type JobActionInput struct {
+	Reason string `json:"reason"`
+}
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -1392,6 +1534,273 @@ func (c Client) CompareOffers(ctx context.Context, body CompareInput, headers ht
 	}
 	content = bytes.NewReader(payload)
 	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CreateDocumentUploadUrl(ctx context.Context, body DocumentUploadUrlInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/documents/upload-url"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) UploadDocumentContent(ctx context.Context, token string, body io.Reader, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/documents/upload/{token}"
+	path = strings.Replace(path, "{token}", url.PathEscape(token), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	content = body
+	req, err := http.NewRequestWithContext(ctx, "PUT", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	if req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", "application/octet-stream")
+	}
+	return c.HTTP.Do(req)
+}
+func (c Client) FinalizeDocument(ctx context.Context, documentId string, body DocumentFinalizeInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/documents/{documentId}/finalize"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListDocuments(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/documents"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetDocument(ctx context.Context, documentId string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/documents/{documentId}"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetDocumentPreviewUrl(ctx context.Context, documentId string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/documents/{documentId}/preview-url"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) DownloadDocumentContent(ctx context.Context, token string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/documents/download/{token}"
+	path = strings.Replace(path, "{token}", url.PathEscape(token), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CancelDocument(ctx context.Context, documentId string, body JobActionInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/documents/{documentId}/cancel"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RetryDocument(ctx context.Context, documentId string, body JobActionInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/documents/{documentId}/retry"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListJobs(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/jobs"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetJob(ctx context.Context, jobId string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/jobs/{jobId}"
+	path = strings.Replace(path, "{jobId}", url.PathEscape(jobId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RetryJob(ctx context.Context, jobId string, body JobActionInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/jobs/{jobId}/retry"
+	path = strings.Replace(path, "{jobId}", url.PathEscape(jobId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CancelJob(ctx context.Context, jobId string, body JobActionInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/jobs/{jobId}/cancel"
+	path = strings.Replace(path, "{jobId}", url.PathEscape(jobId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) StreamEvents(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/events"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
 	if err != nil {
 		return nil, err
 	}

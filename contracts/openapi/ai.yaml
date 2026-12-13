@@ -191,6 +191,236 @@
           }
         }
       }
+    },
+    "/ai/v1/jobs/dispatch": {
+      "post": {
+        "operationId": "dispatchAiJob",
+        "summary": "dispatch Durable Job to Celery Broker",
+        "description": "Scoped workload credential (jobs.dispatch). Enqueues an allowlisted Celery task on the dedicated Redis broker with stable task_id correlation.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/JobDispatchAck"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP03",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobDispatchInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/v1/scan": {
+      "post": {
+        "operationId": "scanDocument",
+        "summary": "run Isolated File Scan",
+        "description": "Scoped workload credential (documents.scan). Streams quarantined bytes from Go Core using active fence/lease and runs the credential-free network-disabled scanner sandbox.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ScanReport"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP03",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanRequest"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -286,6 +516,218 @@
           "status",
           "code",
           "request_id"
+        ]
+      },
+      "JobDispatchInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "DOCUMENT_SCAN",
+              "DOCUMENT_PARSE_CHUNK",
+              "DOCUMENT_EXTRACT_CHUNK",
+              "DOCUMENT_MATCH_CHUNK",
+              "DOCUMENT_FINALIZE",
+              "CATALOG_IMPORT",
+              "INDEX_BATCH",
+              "INDEX_PROMOTE",
+              "REPORT_EXPORT",
+              "EVAL_SHARD"
+            ]
+          },
+          "queue": {
+            "type": "string",
+            "enum": [
+              "scan",
+              "ocr",
+              "extract",
+              "match",
+              "index",
+              "general",
+              "eval"
+            ]
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "traceparent": {
+            "type": "string",
+            "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+          }
+        },
+        "required": [
+          "eventId",
+          "jobId",
+          "tenantId",
+          "stage",
+          "queue",
+          "generation",
+          "schemaVersion",
+          "traceparent"
+        ]
+      },
+      "JobDispatchAck": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "queue": {
+            "type": "string",
+            "enum": [
+              "scan",
+              "ocr",
+              "extract",
+              "match",
+              "index",
+              "general",
+              "eval"
+            ]
+          }
+        },
+        "required": [
+          "accepted",
+          "taskId",
+          "jobId",
+          "queue"
+        ]
+      },
+      "ScanRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "fenceToken": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "declaredMime": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 26214400
+          }
+        },
+        "required": [
+          "documentId",
+          "jobId",
+          "workerId",
+          "fenceToken",
+          "filename",
+          "declaredMime",
+          "maxBytes"
+        ]
+      },
+      "ScanReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "CLEAN",
+              "REJECTED",
+              "FAILED"
+            ]
+          },
+          "detectedMime": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "serverSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pageCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "reasonCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          "scannerVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "documentId",
+          "verdict",
+          "detectedMime",
+          "serverSha256",
+          "sizeBytes",
+          "pageCount",
+          "reasonCodes",
+          "scannerVersion",
+          "retryable"
         ]
       }
     }

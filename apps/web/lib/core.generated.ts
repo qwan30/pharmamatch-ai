@@ -386,6 +386,148 @@ export type Comparison = {
   allocations: Array<Allocation>
   feasible: boolean
 }
+export type DocumentUploadUrlInput = {
+  filename: string
+  contentType: string
+  sizeBytes: number
+  declaredType: string
+  supplierId?: string | null
+  clientSha256?: string | null
+}
+export type CapabilityUpload = {
+  method: "PUT"
+  url: string
+  path: string
+  token: string
+  expiresAt: string
+  expiresInSeconds: number
+  maxBytes: number
+  requiredHeaders: Record<string, unknown>
+}
+export type CapabilityDownload = {
+  documentId: string
+  method: "GET"
+  url: string
+  path: string
+  token: string
+  contentType: string
+  filename: string
+  expiresAt: string
+  expiresInSeconds: number
+}
+export type Document = {
+  id: string
+  version: number
+  filename: string
+  declaredType: string
+  contentType: string
+  detectedMime: string | null
+  sizeBytes: number
+  sha256: string | null
+  status: string
+  supplierId: string | null
+  duplicateOfId: string | null
+  uploadedBy: string
+  pageCount: number | null
+  rejectionReason: string | null
+  createdAt: string
+  updatedAt: string
+}
+export type DocumentUploadInit = {
+  document: Document
+  upload: CapabilityUpload
+}
+export type DocumentUploadReceipt = {
+  documentId: string
+  objectKey: string
+  sizeBytes: number
+  sha256: string
+  contentType: string
+  uploadedAt: string
+}
+export type DocumentFinalizeInput = {
+  sha256?: string | null
+  allowDuplicate?: boolean
+}
+export type DocumentPage = {
+  id: string
+  documentId: string
+  pageNo: number
+  widthPx: number | null
+  heightPx: number | null
+  checksum: string | null
+  artifactKey: string | null
+  createdAt: string
+}
+export type FileScanResult = {
+  id: string
+  documentId: string
+  jobId: string
+  verdict: string
+  detectedMime: string
+  serverSha256: string
+  sizeBytes: number
+  pageCount: number | null
+  reasonCodes: Array<string>
+  scannerVersion: string
+  createdAt: string
+}
+export type Job = {
+  id: string
+  version: number
+  entityType: string
+  entityId: string
+  runId: string
+  stage: string
+  chunkId: string
+  queue: string
+  state: string
+  generation: number
+  fenceToken: number
+  attemptCount: number
+  maxAttempts: number
+  leaseOwner: string | null
+  leaseUntil: string | null
+  dueAt: string
+  lastDispatchedAt: string | null
+  inputHash: string
+  lastErrorCode: string | null
+  lastErrorMessage: string | null
+  traceId: string
+  requestedBy: string
+  createdAt: string
+  updatedAt: string
+}
+export type JobAttempt = {
+  id: string
+  jobId: string
+  attemptNo: number
+  fenceToken: number
+  workerId: string
+  outcome: string
+  errorCode: string | null
+  errorMessage: string | null
+  startedAt: string
+  finishedAt: string | null
+}
+export type DocumentFinalizeResult = {
+  document: Document
+  job: Job
+  duplicateOfId: string | null
+}
+export type DocumentDetail = {
+  document: Document
+  pages: Array<DocumentPage>
+  scanResults: Array<FileScanResult>
+  jobs: Array<Job>
+}
+export type JobDetail = {
+  job: Job
+  attempts: Array<JobAttempt>
+}
+export type JobActionInput = {
+  reason: string
+}
 export class Client {
   constructor(private base: string) {}
   getProfile(options:Options={}) {
@@ -727,5 +869,96 @@ export class Client {
     const headers=new Headers(options.headers)
     headers.set("Content-Type","application/json")
     return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  createDocumentUploadUrl(body:DocumentUploadUrlInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/upload-url`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  uploadDocumentContent(token:string, body:BodyInit, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/upload/${encodeURIComponent(token)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    if(!headers.has("Content-Type")) headers.set("Content-Type","application/octet-stream")
+    return fetch(url,{method:"PUT",headers,signal:options.signal,redirect:"error",body})
+  }
+  finalizeDocument(documentId:string, body:DocumentFinalizeInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/${encodeURIComponent(documentId)}/finalize`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listDocuments(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  getDocument(documentId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/${encodeURIComponent(documentId)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  getDocumentPreviewUrl(documentId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/${encodeURIComponent(documentId)}/preview-url`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  downloadDocumentContent(token:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/download/${encodeURIComponent(token)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  cancelDocument(documentId:string, body:JobActionInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/${encodeURIComponent(documentId)}/cancel`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  retryDocument(documentId:string, body:JobActionInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/documents/${encodeURIComponent(documentId)}/retry`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listJobs(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/jobs`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  getJob(jobId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/jobs/${encodeURIComponent(jobId)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  retryJob(jobId:string, body:JobActionInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/jobs/${encodeURIComponent(jobId)}/retry`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  cancelJob(jobId:string, body:JobActionInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  streamEvents(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/events`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
   }
 }

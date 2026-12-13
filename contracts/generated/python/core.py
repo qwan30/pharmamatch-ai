@@ -441,6 +441,163 @@ class Comparison(TypedDict):
     feasible: bool
 
 
+class DocumentUploadUrlInput(TypedDict):
+    filename: str
+    contentType: str
+    sizeBytes: int
+    declaredType: str
+    supplierId: NotRequired[str | None]
+    clientSha256: NotRequired[str | None]
+
+
+class CapabilityUpload(TypedDict):
+    method: str
+    url: str
+    path: str
+    token: str
+    expiresAt: str
+    expiresInSeconds: int
+    maxBytes: int
+    requiredHeaders: dict[str, object]
+
+
+class CapabilityDownload(TypedDict):
+    documentId: str
+    method: str
+    url: str
+    path: str
+    token: str
+    contentType: str
+    filename: str
+    expiresAt: str
+    expiresInSeconds: int
+
+
+class Document(TypedDict):
+    id: str
+    version: int
+    filename: str
+    declaredType: str
+    contentType: str
+    detectedMime: str | None
+    sizeBytes: int
+    sha256: str | None
+    status: str
+    supplierId: str | None
+    duplicateOfId: str | None
+    uploadedBy: str
+    pageCount: int | None
+    rejectionReason: str | None
+    createdAt: str
+    updatedAt: str
+
+
+class DocumentUploadInit(TypedDict):
+    document: Document
+    upload: CapabilityUpload
+
+
+class DocumentUploadReceipt(TypedDict):
+    documentId: str
+    objectKey: str
+    sizeBytes: int
+    sha256: str
+    contentType: str
+    uploadedAt: str
+
+
+class DocumentFinalizeInput(TypedDict):
+    sha256: NotRequired[str | None]
+    allowDuplicate: NotRequired[bool]
+
+
+class DocumentPage(TypedDict):
+    id: str
+    documentId: str
+    pageNo: int
+    widthPx: int | None
+    heightPx: int | None
+    checksum: str | None
+    artifactKey: str | None
+    createdAt: str
+
+
+class FileScanResult(TypedDict):
+    id: str
+    documentId: str
+    jobId: str
+    verdict: str
+    detectedMime: str
+    serverSha256: str
+    sizeBytes: int
+    pageCount: int | None
+    reasonCodes: list[str]
+    scannerVersion: str
+    createdAt: str
+
+
+class Job(TypedDict):
+    id: str
+    version: int
+    entityType: str
+    entityId: str
+    runId: str
+    stage: str
+    chunkId: str
+    queue: str
+    state: str
+    generation: int
+    fenceToken: int
+    attemptCount: int
+    maxAttempts: int
+    leaseOwner: str | None
+    leaseUntil: str | None
+    dueAt: str
+    lastDispatchedAt: str | None
+    inputHash: str
+    lastErrorCode: str | None
+    lastErrorMessage: str | None
+    traceId: str
+    requestedBy: str
+    createdAt: str
+    updatedAt: str
+
+
+class JobAttempt(TypedDict):
+    id: str
+    jobId: str
+    attemptNo: int
+    fenceToken: int
+    workerId: str
+    outcome: str
+    errorCode: str | None
+    errorMessage: str | None
+    startedAt: str
+    finishedAt: str | None
+
+
+class DocumentFinalizeResult(TypedDict):
+    document: Document
+    job: Job
+    duplicateOfId: str | None
+
+
+class DocumentDetail(TypedDict):
+    document: Document
+    pages: list[DocumentPage]
+    scanResults: list[FileScanResult]
+    jobs: list[Job]
+
+
+class JobDetail(TypedDict):
+    job: Job
+    attempts: list[JobAttempt]
+
+
+class JobActionInput(TypedDict):
+    reason: str
+
+
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
@@ -1442,3 +1599,286 @@ class Client:
         )
         with urlopen(request, timeout=10) as response:
             return json.load(response)
+
+    def createDocumentUploadUrl(
+        self,
+        body: DocumentUploadUrlInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/documents/upload-url"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def uploadDocumentContent(
+        self,
+        token: str,
+        body: bytes,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/documents/upload/{token}".replace(
+            "{token}", quote(token, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = body
+        request = Request(
+            url,
+            method="PUT",
+            data=data,
+            headers={"Content-Type": "application/octet-stream", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def finalizeDocument(
+        self,
+        documentId: str,
+        body: DocumentFinalizeInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/documents/{documentId}/finalize".replace(
+            "{documentId}", quote(documentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listDocuments(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/documents"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getDocument(
+        self,
+        documentId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/documents/{documentId}".replace(
+            "{documentId}", quote(documentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getDocumentPreviewUrl(
+        self,
+        documentId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/documents/{documentId}/preview-url".replace(
+            "{documentId}", quote(documentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def downloadDocumentContent(
+        self,
+        token: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/documents/download/{token}".replace(
+            "{token}", quote(token, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return response.read()
+
+    def cancelDocument(
+        self,
+        documentId: str,
+        body: JobActionInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/documents/{documentId}/cancel".replace(
+            "{documentId}", quote(documentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def retryDocument(
+        self,
+        documentId: str,
+        body: JobActionInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/documents/{documentId}/retry".replace(
+            "{documentId}", quote(documentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listJobs(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/jobs"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getJob(
+        self,
+        jobId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/jobs/{jobId}".replace("{jobId}", quote(jobId, safe=""))
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def retryJob(
+        self,
+        jobId: str,
+        body: JobActionInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/jobs/{jobId}/retry".replace("{jobId}", quote(jobId, safe=""))
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def cancelJob(
+        self,
+        jobId: str,
+        body: JobActionInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/jobs/{jobId}/cancel".replace("{jobId}", quote(jobId, safe=""))
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def streamEvents(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/events"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return response.read()
