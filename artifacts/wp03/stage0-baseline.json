@@ -1,0 +1,116 @@
+{
+  "stage": "stage0-baseline",
+  "recorded_at_utc": "2026-12-13T05:28:00Z",
+  "branch": "feat/full-release-wp03-wp12",
+  "base_commit_sha": "d3fe62ffe35a7e05a969902eb3a41a1f0e2ee384",
+  "base_commit_short": "d3fe62f",
+  "preserved_branches": {
+    "main": "f6946e0",
+    "codex/wp02-catalog": "d3fe62f"
+  },
+  "proxy_fix": {
+    "files": [
+      "scripts/wp01/dev.ps1",
+      "scripts/wp01/local.py"
+    ],
+    "no_proxy_entries": [
+      "127.0.0.1",
+      "localhost"
+    ]
+  },
+  "compose_stack": {
+    "project": "pmwp01",
+    "healthy_count": 9,
+    "services": {
+      "ai": "healthy",
+      "broker": "healthy",
+      "cache": "healthy",
+      "core": "healthy",
+      "keycloak": "healthy",
+      "minio": "healthy",
+      "postgres": "healthy",
+      "qdrant": "healthy",
+      "web": "healthy"
+    },
+    "distinct_redis": true,
+    "bucket": "pharmamatch"
+  },
+  "gates": {
+    "health": {
+      "command": "./scripts/wp01/dev.ps1 health",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 3.99,
+      "summary": "All nine services healthy. Core readiness tested: True"
+    },
+    "lint": {
+      "command": "./scripts/wp01/dev.ps1 lint",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 85.94,
+      "summary": "15 checks and 30 rejected violations"
+    },
+    "test": {
+      "command": "./scripts/wp01/dev.ps1 test",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 45.13,
+      "summary": "Go race tests pass; AI pytest 1 passed; Web Vitest 12 files / 87 tests passed; verify scope test 1/1 passed; test_foundation 5/5 OK; test_checkout CRLF/LF checksums pass"
+    },
+    "test-contract": {
+      "command": "./scripts/wp01/dev.ps1 test-contract",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 16.67,
+      "summary": "3 contract tests OK; TestProblemEnvelope PASS; generated Go & TS clients compile cleanly"
+    },
+    "test-integration": {
+      "command": "./scripts/wp01/dev.ps1 test-integration",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 71.66,
+      "summary": "PG16 RLS pool reuse 0/1/0/1/0, AT-01/AT-36/AT-39/INV-10 (16 ops), WP02 AT-02/AT-03/AT-16/AT-35 (34 ops) passed"
+    },
+    "test-security": {
+      "command": "./scripts/wp01/dev.ps1 test-security",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 3.84,
+      "summary": "Workload JWT isolation, health contracts, and PG16 RLS db security tests passed"
+    },
+    "test-e2e": {
+      "command": "./scripts/wp01/dev.ps1 test-e2e",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 143.31,
+      "summary": "verify --enabled passed (auth-and-tenant-isolation + wp02-catalog); 41 deferred assertions"
+    },
+    "verify_plan_and_cicd": {
+      "command": "py -3.12 scripts/ci/verify_plan_and_cicd.py --repo-root .",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 5.94,
+      "summary": "Overall: PASS (7/7 passed), 0 errors"
+    },
+    "preflight": {
+      "command": "py -3.12 scripts/ci/preflight.py",
+      "status": "PASS",
+      "exit_code": 0,
+      "duration_seconds": 0.47,
+      "summary": "strict_release=false pass; strict_release_ok=false with 3 expected unbuilt WP manifests (full M09 eval, full 8-journey verify-pharmamatch, fault-injection suite)"
+    }
+  },
+  "pending_assertions": {
+    "verify_pharmamatch_deferred_count": 41,
+    "release_checklist_pending_rows": 41,
+    "verify_skill_full_ready": false
+  },
+  "external_limitations": {
+    "hosted_ci_gh_auth": {
+      "command": "gh auth status",
+      "exit_code": 1,
+      "status": "unauthenticated_local_keyring_invalid",
+      "note": "Hosted GitHub Actions checks and remote PR/merge operations remain external/deferred; local keyring tokens for github.com are invalid."
+    }
+  }
+}

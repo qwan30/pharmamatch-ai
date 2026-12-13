@@ -17,7 +17,28 @@ USERS = {
 }
 
 
+def env(base=None):
+    target = os.environ if base is None else dict(base)
+    entries = []
+    for key in ("NO_PROXY", "no_proxy"):
+        for item in target.get(key, "").split(","):
+            item = item.strip()
+            if item and item not in entries:
+                entries.append(item)
+    for host in ("127.0.0.1", "localhost"):
+        if host not in entries:
+            entries.append(host)
+    merged = ",".join(entries)
+    target["NO_PROXY"] = merged
+    target["no_proxy"] = merged
+    return target
+
+
+env()
+
+
 def configure():
+    env()
     defaults = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
     if not ENV.exists():
         with ENV.open("x", encoding="utf-8", newline="\n") as f:
@@ -27,29 +48,30 @@ def configure():
                     + (secrets.token_hex(32) if entry.endswith("=") else "")
                     + "\n"
                 )
-    env = dict(
+    values = dict(
         line.split("=", 1) for line in ENV.read_text().splitlines() if "=" in line
     )
     for entry in defaults:
         key, expected = entry.split("=", 1)
-        if (expected and env.get(key) != expected) or (
-            not expected and len(env.get(key, "")) < 32
+        if (expected and values.get(key) != expected) or (
+            not expected and len(values.get(key, "")) < 32
         ):
             raise ValueError("Check local WP01 configuration for " + key)
-    os.environ.update(env)
+    os.environ.update(values)
     for user, key, name in [
         ("postgres", "PM_DB_PASSWORD", "MIGRATION_URL"),
         ("pharmamatch_login", "PM_APP_PASSWORD", "INTEGRATION_URL"),
     ]:
         os.environ[name] = (
-            f"postgresql://{user}:{env[key]}@127.0.0.1:55431/pharmamatch?sslmode=disable"
+            f"postgresql://{user}:{values[key]}@127.0.0.1:55431/pharmamatch?sslmode=disable"
         )
-    return env
+    env()
+    return values
 
 
 def realm():
-    env = configure()
-    web = env["PHARMAMATCH_ORIGIN"]
+    values = configure()
+    web = values["PHARMAMATCH_ORIGIN"]
     client = {
         "clientId": "pm-web",
         "publicClient": True,
@@ -101,7 +123,7 @@ def realm():
                     {
                         "type": "password",
                         "temporary": False,
-                        "value": env["PM_USER_PASSWORD"],
+                        "value": values["PM_USER_PASSWORD"],
                     }
                 ],
             }
