@@ -9,6 +9,9 @@ import (
 	"time"
 
 	"pharmamatch/core/internal/catalog"
+	"pharmamatch/core/internal/documents"
+	"pharmamatch/core/internal/events"
+	"pharmamatch/core/internal/jobs"
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
 	"pharmamatch/core/internal/supplier"
@@ -55,6 +58,17 @@ var MasterRoutes = []Route{
 	{"POST", "/catalog/imports/{id}/commit", "commitImport", "catalog.write", "", 200, true},
 	{"POST", "/suppliers/{id}/mappings/{mappingId}/verify", "verifyMapping", "alias.approve", "", 200, true},
 	{"POST", "/offers/compare", "compareOffers", "offer.write", "", 200, false},
+	{"POST", "/documents/upload-url", "createDocumentUploadUrl", "document.upload", "", 201, false},
+	{"POST", "/documents/{id}/finalize", "finalizeDocument", "document.upload", "", 202, true},
+	{"GET", "/documents", "listDocuments", "document.read", "status declaredType supplierId q", 200, false},
+	{"GET", "/documents/{id}", "getDocument", "document.read", "", 200, false},
+	{"GET", "/documents/{id}/preview-url", "getDocumentPreviewUrl", "document.read", "", 200, false},
+	{"POST", "/documents/{id}/cancel", "cancelDocument", "document.upload", "", 200, true},
+	{"POST", "/documents/{id}/retry", "retryDocument", "document.upload", "", 202, true},
+	{"GET", "/jobs", "listJobs", "job.inspect", "state stage entityId", 200, false},
+	{"GET", "/jobs/{id}", "getJob", "job.inspect", "", 200, false},
+	{"POST", "/jobs/{id}/retry", "retryJob", "job.retry", "", 202, true},
+	{"POST", "/jobs/{id}/cancel", "cancelJob", "job.retry", "", 200, true},
 }
 
 func Master(op string) (Route, bool) {
@@ -76,13 +90,29 @@ func (m Route) Entity() string {
 	}
 	return entity
 }
-func (r Request) master(ctx context.Context, t *db.TenantTx, after string) (command.Result, error) {
+func (r Request) master(ctx context.Context, t *db.TenantTx, after string, s *Service) (command.Result, []events.Event, error) {
 	req := command.Request{Operation: r.Operation, Actor: r.User.ID, ID: r.ID, MappingID: r.MappingID, Version: r.Version, Revision: r.Revision, Limit: r.Limit, After: after, Filters: url.Values(r.Filters), Body: r.Body}
 	route, _ := Master(r.Operation)
-	if strings.HasPrefix(route.Path, "/catalog/") {
-		return catalog.Run(ctx, t, req)
+	switch {
+	case strings.HasPrefix(route.Path, "/catalog/"):
+		res, err := catalog.Run(ctx, t, req)
+		return res, nil, err
+	case strings.HasPrefix(route.Path, "/documents"):
+		return documents.Run(ctx, t, req, documents.RuntimeDeps{
+			Storage:      s.Storage,
+			Signer:       s.Signer,
+			PublicOrigin: s.PublicOrigin,
+			TraceID:      r.TraceID,
+			Traceparent:  r.Traceparent,
+			Hub:          s.Hub,
+		})
+	case strings.HasPrefix(route.Path, "/jobs"):
+		res, err := jobs.Run(ctx, t, req)
+		return res, nil, err
+	default:
+		res, err := supplier.Run(ctx, t, req)
+		return res, nil, err
 	}
-	return supplier.Run(ctx, t, req)
 }
 func (s *Service) export(r Request, result Result) {
 	data, _ := json.Marshal(result.Data)

@@ -58,8 +58,32 @@ services:
     environment:
       MODEL_MODE: stub
       CALIBRATED_AUTO_ENABLED: "false"
+      PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
+      CELERY_BROKER_URL: redis://broker:6379/0
+      CORE_INTERNAL_URL: http://keycloak:8181
+    depends_on:
+      broker: {condition: service_healthy}
+      core: {condition: service_healthy}
     healthcheck:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8182/health/ready')"]
+      interval: 5s
+      retries: 30
+  worker-scan:
+    build: ./services/ai
+    command: [".venv/bin/celery","-A","pharmamatch.workers.celery_app","worker","-Q","scan","--concurrency=2","--without-gossip","--without-mingle","--loglevel=info"]
+    environment:
+      MODEL_MODE: stub
+      CALIBRATED_AUTO_ENABLED: "false"
+      PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
+      CELERY_BROKER_URL: redis://broker:6379/0
+      CORE_INTERNAL_URL: http://keycloak:8181
+      PM_JOB_LEASE_SECONDS: "90"
+      PM_HEARTBEAT_INTERVAL_SECONDS: "20"
+    depends_on:
+      broker: {condition: service_healthy}
+      core: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD",".venv/bin/python","-c","import os, redis; assert os.path.exists('/proc/1/cmdline'); r=redis.Redis.from_url(os.environ['CELERY_BROKER_URL'], socket_connect_timeout=2); assert r.ping()"]
       interval: 5s
       retries: 30
   core:
@@ -69,14 +93,41 @@ services:
       DATABASE_URL: postgresql://pharmamatch_login:${PM_APP_PASSWORD:?}@postgres:5432/pharmamatch?sslmode=disable
       CACHE_ADDRESS: cache:6379
       PHARMAMATCH_OIDC_ISSUER: ${PHARMAMATCH_OIDC_ISSUER:?}
+      PHARMAMATCH_CORE_ORIGIN: ${PHARMAMATCH_CORE_ORIGIN:?}
       PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
       PM_CURSOR_KEY: ${PM_CURSOR_KEY:?}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: pm-local
+      MINIO_SECRET_KEY: ${PM_MINIO_PASSWORD:?}
+      MINIO_BUCKET: pharmamatch
     depends_on:
       postgres: {condition: service_healthy}
       cache: {condition: service_healthy}
       keycloak: {condition: service_healthy}
+      minio: {condition: service_healthy}
     healthcheck:
       test: ["CMD","/api","health"]
+      interval: 4s
+      retries: 30
+  dispatcher:
+    build: ./services/core
+    entrypoint: ["/dispatcher"]
+    environment:
+      DATABASE_URL: postgresql://pharmamatch_login:${PM_APP_PASSWORD:?}@postgres:5432/pharmamatch?sslmode=disable
+      CACHE_ADDRESS: cache:6379
+      PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
+      AI_INTERNAL_URL: http://ai:8182
+      DISPATCHER_POLL_MS: "1000"
+      DISPATCHER_RECONCILE_SEC: "10"
+      DISPATCHER_REDRIVE_GRACE_SEC: "12"
+      DISPATCHER_REDRIVE_COOLDOWN_SEC: "12"
+    depends_on:
+      postgres: {condition: service_healthy}
+      cache: {condition: service_healthy}
+      core: {condition: service_healthy}
+      ai: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","/dispatcher","health"]
       interval: 4s
       retries: 30
   web:

@@ -1,0 +1,82 @@
+.doc-dropzone {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 20px;
+  border: 1px dashed var(--input);
+  border-radius: var(--radius-card);
+  background: var(--muted);
+  cursor: pointer;
+}
+.doc-dropzone:hover {
+  border-color: var(--primary);
+  background: var(--secondary);
+}
+.doc-dropzone input {
+  width: 100%;
+  max-width: 340px;
+}
+.doc-queue {
+  display: grid;
+  gap: 8px;
+  max-height: 280px;
+  overflow: auto;
+}
+.doc-queue-item {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  display: grid;
+  gap: 6px;
+}
+.doc-stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 8px;
+}
+.doc-stage {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--muted);
+  font-size: 12px;
+  display: grid;
+  gap: 4px;
+}
+.doc-stage[data-state="done"] {
+  background: var(--success-bg);
+  color: var(--success);
+  border-color: var(--border);
+}
+.doc-stage[data-state="active"] {
+  background: var(--info-bg);
+  color: var(--info);
+  border-color: var(--primary);
+}
+.doc-stage[data-state="error"] {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.doc-hash {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.doc-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.doc-filters .search-control {
+  width: 100%;
+  max-width: 440px;
+  border-color: var(--input);
+}
+@container (max-width: 720px) {
+  .doc-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

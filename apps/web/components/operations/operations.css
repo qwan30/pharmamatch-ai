@@ -1,0 +1,47 @@
+.ops-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+}
+.ops-metric {
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  background: var(--muted);
+  display: grid;
+  gap: 4px;
+}
+.ops-metric-inner {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 2px;
+}
+.ops-metric-value {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ops-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.ops-filters .search-control {
+  width: 100%;
+  max-width: 440px;
+  border-color: var(--input);
+}
+.ops-mono {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 720px) {
+  .ops-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

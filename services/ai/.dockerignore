@@ -1,5 +1,9 @@
 *
 !app
 !app/**
+!pharmamatch
+!pharmamatch/**
 !pyproject.toml
 !uv.lock
+**/__pycache__
+**/*.pyc

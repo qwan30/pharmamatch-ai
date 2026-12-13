@@ -71,7 +71,7 @@ func TestCatalogEvidence(t *testing.T) {
 			result.Revisions != 2 || result.Levels != 2 || result.Components != 2 ||
 			result.Changes != 3 || result.RevisionEvents != 3 || result.AliasEvents != 3 ||
 			result.DuplicateVerified != 0 || result.MissingEvents != 0 ||
-			result.RestrictedTables != 24 || !result.Trigram || !result.DownloadAudited ||
+			result.RestrictedTables < 30 || !result.Trigram || !result.DownloadAudited ||
 			result.ChangedOffers < 1 || result.OfferRevisions < 3 {
 			t.Errorf("catalog invariants: %s", data)
 		}

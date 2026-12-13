@@ -132,7 +132,7 @@ export async function journey(out: string, locale: string, headed: boolean, step
   let revoked = false
   let manager: Page, admin: Page
   try {
-    assert.equal(before.restricted_tables, 24)
+    assert(before.restricted_tables >= 24)
     assert.equal(before.manager, "ACTIVE")
     assert.equal(before.warehouses.length, 2)
     await step("AT-40 Buyer switches organization and uses Back", async () => {

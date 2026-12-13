@@ -16,7 +16,7 @@ type Change = {
   version?: number
   method?: "POST" | "PATCH"
 }
-class Problem extends Error {
+export class Problem extends Error {
   constructor(
     public status: number,
     code: string,
@@ -25,7 +25,7 @@ class Problem extends Error {
     super(code)
   }
 }
-async function send<T>(path: string, tenant: string, init: RequestInit): Promise<Page<T>> {
+export async function send<T>(path: string, tenant: string, init: RequestInit): Promise<Page<T>> {
   const response = await fetch("/api/master/" + path, {
     ...init,
     headers: { "X-Tenant": tenant, ...init.headers },
@@ -42,7 +42,12 @@ function address(path: string, filters: Filters) {
   for (const [key, value] of Object.entries(filters)) if (value.trim()) params.set(key, value.trim())
   return path + (params.size ? "?" + params : "")
 }
-export function useResource<T>(path: string, filters: Filters = {}, enabled = true) {
+export function useResource<T>(
+  path: string,
+  filters: Filters = {},
+  enabled = true,
+  refetchInterval: number | false | ((query: { state: { data: Page<T> | undefined } }) => number | false) = false,
+) {
   const {
     session: { tenant },
   } = useApp()
@@ -53,6 +58,7 @@ export function useResource<T>(path: string, filters: Filters = {}, enabled = tr
     enabled,
     retry: false,
     refetchOnWindowFocus: false,
+    refetchInterval,
   })
 }
 export function useDirectory<T>(path: string, filters: Filters = {}, enabled = true) {
@@ -80,14 +86,23 @@ export function useDirectory<T>(path: string, filters: Filters = {}, enabled = t
     refetchOnWindowFocus: false,
   })
 }
-export function useList<T>(path: string, filters: Filters = {}) {
+export function useList<T>(
+  path: string,
+  filters: Filters = {},
+  refetchInterval: number | false | ((query: { state: { data: Page<T[]> | undefined } }) => number | false) = false,
+) {
   const { t } = useApp()
   const [pages, set] = useState<string[]>([])
-  const result = useResource<T[]>(path, {
-    ...filters,
-    cursor: pages.at(-1) ?? "",
-    limit: "25",
-  })
+  const result = useResource<T[]>(
+    path,
+    {
+      ...filters,
+      cursor: pages.at(-1) ?? "",
+      limit: "25",
+    },
+    true,
+    refetchInterval,
+  )
   const next = result.data?.meta.next_cursor
   const pager =
     pages.length > 0 || next ? (
@@ -205,6 +220,8 @@ export function useSave() {
                 url.startsWith("catalog/search") ||
                 url.startsWith("catalog/aliases")
               )
+            if (resource === "documents" || resource === "jobs")
+              return url.startsWith("documents") || url.startsWith("jobs")
             return url.startsWith(resource)
           },
         })

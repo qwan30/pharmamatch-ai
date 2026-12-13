@@ -58,10 +58,12 @@ func (h handler) routes() http.Handler {
 		m.Get(root+"/health/ready", h.endpoint("ready"))
 	}
 	m.Get("/internal/v1/health/ready", h.endpoint("internal"))
+	h.mountWP03Internal(m)
 	m.Route("/api/v1", func(m chi.Router) {
 		for _, route := range tenant.MasterRoutes {
 			m.MethodFunc(route.Method, route.Path, h.endpoint(route.Operation))
 		}
+		h.mountWP03Public(m)
 		m.Get("/me", h.endpoint("getProfile"))
 		m.Get("/organizations", h.endpoint("listOrganizations"))
 		m.Post("/organizations/{id}/select", h.endpoint("selectOrganization"))
@@ -98,14 +100,17 @@ func fail(w http.ResponseWriter, f *tenant.Failure) {
 func (h handler) endpoint(op string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		timeout := 8 * time.Second
-		if op == "finalizeImport" || op == "commitImport" {
+		switch op {
+		case "finalizeImport", "commitImport":
 			timeout = 55 * time.Second
+		case "finalizeDocument":
+			timeout = 30 * time.Second
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		span := trace.SpanFromContext(ctx)
 		span.SetName(op)
-		req := tenant.Request{Operation: op, RequestID: w.Header().Get("X-Request-Id"), TraceID: span.SpanContext().TraceID().String(), Limit: 25}
+		req := tenant.Request{Operation: op, RequestID: w.Header().Get("X-Request-Id"), TraceID: span.SpanContext().TraceID().String(), Traceparent: r.Header.Get("traceparent"), Limit: 25}
 		start := time.Now()
 		result, bad := h.process(ctx, r, &req)
 		status := result.Status

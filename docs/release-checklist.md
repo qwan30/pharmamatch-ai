@@ -1,20 +1,24 @@
 # Release evidence by scenario
 
-WP01 and WP02 use synthetic accounts and real local services. Every row below requires a passing result at the same revision as the code. Pending items block release.
+WP01, WP02, and WP03 use synthetic accounts and real local services. Every row below requires a passing result at the same revision as the code. Pending items block release.
 
 | Scenario | Scope | Evidence |
 |---|---|---|
 | AT-01 | Membership, settings, policy, warehouse and audit isolation | PostgreSQL 16 pgx reuse, foreign and unknown write comparison, independent B read |
 | AT-01, AT-02 | SKU isolation, components, pack hierarchy, identifiers and revision history | WP02 live API, PostgreSQL checks and catalog browser journey |
+| AT-01 (WP03) | Documents, object keys, capability URLs and SSE isolation | `artifacts/wp03/at01-documents-isolation.log`, `artifacts/verify/document-ingestion-ocr/db-invariants.json` (30 FORCE RLS tables, 0 BYPASSRLS) |
 | AT-03 | CSV and XLSX validation and resumable commits | Preview, selected row replay and interruption between committed chunks |
+| AT-06 | Unsupported MIME, zip bomb, malformed/JS PDF, pixel bomb, oversize and duplicate upload | `artifacts/wp03/at06-quarantine-rejections.log` (4 clean + 13 malicious rejected in sandbox with 0 downstream jobs), `artifacts/verify/document-ingestion-ocr/` |
 | AT-16, AT-35 | WP02 comparison and catalog CSV only | Integer VND split preview, stale revision rejection and expiring filtered CSV. Later purchasing and report checks remain pending. |
+| AT-31 | Kill worker before commit and after commit before broker ack | `artifacts/wp03/at31-worker-kill-recovery.log` (real SIGKILL recovery + duplicate dispatch zero-dup check) |
+| AT-32 | Broker message loss after outbox published, expired lease and stale fence rejected | `artifacts/wp03/at32-broker-loss-stale-fence.log` (pre-reconciler 409 STALE_FENCE with 0 writes + broker FLUSHDB/restart redrive) |
 | AT-36 | Revoked A manager, separate Buyer denial | Keycloak browser session, 403, audit and unchanged row |
 | AT-39 and INV-04 | Same and different body creation races | One warehouse and one successful creation event per key |
 | AT-40 | Organization switch and Back | Browser, responses, cache and DOM inspection |
 | INV-06 | VND integers | Overflow and half-up rounding tests |
 | INV-10 | Audit | Append-only and transaction failure checks |
 
-Use [the roadmap](plan/03-work-packages-execution-roadmap.md) for dependencies and [the verification plan](plan/05-verification-and-recheck-loop.md) for release gates. R4 through R7 in the [readiness review](plan/10-plan-recheck.md) require separate resolution.
+Use [the roadmap](plan/03-work-packages-execution-roadmap.md) for dependencies and [the verification plan](plan/05-verification-and-recheck-loop.md) for release gates. R4 through R7 in the [readiness review](plan/10-plan-recheck.md) are resolved locally on `feat/full-release-wp03-wp12`. WP04 through WP12 remain pending.
 
 ## Pending scenarios
 
@@ -22,7 +26,6 @@ Use [the roadmap](plan/03-work-packages-execution-roadmap.md) for dependencies a
 |---|---|---|---|---|
 | AT-04 | XLSX upload with repeated headers, VI money, blank qty, no formula execution | pending_wp | WP04 | WP04 |
 | AT-05 | Native PDF, scanned PDF, mixed PDF, rotated photo routing & evidence anchors | pending_wp | WP04 | WP04 |
-| AT-06 | Unsupported MIME, zip bomb, malformed PDF, oversize, duplicate upload | pending_wp | WP03 | WP03 |
 | AT-07 | Exact verified supplier identifier fast-path without unnecessary embedding/LLM | pending_wp | WP05 | WP05 |
 | AT-08 | Hard negatives (500 vs 650 mg, form, release, pack, component, manufacturer) | pending_wp | WP05 | WP05 |
 | AT-09 | Ambiguous generic / unknown manufacturer or pack routes to NEEDS_REVIEW | pending_wp | WP05 | WP05 |
@@ -47,14 +50,11 @@ Use [the roadmap](plan/03-work-packages-execution-roadmap.md) for dependencies a
 | AT-28 | Copilot ambiguous search/stock/offer query returns grounded links, asks SKU | pending_wp | WP09 | WP09 |
 | AT-29 | Copilot proposal confirm twice, stale offer, expired proposal -> at-most-once draft | pending_wp | WP09 | WP09 |
 | AT-30 | Prompt injection in invoice or chat attempting role change/SQL/approval denied | pending_wp | WP09 | WP09 |
-| AT-31 | Kill worker before commit and after commit before broker ack recovers safely | pending_wp | WP03 | WP03 |
-| AT-32 | Broker message loss after outbox published, expired lease, stale fence rejected | pending_wp | WP03 | WP03 |
 | AT-33 | Provider 429/timeout/schema invalid & budget exhausted bounded fallback/review | pending_wp | WP04 | WP04 |
 | AT-34 | Index rebuild interrupted & generation promotion mismatch preserves old gen | pending_wp | WP05 | WP05 |
 | AT-35 | Report/catalog export escapes malicious spreadsheet formulas & tenant filters | pending_wp | WP10 | WP10 |
 | AT-37 | Backup restore SQL + MinIO objects + rebuild Qdrant + reconcile jobs/stock | pending_wp | WP12 | WP12 |
 | AT-38 | Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly | pending_wp | WP11 | WP11 |
-| AT-01 | Documents, object keys and signed URL isolation | pending_wp | WP03 | WP03 |
 | AT-01 | Vector retrieval isolation | pending_wp | WP05 | WP05 |
 | AT-01 | Purchase order isolation | pending_wp | WP07 | WP07 |
 | AT-01 | Receipt, inventory and invoice isolation | pending_wp | WP08 | WP08 |

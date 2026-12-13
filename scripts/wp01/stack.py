@@ -81,8 +81,10 @@ def health(ready=True):
         "broker",
         "keycloak",
         "ai",
+        "worker-scan",
         "web",
         "core",
+        "dispatcher",
         "qdrant",
         "minio",
     }
@@ -131,7 +133,7 @@ def health(ready=True):
     (OUT / "compose-health.json").write_text(
         json.dumps(report, indent=2), encoding="utf8"
     )
-    print("All nine services healthy. Core readiness tested:", ready)
+    print(len(names), "services healthy. Core readiness tested:", ready)
 
 
 def revision():
@@ -180,7 +182,7 @@ def recovery():
             "SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity",
             capture_output=True,
         )
-        assert count.stdout.strip() == b"24"
+        assert count.stdout.strip() == b"30", count.stdout.strip()
     finally:
         compose(*cmd, "dropdb", "-U", "postgres", probe)
 
@@ -269,6 +271,36 @@ def security():
         cwd=CORE,
         log="security-db.log",
     )
+    sec_wp03 = ROOT / "tests/security/test_wp03_quarantine_and_isolation.py"
+    if sec_wp03.exists():
+        run(
+            "uv",
+            "run",
+            "--frozen",
+            "--project",
+            "services/ai",
+            "pytest",
+            "-v",
+            str(sec_wp03),
+            log="security-wp03.log",
+        )
+
+
+def faults():
+    args = [
+        "uv",
+        "run",
+        "--frozen",
+        "--project",
+        "services/ai",
+        "pytest",
+        "-v",
+        "tests/fault-injection",
+    ]
+    filt = os.getenv("TEST_FILTER", "").strip()
+    if filt:
+        args.extend(["-k", filt])
+    run(*args, log="fault-injection.log")
 
 
 def tests():
@@ -278,6 +310,7 @@ def tests():
         "go",
         "test",
         "-race",
+        "-p=2",
         "-count=1",
         "./...",
         cwd=CORE,
@@ -340,6 +373,7 @@ if __name__ == "__main__":
         "test-foundation",
         "test-catalog",
         "test-security",
+        "test-faults",
         "recovery",
         "health",
     }:
@@ -358,6 +392,7 @@ if __name__ == "__main__":
         "test-foundation": foundation,
         "test-catalog": catalog,
         "test-security": security,
+        "test-faults": faults,
         "test-e2e": lambda: run(*PNPM, "--dir", SKILL, "verify", "--enabled"),
         "recovery": recovery,
         "health": health,

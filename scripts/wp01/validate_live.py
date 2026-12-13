@@ -74,7 +74,11 @@ expected = {
     for path, routes in doc["paths"].items()
     if not path.startswith("/health/")
     for op in routes.values()
-    if (op.get("x-work-package") == "WP02") == wp02
+    if (
+        op.get("x-work-package") == "WP02"
+        if wp02
+        else op.get("x-work-package") in (None, "WP01")
+    )
 }
 assert covered == expected, expected - covered
 print(len(covered), "authenticated Core operations returned matching envelopes")

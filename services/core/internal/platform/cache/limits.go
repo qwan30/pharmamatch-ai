@@ -13,6 +13,7 @@ func New(address string) *Limits {
 }
 func (l *Limits) Close() error                   { return l.client.Close() }
 func (l *Limits) Ready(ctx context.Context) bool { return l.client.Ping(ctx).Err() == nil }
+func (l *Limits) Client() *redis.Client          { return l.client }
 
 var take = redis.NewScript(`
 local n=redis.call('TIME')

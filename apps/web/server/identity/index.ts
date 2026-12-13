@@ -25,9 +25,9 @@ async function serve(req: NextRequest, input?: Action) {
       "FORBIDDEN",
       403,
     )
+    if (session.busy) throw new DomainError("STALE", 409)
+    session.busy = true
   }
-  if (session.busy) throw new DomainError("STALE", 409)
-  session.busy = true
   try {
     if (input?.action === "logout") {
       invalidate(req, cfg)
@@ -35,7 +35,12 @@ async function serve(req: NextRequest, input?: Action) {
       return clearCookie(json({ ...guest, result: {} }), cfg)
     }
     await refresh(cfg, session)
-    if (!input) return json(await view(cfg, session))
+    if (!input) {
+      if (lookup(req, cfg) !== session || session.expires <= Date.now()) return json(guest)
+      const data = await view(cfg, session)
+      if (lookup(req, cfg) !== session || session.expires <= Date.now()) return json(guest)
+      return json(data)
+    }
     const key = req.headers.get("idempotency-key")
     check(key && /^[a-zA-Z0-9._:-]{1,128}$/.test(key), "PRECONDITION", 428)
     if (input.action.startsWith("foundation.")) {
@@ -58,12 +63,14 @@ async function serve(req: NextRequest, input?: Action) {
     return json({ ...(await view(cfg, session)), result: { id } })
   } catch (error) {
     if (error instanceof DomainError && error.code === "SESSION") {
+      const expired = input ? failure(error) : json(guest)
+      if (lookup(req, cfg) !== session) return expired
       invalidate(req, cfg)
-      return clearCookie(input ? failure(error) : json(guest), cfg)
+      return clearCookie(expired, cfg)
     }
     throw error
   } finally {
-    session.busy = false
+    if (input) session.busy = false
   }
 }
 export function serviceView(req: NextRequest): Promise<Response> {

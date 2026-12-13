@@ -63,5 +63,11 @@ export const statuses: Record<
   RUNNING: ["Running", "Đang chạy", "info"],
   EXPIRED: ["Expired", "Hết hạn", "danger"],
   CONFIRMED: ["Confirmed", "Đã xác nhận", "success"],
-  DEAD_LETTER: ["Failed", "Thất bại", "danger"],
+  DEAD_LETTER: ["Dead letter", "Thất bại (DLQ)", "danger"],
+  UPLOADING: ["Uploading", "Đang tải lên", "info"],
+  RETRY_WAIT: ["Waiting to retry", "Chờ thử lại", "warning"],
+  CLEAN: ["Clean", "An toàn", "success"],
+  RETRYABLE_FAILURE: ["Retryable failure", "Lỗi có thể thử lại", "warning"],
+  PERMANENT_FAILURE: ["Permanent failure", "Lỗi vĩnh viễn", "danger"],
+  LEASE_EXPIRED: ["Lease expired", "Hết hạn giữ tác vụ", "warning"],
 }

@@ -1,11 +1,108 @@
+import { randomBytes } from "node:crypto"
 import type { NextRequest } from "next/server"
+import { check, DomainError } from "@/lib/permissions"
 import { configured } from "@/server/identity"
+import { settings } from "@/server/identity/config"
+import { profileForTenant } from "@/server/identity/core"
+import { clearCookie, invalidate, lookup, refresh } from "@/server/identity/session"
 import { revision } from "@/server/store"
-import { isLocal, browserCookie } from "@/server/transport"
+import { browserCookie, failure, isLocal } from "@/server/transport"
+
 export const dynamic = "force-dynamic"
-export function GET(req: NextRequest) {
+
+async function serviceEvents(req: NextRequest) {
+  const cfg = settings(req)
+  const login = lookup(req, cfg)
+  check(login && login.tenant, "SESSION", 401)
+  const tenant = login.tenant
+  const upstreamAbort = new AbortController()
+  const onAbort = () => upstreamAbort.abort()
+  req.signal.addEventListener("abort", onAbort, { once: true })
+
+  try {
+    await refresh(cfg, login)
+    check(lookup(req, cfg) === login && login.tenant === tenant, "SESSION", 401)
+
+    const headers = new Headers({
+      authorization: "Bearer " + login.access,
+      "x-organization-id": tenant,
+      "x-request-id": cfg.requestId,
+      traceparent: "00-" + cfg.traceId + "-" + randomBytes(8).toString("hex") + "-01",
+      accept: "text/event-stream",
+    })
+    const lastEventId = req.headers.get("last-event-id")
+    if (lastEventId && /^[^\r\n]{1,160}$/.test(lastEventId)) headers.set("last-event-id", lastEventId)
+
+    const response = await fetch(cfg.api + "/api/v1/events", {
+      method: "GET",
+      headers,
+      redirect: "error",
+      cache: "no-store",
+      signal: upstreamAbort.signal,
+    })
+    if (response.status === 401) throw new DomainError("SESSION", 401)
+    if (response.status === 403) {
+      await profileForTenant(cfg, login)
+      throw new DomainError("FORBIDDEN", 403)
+    }
+    check(response.ok && response.body, "UNAVAILABLE", 503)
+
+    const reader = response.body.getReader()
+    const stream = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (lookup(req, cfg) !== login || login.tenant !== tenant) {
+          upstreamAbort.abort()
+          await reader.cancel().catch(() => {})
+          controller.close()
+          return
+        }
+        try {
+          const { done, value } = await reader.read()
+          if (done) {
+            req.signal.removeEventListener("abort", onAbort)
+            controller.close()
+            return
+          }
+          controller.enqueue(value)
+        } catch {
+          req.signal.removeEventListener("abort", onAbort)
+          controller.close()
+        }
+      },
+      async cancel() {
+        req.signal.removeEventListener("abort", onAbort)
+        upstreamAbort.abort()
+        await reader.cancel().catch(() => {})
+      },
+    })
+
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "private, no-store",
+        "X-Accel-Buffering": "no",
+        Vary: "Cookie",
+      },
+    })
+  } catch (error) {
+    req.signal.removeEventListener("abort", onAbort)
+    upstreamAbort.abort()
+    if (error instanceof DomainError && error.code === "SESSION") {
+      const expired = failure(new DomainError("SESSION", 401))
+      if (lookup(req, cfg) !== login) return expired
+      invalidate(req, cfg)
+      return clearCookie(expired, cfg)
+    }
+    throw error
+  }
+}
+
+export async function GET(req: NextRequest) {
+  if (configured()) return serviceEvents(req).catch(failure)
+
   const id = req.cookies.get(browserCookie)?.value
-  if (configured() || !id || !isLocal(req)) return new Response(null, { status: 401 })
+  if (!id || !isLocal(req)) return new Response(null, { status: 401 })
   let timer: ReturnType<typeof setTimeout>
   let count = 0
   const emitter = new ReadableStream({

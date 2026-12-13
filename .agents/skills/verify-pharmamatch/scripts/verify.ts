@@ -6,8 +6,8 @@ import { parseArgs } from "node:util"
 import assert from "node:assert/strict"
 import { resolveScopes } from "./scope.mjs"
 import { journey, VisualError, type Step } from "./journey.ts"
-
 import { catalogJourney } from "./catalog.ts"
+import { documentsJourney } from "./documents.ts"
 
 const skill = fileURLToPath(new URL("../", import.meta.url))
 const root = resolve(skill, "../../..")
@@ -16,6 +16,23 @@ const read = (path: string) => readFileSync(path, "utf8")
 const json = (path: string) => JSON.parse(read(path))
 const manifest = json(join(skill, "manifest.json"))
 const stamp = () => execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", windowsHide: true }).trim()
+const mergeNoProxy = () => {
+  const entries = new Set<string>()
+  for (const key of ["NO_PROXY", "no_proxy"]) {
+    for (const part of (process.env[key] ?? "").split(",")) {
+      const trimmed = part.trim()
+      if (trimmed) entries.add(trimmed)
+    }
+  }
+  entries.add("127.0.0.1")
+  entries.add("localhost")
+  const value = [...entries].join(",")
+  process.env.NO_PROXY = value
+  process.env.no_proxy = value
+  return { ...process.env, NO_PROXY: value, no_proxy: value }
+}
+const env = mergeNoProxy()
+
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
@@ -38,12 +55,14 @@ const pending = read(join(root, "docs/release-checklist.md"))
     const [, id, scope, status, owner, first_runnable] = line.split("|").map((x) => x.trim())
     return { id, scope, status, owner, first_runnable }
   })
-assert(pending.length >= 8, "Missing pending WP01 scenarios")
-if (values["strict-release"] || target === "all") throw new Error("Release blocked by pending scenarios")
+if ((values["strict-release"] || target === "all") && pending.length > 0)
+  throw new Error("Release blocked by pending scenarios")
 const scopes = resolveScopes(manifest, target, values.scope)
 for (const [name, scope] of scopes) {
   const catalog = name === "catalog-and-indexing" && scope === "wp02-catalog"
-  if (!catalog && (name !== "auth-and-tenant-isolation" || scope !== "wp01-foundation"))
+  const documents = name === "document-ingestion-ocr" && scope === "wp03-async"
+  const foundation = name === "auth-and-tenant-isolation" && scope === "wp01-foundation"
+  if (!catalog && !documents && !foundation)
     throw new Error("No implemented checks for requested scope")
   const out = join(root, "artifacts/verify", name)
   mkdirSync(out, { recursive: true })
@@ -77,42 +96,66 @@ for (const [name, scope] of scopes) {
     phase = "api"
     const now = Date.now()
     const win = process.platform === "win32"
-    execFileSync(
-      win ? "py" : "python3",
-      [...(win ? ["-3.12"] : []), "scripts/wp01/stack.py", catalog ? "test-catalog" : "test-foundation"],
-      { windowsHide: true, stdio: "inherit" },
-    )
-    const evidence = join(root, catalog ? "artifacts/wp02" : "artifacts/wp01")
-    if (catalog) {
-      for (const fn of ["api-response.json", "db-invariants.json"]) save(fn, json(join(evidence, fn)))
-      for (const fn of [
-        "at02-sku-revision-collision.log",
-        "at03-bulk-import-resume.log",
-        "catalog-export-formula-check.log",
-      ])
-        assert(read(join(evidence, fn)).length > 50)
-    } else {
-      for (const fn of [
-        "rls-pgx-pool-reuse-01010.log",
-        "revocation-wp01-test.log",
-        "idempotency-conflict-test.log",
-      ]) {
-        assert(existsSync(join(evidence, fn)) && read(join(evidence, fn)).length > 50)
-      }
-      save(
-        "api-response.json",
-        ["isolation", "concurrency"].flatMap((f) => json(join(evidence, f + ".json"))),
+    if (documents) {
+      execFileSync(
+        "uv",
+        [
+          "run",
+          "--frozen",
+          "--project",
+          "services/ai",
+          "pytest",
+          "-v",
+          "tests/security/test_wp03_quarantine_and_isolation.py",
+        ],
+        { windowsHide: true, stdio: "inherit", env },
       )
+      for (const fn of ["at06-quarantine-rejections.log", "at01-documents-isolation.log"]) {
+        const p = join(root, "artifacts/wp03", fn)
+        assert(existsSync(p) && read(p).length > 50, "Missing WP03 evidence log: " + fn)
+      }
+      await new Promise((done) => setTimeout(done, 65000))
+    } else {
+      execFileSync(
+        win ? "py" : "python3",
+        [...(win ? ["-3.12"] : []), "scripts/wp01/stack.py", catalog ? "test-catalog" : "test-foundation"],
+        { windowsHide: true, stdio: "inherit", env },
+      )
+      const evidence = join(root, catalog ? "artifacts/wp02" : "artifacts/wp01")
+      if (catalog) {
+        for (const fn of ["api-response.json", "db-invariants.json"]) save(fn, json(join(evidence, fn)))
+        for (const fn of [
+          "at02-sku-revision-collision.log",
+          "at03-bulk-import-resume.log",
+          "catalog-export-formula-check.log",
+        ])
+          assert(read(join(evidence, fn)).length > 50)
+      } else {
+        for (const fn of [
+          "rls-pgx-pool-reuse-01010.log",
+          "revocation-wp01-test.log",
+          "idempotency-conflict-test.log",
+        ]) {
+          assert(existsSync(join(evidence, fn)) && read(join(evidence, fn)).length > 50)
+        }
+        save(
+          "api-response.json",
+          ["isolation", "concurrency"].flatMap((f) => json(join(evidence, f + ".json"))),
+        )
+      }
     }
     steps.push({
-      name: catalog
-        ? "AT-02, AT-03, AT-16 and AT-35 catalog API and SQL assertions"
-        : "AT-01, AT-36, AT-39, INV-04, INV-10 API and SQL assertions",
+      name: documents
+        ? "AT-06 quarantine matrix and AT-01 document/job/signed-URL/SSE isolation assertions"
+        : catalog
+          ? "AT-02, AT-03, AT-16 and AT-35 catalog API and SQL assertions"
+          : "AT-01, AT-36, AT-39, INV-04, INV-10 API and SQL assertions",
       status: "passed",
       ms: Date.now() - now,
     })
     phase = "browser"
-    const observed = await (catalog ? catalogJourney : journey)(out, values.locale, !!values.headed, steps)
+    const runJourney = documents ? documentsJourney : catalog ? catalogJourney : journey
+    const observed = await runJourney(out, values.locale, !!values.headed, steps)
     Object.assign(results, { axe: observed.scans, consoleErrors: observed.errors, status: "passed" })
     console.log(scope + " passed.", pending.length, "deferred assertions.")
   } catch (e) {

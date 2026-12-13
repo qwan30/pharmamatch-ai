@@ -1,11 +1,13 @@
 {
   "enabled_features": [
     "auth-and-tenant-isolation",
-    "catalog-and-indexing"
+    "catalog-and-indexing",
+    "document-ingestion-ocr"
   ],
   "scopes": {
     "auth-and-tenant-isolation": "wp01-foundation",
-    "catalog-and-indexing": "wp02-catalog"
+    "catalog-and-indexing": "wp02-catalog",
+    "document-ingestion-ocr": "wp03-async"
   },
   "full_ready": false
 }

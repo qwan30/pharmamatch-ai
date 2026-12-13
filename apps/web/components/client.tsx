@@ -21,6 +21,8 @@ import Approvals from "@/features/approvals"
 
 const Records = dynamic(() => import("@/features/records"))
 const Catalog = dynamic(() => import("./catalog"))
+const Documents = dynamic(() => import("./documents"))
+const Operations = dynamic(() => import("./operations"))
 const Purchasing = dynamic(() => import("@/features/purchasing"))
 const Insights = dynamic(() => import("@/features/insights"))
 const Settings = dynamic(() => import("@/features/settings"))
@@ -149,6 +151,36 @@ function Provider() {
     }
     return () => events.close()
   }, [actor, session, w, locale, switching])
+  useEffect(() => {
+    if (!session || session.demo || !actor || !activeTenantId || switching) return
+    const events = new EventSource("/api/events")
+    const handleEvent = (raw: string) => {
+      try {
+        const parsed = JSON.parse(raw) as { tenant_id?: string; event_type?: string }
+        if (parsed.tenant_id && parsed.tenant_id !== activeTenantId) return
+        void queryClient.invalidateQueries({
+          queryKey: tenantQueryKey(activeTenantId, "master"),
+          predicate: ({ queryKey }) => {
+            const url = String(queryKey.at(-1))
+            return url.startsWith("documents") || url.startsWith("jobs")
+          },
+        })
+      } catch {
+        return
+      }
+    }
+    const listener = (e: MessageEvent) => handleEvent(String(e.data ?? ""))
+    events.onmessage = listener
+    for (const type of [
+      "document.upload.finalized.v1",
+      "document.scan.passed.v1",
+      "document.scan.rejected.v1",
+      "job.dead_lettered.v1",
+    ]) {
+      events.addEventListener(type, listener)
+    }
+    return () => events.close()
+  }, [actor, session, activeTenantId, switching, queryClient])
   const flash = toast && (
     <div role={toast.error ? "alert" : "status"} className="toast">
       {toast.message}
@@ -409,6 +441,14 @@ function Provider() {
         <Shell>
           <Catalog key={w.id + path} />
         </Shell>
+      ) : !session.demo && /^\/documents(\/|$)/.test(path) ? (
+        <Shell>
+          <Documents key={w.id + path} />
+        </Shell>
+      ) : !session.demo && /^\/operations\/jobs(\/|$)/.test(path) ? (
+        <Shell>
+          <Operations key={w.id + path} />
+        </Shell>
       ) : !session.demo ? (
         <main className="page-content" data-query-scope={keyForWorkspace[1]}>
           <div className="between">
@@ -421,6 +461,16 @@ function Provider() {
               {w.permissions?.includes("catalog.read") && (
                 <Button asChild>
                   <Link href="/catalog">{t("Products & SKUs", "Sản phẩm & SKU")}</Link>
+                </Button>
+              )}
+              {(w.permissions?.includes("document.read") || w.permissions?.includes("document.upload")) && (
+                <Button variant="outline" asChild>
+                  <Link href="/documents">{t("Documents", "Chứng từ")}</Link>
+                </Button>
+              )}
+              {(w.permissions?.includes("job.inspect") || w.permissions?.includes("job.retry")) && (
+                <Button variant="outline" asChild>
+                  <Link href="/operations/jobs">{t("Processing jobs", "Tác vụ xử lý")}</Link>
                 </Button>
               )}
               <Button variant="outline" onClick={() => router.push("/select-organization")}>

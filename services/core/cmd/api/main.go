@@ -12,8 +12,10 @@ import (
 	"os"
 	"os/signal"
 	"pharmamatch/core/internal/auth"
+	"pharmamatch/core/internal/events"
 	"pharmamatch/core/internal/platform/cache"
 	"pharmamatch/core/internal/platform/db"
+	"pharmamatch/core/internal/storage"
 	"pharmamatch/core/internal/tenant"
 	"strings"
 	"syscall"
@@ -69,7 +71,30 @@ func run() error {
 	}()
 	otel.SetTracerProvider(provider)
 	otel.SetTextMapPropagator(propagation.TraceContext{})
-	api := handler{service: &tenant.Service{Store: store, CursorKey: []byte(key)}, issuer: issuer, auth: auth.New(issuer, secret), limits: limits}
+	s3Client := storage.NewClient(storage.Config{
+		Endpoint:  envOr("MINIO_ENDPOINT", "http://minio:9000"),
+		AccessKey: firstNonEmpty(os.Getenv("MINIO_ACCESS_KEY"), os.Getenv("MINIO_ROOT_USER")),
+		SecretKey: firstNonEmpty(os.Getenv("MINIO_SECRET_KEY"), os.Getenv("MINIO_ROOT_PASSWORD")),
+		Bucket:    envOr("MINIO_BUCKET", "pharmamatch"),
+		Region:    envOr("MINIO_REGION", "us-east-1"),
+	})
+	capSecret := firstNonEmpty(os.Getenv("PM_CAPABILITY_KEY"), key)
+	signer := storage.NewSigner([]byte(capSecret))
+	publicOrigin := envOr("PHARMAMATCH_CORE_ORIGIN", "http://127.0.0.1:8181")
+	hub := events.NewHub(limits.Client())
+	api := handler{
+		service: &tenant.Service{
+			Store:        store,
+			CursorKey:    []byte(key),
+			Storage:      s3Client,
+			Signer:       signer,
+			PublicOrigin: publicOrigin,
+			Hub:          hub,
+		},
+		issuer: issuer,
+		auth:   auth.New(issuer, secret),
+		limits: limits,
+	}
 	server := &http.Server{Addr: ":8181", Handler: otelhttp.NewHandler(api.routes(), "core"), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
 	errs := make(chan error, 1)
 	go func() { errs <- server.ListenAndServe() }()
@@ -81,4 +106,20 @@ func run() error {
 		defer stop()
 		return server.Shutdown(wait)
 	}
+}
+
+func envOr(name, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
 }

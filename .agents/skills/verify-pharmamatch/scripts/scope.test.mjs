@@ -2,13 +2,30 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { resolveScopes } from "./scope.mjs"
 
-const feature="auth-and-tenant-isolation"
-const manifest={enabled_features:[feature],scopes:{[feature]:"wp01-foundation"},full_ready:false}
-test("named partial and enabled scopes agree",()=>{
-  const expected=[[feature,"wp01-foundation"]]
-  for(const name of [feature,"--enabled"]) assert.deepEqual(resolveScopes(manifest,name),expected)
-  assert.throws(()=>resolveScopes(manifest,feature,"full"))
-  assert.throws(()=>resolveScopes(manifest,"all"))
-  assert.throws(()=>resolveScopes(manifest,"catalog-and-indexing"))
-  assert.throws(()=>resolveScopes({...manifest,full_ready:true},"all"))
+const f1 = "auth-and-tenant-isolation"
+const f2 = "catalog-and-indexing"
+const f3 = "document-ingestion-ocr"
+const manifest = {
+  enabled_features: [f1, f2, f3],
+  scopes: {
+    [f1]: "wp01-foundation",
+    [f2]: "wp02-catalog",
+    [f3]: "wp03-async",
+  },
+  full_ready: false,
+}
+
+test("named partial and enabled scopes agree through WP03", () => {
+  assert.deepEqual(resolveScopes(manifest, "--enabled"), [
+    [f1, "wp01-foundation"],
+    [f2, "wp02-catalog"],
+    [f3, "wp03-async"],
+  ])
+  assert.deepEqual(resolveScopes(manifest, f3), [[f3, "wp03-async"]])
+  assert.deepEqual(resolveScopes(manifest, f3, "wp03-async"), [[f3, "wp03-async"]])
+  assert.throws(() => resolveScopes(manifest, f3, "full"))
+  assert.throws(() => resolveScopes(manifest, f1, "full"))
+  assert.throws(() => resolveScopes(manifest, "all"))
+  assert.throws(() => resolveScopes(manifest, "entity-resolution-review"))
+  assert.throws(() => resolveScopes({ ...manifest, full_ready: true }, "all"))
 })

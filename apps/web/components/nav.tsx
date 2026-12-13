@@ -89,10 +89,11 @@ const groups: [string, string, Entry[]][] = [
 const settings: Entry = ["settings", "Settings", "Cài đặt", Settings2]
 export const entries = [...groups.flatMap((g) => g[2]), settings]
 export function servicePage(key: string, permissions?: string[]) {
-  return (
-    key === "settings" ||
-    (["catalog", "suppliers", "offers"].includes(key) && !!permissions?.includes("catalog.read"))
-  )
+  if (key === "settings") return true
+  if (["catalog", "suppliers", "offers"].includes(key)) return !!permissions?.includes("catalog.read")
+  if (key === "documents") return !!(permissions?.includes("document.read") || permissions?.includes("document.upload"))
+  if (key === "operations/jobs") return !!(permissions?.includes("job.inspect") || permissions?.includes("job.retry"))
+  return false
 }
 export function useQueueCounts() {
   const { w } = useApp()
@@ -227,7 +228,21 @@ export function Sidebar({
   return (
     <div className="rail">
       <div className="rail-head">
-        <Link href={session.demo ? "/dashboard" : "/catalog"} onClick={onClose} aria-label="PharmaMatch AI">
+        <Link
+          href={
+            session.demo
+              ? "/dashboard"
+              : w.permissions?.includes("catalog.read")
+                ? "/catalog"
+                : w.permissions?.includes("document.read") || w.permissions?.includes("document.upload")
+                  ? "/documents"
+                  : w.permissions?.includes("job.inspect") || w.permissions?.includes("job.retry")
+                    ? "/operations/jobs"
+                    : "/settings"
+          }
+          onClick={onClose}
+          aria-label="PharmaMatch AI"
+        >
           <Brand />
         </Link>
         {toggle && (

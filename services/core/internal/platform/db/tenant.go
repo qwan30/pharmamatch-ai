@@ -58,6 +58,21 @@ func Permissions(roles []string) []string {
 	if admin || slices.Contains(roles, "Buyer") {
 		result = append(result, "supplier.write", "offer.write")
 	}
+	for _, role := range roles {
+		if slices.Contains([]string{"Admin", "Buyer", "Reviewer", "Finance", "Warehouse"}, role) {
+			result = append(result, "document.upload", "document.read")
+			break
+		}
+	}
+	if !slices.Contains(result, "document.read") && slices.Contains(roles, "Auditor") {
+		result = append(result, "document.read")
+	}
+	if admin || slices.Contains(roles, "Auditor") {
+		result = append(result, "job.inspect")
+	}
+	if admin {
+		result = append(result, "job.retry")
+	}
 	return result
 }
 
@@ -137,6 +152,51 @@ func (s *Store) Provision(ctx context.Context, user Identity, id string, fn Oper
 		}
 	}
 	return ErrDenied
+}
+
+func (s *Store) DueTenants(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, "SELECT tenant_id::text FROM pm_due_tenants()")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) JobTenant(ctx context.Context, jobID string) (string, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, "SELECT pm_job_tenant($1::uuid)::text", jobID).Scan(&id)
+	if err != nil {
+		return "", err
+	}
+	if id == "" {
+		return "", pgx.ErrNoRows
+	}
+	return id, nil
+}
+
+func (s *Store) DocumentTenant(ctx context.Context, docID string) (string, error) {
+	var id string
+	err := s.pool.QueryRow(ctx, "SELECT pm_document_tenant($1::uuid)::text", docID).Scan(&id)
+	if err != nil {
+		return "", err
+	}
+	if id == "" {
+		return "", pgx.ErrNoRows
+	}
+	return id, nil
+}
+
+func (s *Store) InSystemTenant(ctx context.Context, tenantID string, fn Operation) error {
+	return s.scoped(ctx, tenantID, fn)
 }
 
 func (s *Store) scoped(ctx context.Context, id string, fn Operation) error {

@@ -3,3 +3,29 @@
 //   sqlc v1.31.1
 
 package queries
+
+import (
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type OutboxEvent struct {
+	ID               string
+	TenantID         string
+	EventID          string
+	AggregateType    string
+	AggregateID      string
+	AggregateVersion int64
+	EventType        string
+	SchemaVersion    int32
+	JobID            pgtype.UUID
+	Queue            pgtype.Text
+	Payload          []byte
+	Traceparent      string
+	Status           string
+	AvailableAt      pgtype.Timestamptz
+	ClaimOwner       pgtype.Text
+	ClaimUntil       pgtype.Timestamptz
+	PublishAttempts  int32
+	PublishedAt      pgtype.Timestamptz
+	CreatedAt        pgtype.Timestamptz
+}

@@ -11,27 +11,33 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"net/url"
+	"pharmamatch/core/internal/events"
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
 	q "pharmamatch/core/internal/platform/db/queries"
+	"pharmamatch/core/internal/storage"
 	"slices"
 	"strconv"
 	"strings"
 )
 
 type Service struct {
-	Store     *db.Store
-	CursorKey []byte
+	Store        *db.Store
+	CursorKey    []byte
+	Storage      *storage.Client
+	Signer       *storage.Signer
+	PublicOrigin string
+	Hub          *events.Hub
 }
 type Request struct {
-	User                                                   db.Identity
-	MappingID                                              string
-	Revision                                               int64
-	Filters                                                url.Values
-	Operation, Tenant, ID, Key, RequestID, TraceID, Cursor string
-	Version                                                int64
-	Limit                                                  int32
-	Body                                                   json.RawMessage
+	User                                                                db.Identity
+	MappingID                                                           string
+	Revision                                                            int64
+	Filters                                                             url.Values
+	Operation, Tenant, ID, Key, RequestID, TraceID, Traceparent, Cursor string
+	Version                                                             int64
+	Limit                                                               int32
+	Body                                                                json.RawMessage
 }
 type Meta struct {
 	RequestID string  `json:"request_id"`
@@ -111,6 +117,7 @@ func (s *Service) Execute(ctx context.Context, r Request) (Result, *Failure) {
 	}
 	var out Result
 	var denied *Failure
+	var emitted []events.Event
 	logDenial := func(tx *db.TenantTx, reason string) error {
 		if r.ID == "" {
 			return logEvent(ctx, tx, r, "denied", r.Tenant, max(r.Version, 1), reason)
@@ -124,7 +131,7 @@ func (s *Service) Execute(ctx context.Context, r Request) (Result, *Failure) {
 	perform := func(tx *db.TenantTx) error {
 		var err error
 		if r.Key != "" {
-			out, err = mutate(ctx, tx, r)
+			out, emitted, err = s.mutate(ctx, tx, r)
 		} else {
 			out, err = s.read(ctx, tx, r)
 		}
@@ -162,6 +169,11 @@ func (s *Service) Execute(ctx context.Context, r Request) (Result, *Failure) {
 	if denied == nil && r.Operation == "createExport" {
 		s.export(r, out)
 	}
+	if denied == nil && s.Hub != nil {
+		for _, ev := range emitted {
+			s.Hub.Publish(ctx, ev)
+		}
+	}
 	return out, denied
 }
 func logEvent(ctx context.Context, t *db.TenantTx, r Request, action, id string, version int64, reason string) error {
@@ -185,54 +197,55 @@ func logEvent(ctx context.Context, t *db.TenantTx, r Request, action, id string,
 	}
 	return t.Queries().Record(ctx, q.RecordParams{TenantID: t.ID(), ActorID: r.User.ID, Action: action, Entity: entity, EntityID: id, Version: version, Reason: reason, Diff: diff, RequestID: r.RequestID, TraceID: r.TraceID})
 }
-func mutate(ctx context.Context, t *db.TenantTx, r Request) (Result, error) {
+func (s *Service) mutate(ctx context.Context, t *db.TenantTx, r Request) (Result, []events.Event, error) {
 	scope := q.RecallParams{TenantID: t.ID(), ActorID: r.User.ID, Route: r.Operation + "/" + r.ID, Key: r.Key}
 	if r.MappingID != "" {
 		scope.Route += "/" + r.MappingID
 	}
 	x := t.Queries()
 	if err := x.LockKey(ctx, scope.TenantID+scope.ActorID+scope.Route+scope.Key); err != nil {
-		return Result{}, err
+		return Result{}, nil, err
 	}
 	if err := x.ForgetExpired(ctx, q.ForgetExpiredParams(scope)); err != nil {
-		return Result{}, err
+		return Result{}, nil, err
 	}
 	digest := sha256.Sum256(append([]byte(strconv.FormatInt(r.Version, 10)+":"), r.Body...))
 	old, err := x.Recall(ctx, scope)
 	if err == nil {
 		if !hmac.Equal(old.RequestHash, digest[:]) {
-			return Result{}, Problem("IDEMPOTENCY_CONFLICT", 409)
+			return Result{}, nil, Problem("IDEMPOTENCY_CONFLICT", 409)
 		}
 		var replay struct {
 			Meta Meta `json:"meta"`
 		}
 		if err = json.Unmarshal(old.Response, &replay); err != nil {
-			return Result{}, err
+			return Result{}, nil, err
 		}
-		return Result{Status: int(old.Status), Replay: old.Response, Meta: replay.Meta}, nil
+		return Result{Status: int(old.Status), Replay: old.Response, Meta: replay.Meta}, nil, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return Result{}, err
+		return Result{}, nil, err
 	}
 	var item []byte
+	var emitted []events.Event
 	var resource struct {
 		ID      string
 		Version int64
 	}
 	route, master := Master(r.Operation)
 	if master {
-		v, e := r.master(ctx, t, "")
+		v, evs, e := r.master(ctx, t, "", s)
 		if e != nil {
-			return Result{}, e
+			return Result{}, nil, e
 		}
-		item, resource.ID, resource.Version = v.Data, v.ID, v.Version
+		item, resource.ID, resource.Version, emitted = v.Data, v.ID, v.Version, evs
 	} else {
 		item, err = change(ctx, t, r)
 		if err != nil {
-			return Result{}, err
+			return Result{}, nil, err
 		}
 		if err = json.Unmarshal(item, &resource); err != nil {
-			return Result{}, err
+			return Result{}, nil, err
 		}
 	}
 	if resource.Version == 0 {
@@ -242,14 +255,14 @@ func mutate(ctx context.Context, t *db.TenantTx, r Request) (Result, error) {
 	if r.Operation == "editMember" {
 		var state struct{ Active bool }
 		if err = json.Unmarshal(item, &state); err != nil {
-			return Result{}, err
+			return Result{}, nil, err
 		}
 		if !state.Active {
 			action = "revokeMember"
 		}
 	}
 	if err = logEvent(ctx, t, r, action, resource.ID, resource.Version, "Authorized "+action); err != nil {
-		return Result{}, err
+		return Result{}, nil, err
 	}
 	result := NewResult(r, json.RawMessage(item), resource.Version)
 	if master {
@@ -259,10 +272,10 @@ func mutate(ctx context.Context, t *db.TenantTx, r Request) (Result, error) {
 	}
 	wire, err := json.Marshal(result)
 	if err != nil {
-		return Result{}, err
+		return Result{}, nil, err
 	}
 	err = x.Remember(ctx, q.RememberParams{TenantID: t.ID(), ActorID: r.User.ID, Route: scope.Route, Key: r.Key, RequestHash: digest[:], Response: wire, Status: int32(result.Status)})
-	return result, err
+	return result, emitted, err
 }
 func (s *Service) sign(r Request, id string) string {
 	h := hmac.New(sha256.New, s.CursorKey)
@@ -336,7 +349,7 @@ func (s *Service) read(ctx context.Context, t *db.TenantTx, r Request) (Result, 
 		return Result{}, bad
 	}
 	if _, ok := Master(r.Operation); ok {
-		v, e := r.master(ctx, t, after)
+		v, _, e := r.master(ctx, t, after, s)
 		if e != nil {
 			return Result{}, e
 		}

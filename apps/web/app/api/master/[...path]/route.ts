@@ -23,6 +23,11 @@ const transitions = [
   "catalog/imports/:id/finalize",
   "catalog/imports/:id/commit",
   "suppliers/:id/mappings/:id/verify",
+  "documents/:id/finalize",
+  "documents/:id/cancel",
+  "documents/:id/retry",
+  "jobs/:id/retry",
+  "jobs/:id/cancel",
 ]
 const reads = [
   ...lists,
@@ -32,11 +37,18 @@ const reads = [
   "catalog/exports/:id",
   "catalog/skus/:id/revisions",
   "catalog/skus/:id/revisions/:revision",
+  "documents",
+  "documents/:id",
+  "documents/:id/preview-url",
+  "jobs",
+  "jobs/:id",
 ]
-const creates = [...lists, "catalog/imports", "catalog/exports", "offers/compare"]
+const creates = [...lists, "catalog/imports", "catalog/exports", "offers/compare", "documents/upload-url"]
 const filters: Record<string, string[]> = {
   "catalog/aliases": ["skuId"],
   offers: ["skuId", "supplierId"],
+  documents: ["status", "declaredType", "supplierId", "q"],
+  jobs: ["state", "stage", "entityId"],
   "catalog/skus": [
     "q",
     "brand",
@@ -75,7 +87,7 @@ async function handle(req: NextRequest) {
     .map((part) => {
       if (z.uuid().safeParse(part).success) return ":id"
       if (/^[1-9]\d{0,8}$/.test(part)) return ":revision"
-      check(/^[a-z]+$/.test(part), "NOT_FOUND", 404)
+      check(/^[a-z]+(?:-[a-z]+)*$/.test(part), "NOT_FOUND", 404)
       return part
     })
     .join("/")

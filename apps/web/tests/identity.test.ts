@@ -506,6 +506,45 @@ it("expires a revoked catalog session without treating ordinary denials as sign-
   }
 })
 
+it("allows overlapping read-only workspace views without 409 and returns guest if logged out mid-flight", async () => {
+  const initial = await authenticate()
+  const { session } = await (await serviceView(request("/api/workspace", initial))).json()
+  const select = await serviceAction(
+    request("/api/workspace", initial, {
+      origin: base,
+      "x-csrf-token": session.csrf,
+      "x-tenant": "",
+      "idempotency-key": randomUUID(),
+    }),
+    { action: "select", payload: { id: org } },
+  )
+  const cookie = cookieFrom(select)
+  const [first, second] = await Promise.all([
+    serviceView(request("/api/workspace", cookie)),
+    serviceView(request("/api/workspace", cookie)),
+  ])
+  expect(first.status).toBe(200)
+  expect(second.status).toBe(200)
+  const [bodyA, bodyB] = await Promise.all([first.json(), second.json()])
+  expect(bodyA.session.tenant).toBe(org)
+  expect(bodyB.session.tenant).toBe(org)
+
+  const [inFlight, loggedOut] = await Promise.all([
+    serviceView(request("/api/workspace", cookie)),
+    serviceAction(
+      request("/api/workspace", cookie, {
+        origin: base,
+        "x-csrf-token": bodyA.session.csrf,
+        "x-tenant": org,
+      }),
+      { action: "logout", payload: {} },
+    ),
+  ])
+  expect(loggedOut.status).toBe(200)
+  expect(inFlight.status).toBe(200)
+  expect((await inFlight.json()).session.actor).toBeNull()
+})
+
 if (process.env.PM_IDENTITY_BUILD_TEST === "1") {
   it("signs in through compiled Next routes, edits and blocks the first revoked write in Chrome", async () => {
     const { chromium } = await import("@playwright/test")
