@@ -18,20 +18,60 @@ STORE = ROOT / ".local/data"
 
 
 def source_operation(args):
-    registry = load_registry()
+    mode = os.getenv("DP_SOURCE_MODE", "synthetic").strip().lower()
+    registry = load_registry(mode=mode)
     if args.cmd == "source" and args.action == "list":
         return {key: v.status for key, v in registry.items()}
     source = registry.get(args.source)
     if not source:
         raise ValueError("unknown source")
     if args.cmd == "source":
-        authorize(source, "local_process")
+        authorize(source, "local_process", mode=mode)
         return {"source_id": source.source_id, "registry_version": source.registry_version}
     if args.cmd == "intake":
+        if mode == "real":
+            from .acquisition.http_fetcher import default_real_store, ingest_manual_export
+            from .normalization.real_public import normalize_real_receipts
+
+            dest = default_real_store()
+            export_dir = args.file if args.file.is_dir() else args.file.parent
+            receipts = ingest_manual_export(source, export_dir=export_dir, dest_dir=dest)
+            norm = normalize_real_receipts(
+                receipts,
+                store_dir=dest,
+                silver_out_path=dest / "silver" / f"{source.source_id}.parquet",
+            )
+            return {"receipts": receipts, "normalized": norm}
         return intake(source, args.file, STORE, source_url=args.source_url).model_dump(mode="json")
     plan = plan_acquisition(source, args.interval)
     if args.execute:
-        raise PermissionError("network acquisition disabled; use intake with an approved fixture")
+        if mode != "real":
+            raise PermissionError(
+                "network acquisition disabled; use intake with an approved fixture"
+            )
+        from .acquisition.http_fetcher import (
+            default_real_store,
+            fetch_public_http,
+            store_real_artifact,
+        )
+        from .normalization.real_public import normalize_real_receipts
+
+        dest = default_real_store()
+        payload, mime, fmt, resolved_url = fetch_public_http(source)
+        receipt = store_real_artifact(
+            source,
+            payload=payload,
+            mime=mime,
+            fmt=fmt,
+            source_url=resolved_url,
+            dest_dir=dest,
+        )
+        norm = normalize_real_receipts(
+            [receipt],
+            store_dir=dest,
+            silver_out_path=dest / "silver" / f"{source.source_id}.parquet",
+        )
+        return {"receipt": receipt, "normalized": norm}
     return plan
 
 

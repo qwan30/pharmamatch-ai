@@ -106,6 +106,8 @@ export const statuses: Record<
   DISPATCH_PENDING: ["Dispatch pending", "Đang chờ gửi", "warning"],
   INVALIDATED: ["Invalidated", "Đã hủy hiệu lực", "danger"],
   QUARANTINE: ["Quarantine", "Cách ly", "warning"],
+  REJECTED_AT_DOCK: ["Rejected at dock", "Từ chối tại kho", "danger"],
+  NOT_ELIGIBLE: ["Not eligible", "Chưa đủ điều kiện", "warning"],
   DAMAGED: ["Damaged", "Hư hỏng", "danger"],
   RECONCILED: ["Reconciled", "Đã đối soát", "success"],
   READY_FOR_ACCEPTANCE: ["Ready for acceptance", "Sẵn sàng chấp nhận", "success"],

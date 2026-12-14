@@ -57,6 +57,7 @@ function Provider() {
   const login = path === "/login" || path === "/invite"
   const queryClient = useQueryClient()
   const [lang, setLang] = useState<"en" | "vi" | undefined>()
+  const [orgQuery, setOrgQuery] = useState("")
   const [switching, hide] = useState(false)
   const [pending, busy] = useState(false)
   const lock = useRef(false)
@@ -103,7 +104,13 @@ function Provider() {
     localStorage.setItem("pm-language", l)
   }
   const title = entries.find(([key]) => path === "/" + key || path.startsWith("/" + key + "/"))
-  const pageTitle = title ? t(title[1], title[2]) : t("Workspace", "Không gian làm việc")
+  const fallbackTitle =
+    path === "/select-organization"
+      ? t("Select organization", "Chọn tổ chức")
+      : path === "/receiving" || path.startsWith("/receiving/")
+        ? t("Goods receipts", "Phiếu nhập kho")
+        : t("Workspace", "Không gian làm việc")
+  const pageTitle = title ? t(title[1], title[2]) : fallbackTitle
   useEffect(() => {
     document.documentElement.lang = locale
     document.title = pageTitle + " · PharmaMatch AI"
@@ -450,25 +457,50 @@ function Provider() {
         },
       }}
     >
-      {path === "/select-organization" || (!session.demo && !session.tenant) ? (
-        <main className="auth-page">
-          <div className="panel stack auth-box">
-            <Brand />
-            <h1>{t("Select organization", "Chọn tổ chức")}</h1>
-            <p className="muted">{actor.name}</p>
-            {session.orgs.map((org) => (
-              <Button key={org.id} variant="outline" onClick={() => switchTenant(org.id)}>
-                {org.name}
-                {w.id === org.id && <Badge tone="success">{t("Current", "Hiện tại")}</Badge>}
+      {path === "/select-organization" || (!session.demo && !session.tenant) ? (() => {
+        const qOrg = orgQuery.trim().toLowerCase()
+        const filteredOrgs = qOrg
+          ? session.orgs.filter((org) => org.name.toLowerCase().includes(qOrg) || org.id.toLowerCase().includes(qOrg))
+          : session.orgs
+        return (
+          <main className="auth-page">
+            <div className="panel stack auth-box">
+              <Brand />
+              <h1>{t("Select organization", "Chọn tổ chức")}</h1>
+              <p className="muted">{actor.name}</p>
+              {session.orgs.length > 6 && (
+                <div className="stack">
+                  <input
+                    type="search"
+                    aria-label={t("Filter organizations", "Lọc tổ chức")}
+                    placeholder={t("Search organization…", "Tìm tổ chức…")}
+                    value={orgQuery}
+                    onChange={(e) => setOrgQuery(e.target.value)}
+                  />
+                  <small className="muted">
+                    {filteredOrgs.length} / {session.orgs.length} {t("organizations", "tổ chức")}
+                  </small>
+                </div>
+              )}
+              <div className="auth-org-list">
+                {filteredOrgs.map((org) => (
+                  <Button key={org.id} variant="outline" onClick={() => switchTenant(org.id)}>
+                    {org.name}
+                    {w.id === org.id && <Badge tone="success">{t("Current", "Hiện tại")}</Badge>}
+                  </Button>
+                ))}
+                {!filteredOrgs.length && (
+                  <p className="muted small">{t("No organizations match.", "Không tìm thấy tổ chức phù hợp.")}</p>
+                )}
+              </div>
+              {session.demo && hasRole(actor, "Admin") && <CreateOrganization />}
+              <Button variant="ghost" onClick={logout}>
+                {t("Sign out", "Đăng xuất")}
               </Button>
-            ))}
-            {session.demo && hasRole(actor, "Admin") && <CreateOrganization />}
-            <Button variant="ghost" onClick={logout}>
-              {t("Sign out", "Đăng xuất")}
-            </Button>
-          </div>
-        </main>
-      ) : !session.demo && /^\/(catalog|suppliers|offers)(\/|$)/.test(path) ? (
+            </div>
+          </main>
+        )
+      })() : !session.demo && /^\/(catalog|suppliers|offers)(\/|$)/.test(path) ? (
         <Shell>
           <Catalog key={w.id + path} />
         </Shell>
@@ -501,83 +533,9 @@ function Provider() {
           <Copilot key={w.id + path} />
         </Shell>
       ) : !session.demo ? (
-        <main className="page-content" data-query-scope={keyForWorkspace[1]}>
-          <div className="between">
-            <div className="row">
-              <Brand />
-              <Badge tone="warning">{t("Simulation", "Mô phỏng")}</Badge>
-              <strong>{w.name}</strong>
-            </div>
-            <div className="row">
-              {w.permissions?.includes("catalog.read") && (
-                <Button asChild>
-                  <Link href="/catalog">{t("Products & SKUs", "Sản phẩm & SKU")}</Link>
-                </Button>
-              )}
-              {(w.permissions?.includes("document.read") || w.permissions?.includes("document.upload")) && (
-                <Button variant="outline" asChild>
-                  <Link href="/documents">{t("Documents", "Chứng từ")}</Link>
-                </Button>
-              )}
-              {(w.permissions?.includes("review.read") ||
-                w.permissions?.includes("review.decide") ||
-                w.permissions?.includes("review.apply")) && (
-                <Button variant="outline" asChild>
-                  <Link href="/review">{t("Review queue", "Cần xem xét")}</Link>
-                </Button>
-              )}
-              {(actor.roles.some((r) => ["Admin", "Buyer", "Approver", "Finance", "Warehouse", "Auditor"].includes(r)) ||
-                w.permissions?.some((p) => p.startsWith("procurement.") || p.startsWith("po."))) && (
-                <>
-                  <Button variant="outline" asChild>
-                    <Link href="/purchase-requests">{t("Purchase requests", "Yêu cầu mua")}</Link>
-                  </Button>
-                  <Button variant="outline" asChild>
-                    <Link href="/purchase-orders">{t("Purchase orders", "Đơn mua hàng")}</Link>
-                  </Button>
-                </>
-              )}
-              {(actor.roles.some((r) => ["Admin", "Approver"].includes(r)) ||
-                w.permissions?.some((p) => p === "po.approve" || p === "procurement.approve")) && (
-                <Button variant="outline" asChild>
-                  <Link href="/approvals">{t("Approvals", "Phê duyệt")}</Link>
-                </Button>
-              )}
-              {(actor.roles.some((r) => ["Admin", "Warehouse", "Buyer", "Approver", "Finance", "Auditor"].includes(r)) ||
-                w.permissions?.some((p) => p.startsWith("receiving.") || p.startsWith("inventory."))) && (
-                <>
-                  <Button variant="outline" asChild>
-                    <Link href="/receipts">{t("Receipts", "Phiếu nhập")}</Link>
-                  </Button>
-                  <Button variant="outline" asChild>
-                    <Link href="/inventory">{t("Inventory", "Tồn kho")}</Link>
-                  </Button>
-                </>
-              )}
-              {(actor.roles.some((r) => ["Admin", "Finance", "Buyer", "Auditor"].includes(r)) ||
-                w.permissions?.some((p) => p.startsWith("invoice."))) && (
-                <Button variant="outline" asChild>
-                  <Link href="/invoices">{t("Invoices", "Hóa đơn")}</Link>
-                </Button>
-              )}
-              {(w.permissions?.includes("job.inspect") || w.permissions?.includes("job.retry")) && (
-                <Button variant="outline" asChild>
-                  <Link href="/operations/jobs">{t("Processing jobs", "Tác vụ xử lý")}</Link>
-                </Button>
-              )}
-              <Button variant="outline" onClick={() => router.push("/select-organization")}>
-                {t("Switch organization", "Chuyển tổ chức")}
-              </Button>
-              <Button variant="ghost" onClick={() => setLocale(locale === "en" ? "vi" : "en")}>
-                {t("Tiếng Việt", "English")}
-              </Button>
-              <Button variant="outline" onClick={logout}>
-                {t("Sign out", "Đăng xuất")}
-              </Button>
-            </div>
-          </div>
+        <Shell>
           <Foundation key={w.id} />
-        </main>
+        </Shell>
       ) : (
         <Shell>
           {known && allowed(actor, path) ? (

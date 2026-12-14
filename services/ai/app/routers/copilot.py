@@ -21,6 +21,7 @@ from app.routers.tasks import (
 from pharmamatch.clients.core_internal import DEFAULT_CORE_INTERNAL_URL
 from pharmamatch.copilot.graph import TOOL_NAMES, run_turn
 from pharmamatch.observability import observe
+from pharmamatch.providers.config import AIRuntimeConfig
 from pharmamatch.security.workload_auth import WorkloadAuthError, verify_workload_token
 
 router = APIRouter()
@@ -63,8 +64,13 @@ async def run_copilot(payload: RunCopilotTurnInput, request: Request) -> JSONRes
         return error(403, "FORBIDDEN", "Core workload required")
     if not IDEMPOTENCY_KEY_RE.fullmatch(request.headers.get("idempotency-key", "")):
         return error(428, "IDEMPOTENCY_REQUIRED", "Idempotency key required")
-    if os.getenv("MODEL_MODE", "stub") != "stub":
-        return error(503, "UNAVAILABLE", "Local copilot runtime requires stub mode")
+    cfg = AIRuntimeConfig.from_env()
+    if missing := cfg.missing_requirements("copilot"):
+        return error(
+            503,
+            "UNAVAILABLE",
+            f"Copilot runtime unavailable ({', '.join(missing[:3])})",
+        )
     allowed = frozenset(payload.allowedTools)
     if not allowed <= TOOL_NAMES:
         return error(422, "VALIDATION_ERROR", "Unknown tool scope")

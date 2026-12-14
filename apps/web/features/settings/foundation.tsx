@@ -54,12 +54,20 @@ export function Foundation() {
   return (
     <>
       <div className="between">
-        <Tabs items={items} value={tab} onChange={(name) => void load(name)} />
-        {can("org.manage") && (
-          <Button variant="outline" onClick={() => edit({ kind: "organization" })}>
-            {t("Create organization", "Tạo tổ chức")}
+        <div className="row">
+          <strong>{w.name}</strong>
+          <Tabs items={items} value={tab} onChange={(name) => void load(name)} />
+        </div>
+        <div className="row">
+          <Button variant="outline" onClick={() => go("/select-organization")}>
+            {t("Switch organization", "Chuyển tổ chức")}
           </Button>
-        )}
+          {can("org.manage") && (
+            <Button variant="outline" onClick={() => edit({ kind: "organization" })}>
+              {t("Create organization", "Tạo tổ chức")}
+            </Button>
+          )}
+        </div>
       </div>
       {tab === "warehouse" ? (
         <Settings />

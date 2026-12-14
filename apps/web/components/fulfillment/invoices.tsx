@@ -12,6 +12,7 @@ import type {
 } from "@/lib/core.generated"
 import { useApp } from "@/lib/app"
 import { formatVnd } from "@/lib/design/money"
+import { statuses } from "@/lib/labels"
 import { Badge, Button, Empty, Modal, PageHeader, Status, Tabs } from "@/components/ui"
 import { Results, useDirectory, useList, useResource, useSave } from "@/components/catalog/api"
 import { Back, Confirm, Grid } from "@/components/catalog/shared"
@@ -45,7 +46,7 @@ export function InvoicesInbox() {
 
       <div role="status" className="notice warning row">
         <AlertTriangle size={16} aria-hidden="true" />
-        <strong>{NO_PAYMENT_NOTICE}</strong>
+        <strong>{t(NO_PAYMENT_NOTICE, "Khởi tạo thanh toán: đã tắt (mô phỏng cục bộ)")}</strong>
       </div>
 
       <Tabs

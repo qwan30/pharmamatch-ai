@@ -33,6 +33,14 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.proc-summary-band .ap-inset {
+  padding: 16px;
+  min-height: 156px;
+}
+.proc-summary-band .ap-value {
+  justify-content: space-between;
+  gap: 12px;
+}
 .proc-card {
   padding: 16px;
   border: 1px solid var(--border);
@@ -46,6 +54,10 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--muted);
+}
+.proc-steps {
+  margin: 0;
+  padding: 11px 14px;
 }
 .proc-mono {
   font-family: var(--font-mono, ui-monospace, monospace);

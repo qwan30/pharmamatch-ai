@@ -1,0 +1,30 @@
+profile: real-dev
+model_mode: real
+calibrated_auto_enabled: false
+ocr:
+  provider: host-paddleocr-bridge
+  det_model: PP-OCRv5_server_det
+  rec_model: PP-OCRv5_server_rec
+  max_side_px: 800
+extraction:
+  primary_provider: deepseek
+  primary_model: deepseek-chat
+  fallback_provider: gemini
+  fallback_model: gemini-2.5-flash
+  max_repair_attempts: 1
+retrieval:
+  embedding_provider: siliconflow
+  embedding_model: BAAI/bge-m3
+  embedding_dim: 1024
+  rerank_provider: siliconflow
+  rerank_model: BAAI/bge-reranker-v2-m3
+copilot:
+  provider: deepseek
+  model: deepseek-chat
+  max_tool_calls: 6
+  max_steps: 3
+targets:
+  at38_extract_docs_min: 30
+  at38_match_rows_min: 100
+  false_auto_match_rate_max: 0.0
+  schema_valid_rate_min: 1.0
