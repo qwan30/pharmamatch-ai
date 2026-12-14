@@ -196,7 +196,7 @@
       "post": {
         "operationId": "dispatchAiJob",
         "summary": "dispatch Durable Job to Celery Broker",
-        "description": "Scoped workload credential (jobs.dispatch). Enqueues an allowlisted Celery task on the dedicated Redis broker with stable task_id correlation.",
+        "description": "Scoped workload credential (jobs.dispatch). Enqueues DOCUMENT_SCAN, DOCUMENT_EXTRACT, MATCH_ROWS or CATALOG_INDEX_REBUILD with stable task_id correlation. Other stages return 422 UNSUPPORTED_STAGE before enqueue.",
         "parameters": [
           {
             "name": "X-Request-Id",
@@ -878,7 +878,8 @@
               }
             }
           }
-        }
+        },
+        "x-work-package": "WP09"
       }
     }
   },

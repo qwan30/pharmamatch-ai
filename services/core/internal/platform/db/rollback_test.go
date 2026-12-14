@@ -41,7 +41,7 @@ func TestAllWritesRollBack(t *testing.T) {
 		if e = queries.Remember(ctx, q.RememberParams{TenantID: org, ActorID: user.ID, Route: "rollback", Key: key, RequestHash: []byte(key), Response: []byte("{}"), Status: 200}); e != nil {
 			return e
 		}
-		if e = queries.Record(ctx, q.RecordParams{TenantID: org, ActorID: user.ID, Action: "editWarehouse", Entity: "warehouse", EntityID: wh, Version: before + 1, Reason: "probe", Diff: []byte("{}"), RequestID: key, TraceID: key}); e != nil {
+		if e = tx.RecordAudit(ctx, q.RecordParams{TenantID: org, ActorID: user.ID, Action: "editWarehouse", Entity: "warehouse", EntityID: wh, Version: before + 1, Reason: "probe", Diff: []byte("{}"), RequestID: key, TraceID: key}); e != nil {
 			return e
 		}
 		return failed
@@ -62,5 +62,71 @@ func TestAllWritesRollBack(t *testing.T) {
 	}, denied)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestToolDenialAccounting(t *testing.T) {
+	dsn := os.Getenv("INTEGRATION_URL")
+	if dsn == "" {
+		t.Skip("requires make test-integration")
+	}
+	ctx := context.Background()
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	const org = "11111111-1111-4111-8111-111111111111"
+	user := Identity{ID: "10000000-0000-4000-8000-000000000002", Grants: []Grant{{ID: org, Active: true}}}
+	initial := AuditFailures()
+	var rejected error
+	err = store.InTenant(ctx, user, org, "org.manage", true, func(tx *TenantTx) error {
+		counts := func() (map[string]int64, error) {
+			rows, err := tx.Queries().OperationsEvents(ctx)
+			values := map[string]int64{}
+			for _, r := range rows {
+				if r.Family == "tool" {
+					values[r.Category] += r.Samples
+				}
+			}
+			return values, err
+		}
+		before, err := counts()
+		if err != nil {
+			return err
+		}
+		event := q.RecordParams{TenantID: org, ActorID: user.ID, Entity: "copilot_turn", EntityID: uuid.NewString(), Version: 1, Diff: []byte("{}"), TraceID: uuid.NewString()}
+		for _, reason := range []string{"TOOL_SCOPE", "ROLE_CHANGED", "MEMBERSHIP_CHANGED", "private reason", "DENIED"} {
+			event.RequestID = uuid.NewString()
+			event.Action = "denyCopilotTool"
+			if reason == "DENIED" {
+				event.Action = "runCopilotTool"
+			}
+			event.Reason = reason
+			if err := tx.RecordAudit(ctx, event); err != nil {
+				return err
+			}
+		}
+		after, err := counts()
+		if err != nil {
+			return err
+		}
+		for _, reason := range []string{"TOOL_SCOPE", "ROLE_CHANGED", "MEMBERSHIP_CHANGED", "other"} {
+			if after[reason]-before[reason] != 1 {
+				t.Errorf("incorrect count for %s", reason)
+			}
+		}
+		if after["private reason"] != 0 || after["DENIED"] != 0 || after["denied"] != before["denied"] {
+			t.Error("unbounded label or duplicate denial")
+		}
+		event.Diff = []byte("{")
+		rejected = tx.RecordAudit(ctx, event)
+		if rejected == nil {
+			return errors.New("invalid audit entry accepted")
+		}
+		return rejected
+	}, func(*TenantTx) error { return ErrDenied })
+	if rejected == nil || !errors.Is(err, rejected) || AuditFailures() != initial+1 {
+		t.Fatalf("expected a single failed audit and rollback, got %v", err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/pressly/goose/v3"
 	"log"
 	"os"
+	"time"
 )
 
 func main() {
@@ -30,7 +31,27 @@ func run() error {
 			log.Print("database close failed")
 		}
 	}()
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	lock, e := conn.Conn(ctx)
+	if e != nil {
+		return e
+	}
+	defer func() {
+		if err := lock.Close(); err != nil {
+			log.Print("migration session close failed")
+		}
+	}()
+	if _, e = lock.ExecContext(ctx, "SELECT pg_advisory_lock(1347240263)"); e != nil {
+		return fmt.Errorf("migration lock: %w", e)
+	}
+	defer func() {
+		release, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		if _, err := lock.ExecContext(release, "SELECT pg_advisory_unlock(1347240263)"); err != nil {
+			log.Print("migration lock release failed")
+		}
+	}()
 	_, e = conn.ExecContext(ctx, `DO $$ BEGIN
  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='pharmamatch_app') THEN CREATE ROLE pharmamatch_app NOLOGIN NOINHERIT NOBYPASSRLS; END IF;
  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='pharmamatch_login') THEN CREATE ROLE pharmamatch_login LOGIN NOINHERIT NOBYPASSRLS; END IF;
@@ -56,12 +77,12 @@ func run() error {
 		if e = conn.QueryRowContext(ctx, "select current_database()").Scan(&name); e != nil || name != "wp01_disposable" {
 			return fmt.Errorf("recovery requires isolated empty test database")
 		}
-		if e = goose.Up(conn, dir); e != nil {
+		if e = goose.UpContext(ctx, conn, dir); e != nil {
 			return e
 		}
-		if e = goose.Down(conn, dir); e != nil {
+		if e = goose.DownContext(ctx, conn, dir); e != nil {
 			return e
 		}
 	}
-	return goose.Up(conn, dir)
+	return goose.UpContext(ctx, conn, dir)
 }

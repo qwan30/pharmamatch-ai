@@ -392,7 +392,7 @@ WHERE t.tenant_id = m.tenant_id AND t.id = m.thread_id AND t.deleted_at IS NULL
   AND m.id = $3 AND m.actor_id = $4
   AND m.state = 'RUNNING'
   AND ($1 = 'FAILED' OR m.deadline > clock_timestamp())
-RETURNING m.id
+RETURNING m.version
 `
 
 type FinishCopilotTurnParams struct {
@@ -402,16 +402,16 @@ type FinishCopilotTurnParams struct {
 	ActorID string
 }
 
-func (q *Queries) FinishCopilotTurn(ctx context.Context, arg FinishCopilotTurnParams) (string, error) {
+func (q *Queries) FinishCopilotTurn(ctx context.Context, arg FinishCopilotTurnParams) (int64, error) {
 	row := q.db.QueryRow(ctx, finishCopilotTurn,
 		arg.State,
 		arg.Event,
 		arg.TurnID,
 		arg.ActorID,
 	)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	var version int64
+	err := row.Scan(&version)
+	return version, err
 }
 
 const getCopilotDraftPreview = `-- name: GetCopilotDraftPreview :one
@@ -543,7 +543,7 @@ func (q *Queries) GetCopilotThread(ctx context.Context, arg GetCopilotThreadPara
 
 const getCurrentCopilotOffer = `-- name: GetCurrentCopilotOffer :one
 SELECT o.id AS offer_id, r.id AS revision_id, r.price_vnd_per_order_pack, r.tax_bps,
-       r.discount_vnd, r.shipping_vnd, r.moq, r.available_qty_snapshot, p.sku_code
+       r.discount_vnd, r.shipping_vnd, r.moq, r.available_qty_snapshot, p.sku_code, s.name AS supplier_name
 FROM offer_revisions r
 JOIN supplier_offers o ON o.tenant_id = r.tenant_id AND o.id = r.offer_id AND o.current_revision_id = r.id
 JOIN suppliers s ON s.tenant_id = o.tenant_id AND s.id = o.supplier_id
@@ -554,6 +554,7 @@ WHERE r.id = $1 AND o.supplier_id = $2
   AND p.status = 'ACTIVE' AND o.status = 'ACTIVE' AND s.status = 'ACTIVE'
   AND sr.order_unit = r.order_unit AND sr.base_units_per_order_pack = r.base_units_per_order_pack
   AND (clock_timestamp() AT TIME ZONE 'UTC')::date BETWEEN r.valid_from AND r.valid_to
+FOR SHARE OF o, s, p
 `
 
 type GetCurrentCopilotOfferParams struct {
@@ -573,6 +574,7 @@ type GetCurrentCopilotOfferRow struct {
 	Moq                  int32
 	AvailableQtySnapshot pgtype.Int4
 	SkuCode              string
+	SupplierName         string
 }
 
 func (q *Queries) GetCurrentCopilotOffer(ctx context.Context, arg GetCurrentCopilotOfferParams) (GetCurrentCopilotOfferRow, error) {
@@ -593,6 +595,7 @@ func (q *Queries) GetCurrentCopilotOffer(ctx context.Context, arg GetCurrentCopi
 		&i.Moq,
 		&i.AvailableQtySnapshot,
 		&i.SkuCode,
+		&i.SupplierName,
 	)
 	return i, err
 }

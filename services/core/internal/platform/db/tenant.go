@@ -9,7 +9,28 @@ import (
 	"log/slog"
 	"pharmamatch/core/internal/platform/db/queries"
 	"slices"
+	"sync/atomic"
 )
+
+var failedAudits atomic.Uint64
+
+func AuditFailures() uint64 { return failedAudits.Load() }
+
+func (t *TenantTx) RecordAudit(ctx context.Context, event queries.RecordParams) error {
+	err := t.Queries().Record(ctx, event)
+	if err != nil {
+		failedAudits.Add(1)
+	}
+	return err
+}
+
+func (t *TenantTx) RecordSystemAudit(ctx context.Context, event queries.RecordSystemAuditParams) error {
+	err := t.Queries().RecordSystemAudit(ctx, event)
+	if err != nil {
+		failedAudits.Add(1)
+	}
+	return err
+}
 
 type Store struct{ pool *pgxpool.Pool }
 
@@ -47,7 +68,7 @@ func Permissions(roles []string) []string {
 	}
 	admin := slices.Contains(roles, "Admin")
 	if admin {
-		result = append(result, "org.manage", "member.manage")
+		result = append(result, "org.manage", "member.manage", "evaluation.manage")
 	}
 	if admin || slices.Contains(roles, "Auditor") {
 		result = append(result, "audit.read", "report.ai.read")

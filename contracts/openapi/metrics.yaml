@@ -1,0 +1,38 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PharmaMatch internal Prometheus scrape",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://keycloak:9191",
+      "description": "Dedicated private Core listener in the local Compose network"
+    }
+  ],
+  "paths": {
+    "/metrics": {
+      "get": {
+        "operationId": "scrapeCoreMetrics",
+        "x-work-package": "WP12",
+        "summary": "Read aggregate counters, histogram and tenant-scoped operational gauges",
+        "description": "Internal monitoring network only. No route on the user-facing API or web proxy.",
+        "responses": {
+          "200": {
+            "description": "Prometheus text format, without tenant labels",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A complete database snapshot is unavailable"
+          }
+        }
+      }
+    }
+  }
+}

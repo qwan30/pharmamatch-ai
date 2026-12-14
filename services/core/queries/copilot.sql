@@ -136,7 +136,7 @@ WHERE t.tenant_id = m.tenant_id AND t.id = m.thread_id AND t.deleted_at IS NULL
   AND m.id = sqlc.arg(turn_id) AND m.actor_id = sqlc.arg(actor_id)
   AND m.state = 'RUNNING'
   AND (sqlc.arg(state) = 'FAILED' OR m.deadline > clock_timestamp())
-RETURNING m.id;
+RETURNING m.version;
 
 -- name: CreateCopilotProposal :one
 INSERT INTO action_proposals (
@@ -146,7 +146,7 @@ RETURNING id, thread_id, version, state, preview, purchase_order_id, expires_at;
 
 -- name: GetCurrentCopilotOffer :one
 SELECT o.id AS offer_id, r.id AS revision_id, r.price_vnd_per_order_pack, r.tax_bps,
-       r.discount_vnd, r.shipping_vnd, r.moq, r.available_qty_snapshot, p.sku_code
+       r.discount_vnd, r.shipping_vnd, r.moq, r.available_qty_snapshot, p.sku_code, s.name AS supplier_name
 FROM offer_revisions r
 JOIN supplier_offers o ON o.tenant_id = r.tenant_id AND o.id = r.offer_id AND o.current_revision_id = r.id
 JOIN suppliers s ON s.tenant_id = o.tenant_id AND s.id = o.supplier_id
@@ -156,7 +156,8 @@ WHERE r.id = sqlc.arg(revision_id) AND o.supplier_id = sqlc.arg(supplier_id)
   AND o.sku_id = sqlc.arg(sku_id) AND r.sku_revision_id = sqlc.arg(sku_revision_id)
   AND p.status = 'ACTIVE' AND o.status = 'ACTIVE' AND s.status = 'ACTIVE'
   AND sr.order_unit = r.order_unit AND sr.base_units_per_order_pack = r.base_units_per_order_pack
-  AND (clock_timestamp() AT TIME ZONE 'UTC')::date BETWEEN r.valid_from AND r.valid_to;
+  AND (clock_timestamp() AT TIME ZONE 'UTC')::date BETWEEN r.valid_from AND r.valid_to
+FOR SHARE OF o, s, p;
 
 -- name: ChangeCopilotProposal :one
 UPDATE action_proposals

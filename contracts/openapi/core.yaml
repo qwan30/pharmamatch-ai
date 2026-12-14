@@ -2260,9 +2260,27 @@
     "/audit-events": {
       "get": {
         "operationId": "listAudit",
-        "summary": "list Audit",
+        "summary": "List the most recent audit events first, ordered by descending creation time and ID",
         "description": "audit.read",
         "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive literal search across request, trace, entity, record and actor identifiers.",
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "Exact action name.",
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            }
+          },
           {
             "name": "X-Request-Id",
             "in": "header",
@@ -17570,7 +17588,8 @@
               }
             }
           }
-        }
+        },
+        "x-work-package": "WP09"
       },
       "post": {
         "operationId": "createCopilotThread",
@@ -17691,7 +17710,8 @@
               }
             }
           }
-        }
+        },
+        "x-work-package": "WP09"
       }
     },
     "/copilot/threads/{threadId}": {
@@ -17804,7 +17824,8 @@
               }
             }
           }
-        }
+        },
+        "x-work-package": "WP09"
       },
       "delete": {
         "operationId": "deleteCopilotThread",
@@ -17943,7 +17964,8 @@
               }
             }
           }
-        }
+        },
+        "x-work-package": "WP09"
       }
     },
     "/copilot/threads/{threadId}/messages": {
@@ -18075,7 +18097,8 @@
               }
             }
           }
-        }
+        },
+        "x-work-package": "WP09"
       }
     },
     "/copilot/threads/{threadId}/turns/{turnId}/events": {
@@ -18193,7 +18216,8 @@
               }
             }
           }
-        }
+        },
+        "x-work-package": "WP09"
       }
     },
     "/copilot/threads/{threadId}/turns/{turnId}/cancel": {
@@ -18343,7 +18367,8 @@
               }
             }
           }
-        }
+        },
+        "x-work-package": "WP09"
       }
     },
     "/copilot/proposals/{proposalId}": {
@@ -18456,7 +18481,8 @@
               }
             }
           }
-        }
+        },
+        "x-work-package": "WP09"
       }
     },
     "/copilot/proposals/{proposalId}/confirm": {
@@ -18597,7 +18623,8 @@
               }
             }
           }
-        }
+        },
+        "x-work-package": "WP09"
       }
     },
     "/copilot/proposals/{proposalId}/cancel": {
@@ -18738,10 +18765,11 @@
               }
             }
           }
-        }
+        },
+        "x-work-package": "WP09"
       }
     },
-    "/reports/exports": {
+    "/exports": {
       "get": {
         "operationId": "listReportExports",
         "summary": "listReportExports",
@@ -18865,7 +18893,8 @@
               }
             }
           }
-        }
+        },
+        "x-work-package": "WP10"
       },
       "post": {
         "operationId": "createReportExport",
@@ -18987,10 +19016,10 @@
             }
           }
         },
-        "x-work-package": "WP02"
+        "x-work-package": "WP10"
       }
     },
-    "/reports/exports/{id}": {
+    "/exports/{id}": {
       "get": {
         "operationId": "getReportExport",
         "summary": "getReportExport",
@@ -19101,10 +19130,10 @@
             }
           }
         },
-        "x-work-package": "WP02"
+        "x-work-package": "WP10"
       }
     },
-    "/reports/exports/{id}/download-url": {
+    "/exports/{id}/download-url": {
       "get": {
         "operationId": "getReportExportDownload",
         "summary": "getReportExportDownload",
@@ -19215,7 +19244,7 @@
             }
           }
         },
-        "x-work-package": "WP02"
+        "x-work-package": "WP10"
       }
     },
     "/reports/download/{token}": {
@@ -19324,7 +19353,371 @@
             }
           }
         },
-        "x-work-package": "WP03"
+        "x-work-package": "WP10"
+      }
+    },
+    "/eval-runs": {
+      "get": {
+        "operationId": "listEvalRuns",
+        "summary": "listEvalRuns",
+        "description": "evaluation.manage",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EvalRun"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP11"
+      },
+      "post": {
+        "operationId": "createEvalRun",
+        "summary": "createEvalRun",
+        "description": "evaluation.manage",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalRunInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EvalRun"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP11"
+      }
+    },
+    "/eval-runs/{id}": {
+      "get": {
+        "operationId": "getEvalRun",
+        "summary": "getEvalRun",
+        "description": "evaluation.manage",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EvalRun"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP11"
       }
     }
   },
@@ -25342,6 +25735,7 @@
       },
       "CreatePurchaseOrderInput": {
         "type": "object",
+        "description": "Direct drafts have no source allocations. Use a sourcing plan commit or a confirmed linked draft for purchase request lines. Unreserved source references return 409 SOURCE_ALLOCATION_REQUIRED.",
         "additionalProperties": false,
         "properties": {
           "supplierId": {
@@ -25386,6 +25780,7 @@
       },
       "UpdatePurchaseOrderInput": {
         "type": "object",
+        "description": "A sourced order retains its warehouse, line identities, ordering packs and selected offer revisions. Cancel the unfulfilled draft and reallocate to change them.",
         "additionalProperties": false,
         "properties": {
           "warehouseId": {
@@ -28055,6 +28450,10 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "sourceRequestLineId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "skuId": {
             "type": "string",
             "format": "uuid"
@@ -28110,6 +28509,20 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "sourceRequestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceRequestVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "supplierName": {
+            "type": "string"
+          },
+          "warehouseName": {
+            "type": "string"
+          },
           "supplierId": {
             "type": "string",
             "format": "uuid"
@@ -28326,6 +28739,93 @@
           "createdAt",
           "expiresAt"
         ]
+      },
+      "EvalRunInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "datasetSha256",
+          "configSha256",
+          "commitSha",
+          "manifestSha256"
+        ],
+        "properties": {
+          "datasetSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "configSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "commitSha": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}$"
+          },
+          "manifestSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      },
+      "EvalRun": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "version",
+          "state",
+          "createdAt",
+          "datasetSha256",
+          "configSha256",
+          "commitSha",
+          "manifestSha256"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "RECORDED"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "datasetSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "configSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "commitSha": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{40}$"
+          },
+          "manifestSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "manifest": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
       }
     }
   }

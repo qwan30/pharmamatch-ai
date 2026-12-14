@@ -446,6 +446,16 @@ type CopilotToolResult struct {
 	Warnings   []string            `json:"warnings"`
 	Truncated  bool                `json:"truncated"`
 }
+type EvalResultInput struct {
+	TenantId string `json:"tenantId"`
+	RunId    string `json:"runId"`
+	Manifest string `json:"manifest"`
+}
+type EvalReceipt struct {
+	Id             string `json:"id"`
+	Version        int64  `json:"version"`
+	ManifestSha256 string `json:"manifestSha256"`
+}
 type Client struct {
 	Base string
 	HTTP *http.Client
@@ -742,6 +752,27 @@ func (c Client) PromoteCatalogIndexGeneration(ctx context.Context, generationId 
 func (c Client) RunCopilotTool(ctx context.Context, toolName string, body CopilotToolInput, headers http.Header, query url.Values) (*http.Response, error) {
 	path := "/internal/v1/copilot/tools/{toolName}"
 	path = strings.Replace(path, "{toolName}", url.PathEscape(toolName), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RecordEvalResult(ctx context.Context, body EvalResultInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/internal/v1/eval-results"
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}

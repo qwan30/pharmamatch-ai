@@ -432,6 +432,16 @@ export type CopilotToolResult = {
   warnings: Array<string>
   truncated: boolean
 }
+export type EvalResultInput = {
+  tenantId: string
+  runId: string
+  manifest: string
+}
+export type EvalReceipt = {
+  id: string
+  version: number
+  manifestSha256: string
+}
 export class Client {
   constructor(private base: string) {}
   internalready(options:Options={}) {
@@ -531,6 +541,13 @@ export class Client {
   }
   runCopilotTool(toolName:string, body:CopilotToolInput, options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/internal/v1/copilot/tools/${encodeURIComponent(toolName)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  recordEvalResult(body:EvalResultInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/internal/v1/eval-results`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     headers.set("Content-Type","application/json")

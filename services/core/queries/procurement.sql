@@ -84,6 +84,24 @@ SET allocated_packs = allocated_packs + $1,
     updated_at = clock_timestamp()
 WHERE id = $2;
 
+-- name: ReleaseSupplierPlanAllocations :execrows
+UPDATE purchase_request_lines AS l
+SET allocated_packs = l.allocated_packs - a.packs, updated_at = clock_timestamp()
+FROM (
+ SELECT tenant_id, request_line_id, SUM(allocated_packs)::int AS packs
+ FROM sourcing_allocations
+ WHERE plan_id = sqlc.arg(plan_id)::uuid AND supplier_id = sqlc.arg(supplier_id)::uuid
+ GROUP BY tenant_id, request_line_id
+) AS a
+WHERE l.tenant_id = a.tenant_id AND l.id = a.request_line_id AND l.request_id = sqlc.arg(request_id)::uuid;
+
+-- name: CancelEmptySourcingPlan :exec
+UPDATE sourcing_plans AS p SET status = 'CANCELLED'
+WHERE p.id = sqlc.arg(plan_id)::uuid AND NOT EXISTS (
+ SELECT 1 FROM purchase_orders AS po
+ WHERE po.tenant_id = p.tenant_id AND po.source_plan_id = p.id AND po.status <> 'CANCELLED'
+);
+
 -- name: UpdatePurchaseRequestStatus :one
 UPDATE purchase_requests
 SET status = $1,

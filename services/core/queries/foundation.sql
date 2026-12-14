@@ -18,7 +18,11 @@ SELECT jsonb_build_object('id', id, 'version', version, 'actorId',actor_id,'enti
       WHEN action='compareOffers' THEN 'sku'
       ELSE entity END,
  'action',action,'reason',reason,'diff',diff,'requestId',request_id,'traceId',trace_id,'createdAt',created_at)::jsonb AS item FROM audit_events
-WHERE id > sqlc.arg(after_id)::uuid ORDER BY id LIMIT sqlc.arg(page_size)::int;
+WHERE (sqlc.arg(after_id)::uuid = '00000000-0000-0000-0000-000000000000'::uuid
+   OR (created_at, id) < (SELECT prev.created_at, prev.id FROM audit_events prev WHERE prev.id = sqlc.arg(after_id)::uuid))
+  AND (sqlc.arg(action_filter)::text = '' OR action = sqlc.arg(action_filter)::text)
+  AND (sqlc.arg(search)::text = '' OR strpos(lower(concat_ws(' ', request_id, trace_id, entity, entity_id, actor_id)), lower(sqlc.arg(search)::text)) > 0)
+ORDER BY created_at DESC, id DESC LIMIT sqlc.arg(page_size)::int;
 
 -- name: Settings :one
 SELECT jsonb_build_object('id', id, 'version', version, 'name',name,'timezone',timezone,'currency',currency,'demo',demo_mode,'language',language,'tokenLimit',token_limit,'concurrency',concurrency)::jsonb AS item FROM organizations WHERE id=$1;

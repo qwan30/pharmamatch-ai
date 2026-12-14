@@ -478,6 +478,18 @@ class CopilotToolResult(TypedDict):
     truncated: bool
 
 
+class EvalResultInput(TypedDict):
+    tenantId: str
+    runId: str
+    manifest: str
+
+
+class EvalReceipt(TypedDict):
+    id: str
+    version: int
+    manifestSha256: str
+
+
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
@@ -787,6 +799,25 @@ class Client:
         path = "/internal/v1/copilot/tools/{toolName}".replace(
             "{toolName}", quote(toolName, safe="")
         )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def recordEvalResult(
+        self,
+        body: EvalResultInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/internal/v1/eval-results"
         url = self.base + path + ("?" + urlencode(query) if query else "")
         data = json.dumps(body).encode()
         request = Request(

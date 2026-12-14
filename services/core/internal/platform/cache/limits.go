@@ -2,14 +2,53 @@ package cache
 
 import (
 	"context"
-	"github.com/redis/go-redis/v9"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"net"
+	"net/url"
+	"os"
+	"strings"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 type Limits struct{ client *redis.Client }
 
-func New(address string) *Limits {
-	return &Limits{redis.NewClient(&redis.Options{Addr: address, DialTimeout: 2 * time.Second, ReadTimeout: 2 * time.Second, MaxRetries: 1})}
+func options(address, ca string) (*redis.Options, error) {
+	invalid := errors.New("invalid cache configuration")
+	o := &redis.Options{Addr: address}
+	if strings.HasPrefix(address, "rediss://") {
+		u, err := url.Parse(address)
+		if err != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" {
+			return nil, invalid
+		}
+		o, err = redis.ParseURL(address)
+		if err != nil || o.Password == "" || o.TLSConfig == nil {
+			return nil, invalid
+		}
+		o.TLSConfig.MinVersion = tls.VersionTLS12
+		if ca != "" {
+			pool := x509.NewCertPool()
+			if !pool.AppendCertsFromPEM([]byte(ca)) {
+				return nil, invalid
+			}
+			o.TLSConfig.RootCAs = pool
+		}
+	} else if host, port, err := net.SplitHostPort(address); err != nil || host == "" || port == "" || ca != "" || strings.ContainsAny(address, "/@?#") {
+		return nil, invalid
+	}
+	o.DialTimeout, o.ReadTimeout, o.MaxRetries = 2*time.Second, 2*time.Second, 1
+	return o, nil
+}
+
+func New(address string) (*Limits, error) {
+	o, err := options(address, os.Getenv("CACHE_CA_PEM"))
+	if err != nil {
+		return nil, err
+	}
+	return &Limits{redis.NewClient(o)}, nil
 }
 func (l *Limits) Close() error                   { return l.client.Close() }
 func (l *Limits) Ready(ctx context.Context) bool { return l.client.Ping(ctx).Err() == nil }

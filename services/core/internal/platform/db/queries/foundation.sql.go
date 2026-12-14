@@ -229,16 +229,27 @@ SELECT jsonb_build_object('id', id, 'version', version, 'actorId',actor_id,'enti
       WHEN action='compareOffers' THEN 'sku'
       ELSE entity END,
  'action',action,'reason',reason,'diff',diff,'requestId',request_id,'traceId',trace_id,'createdAt',created_at)::jsonb AS item FROM audit_events
-WHERE id > $1::uuid ORDER BY id LIMIT $2::int
+WHERE ($1::uuid = '00000000-0000-0000-0000-000000000000'::uuid
+   OR (created_at, id) < (SELECT prev.created_at, prev.id FROM audit_events prev WHERE prev.id = $1::uuid))
+  AND ($2::text = '' OR action = $2::text)
+  AND ($3::text = '' OR strpos(lower(concat_ws(' ', request_id, trace_id, entity, entity_id, actor_id)), lower($3::text)) > 0)
+ORDER BY created_at DESC, id DESC LIMIT $4::int
 `
 
 type ListAuditParams struct {
-	AfterID  string
-	PageSize int32
+	AfterID      string
+	ActionFilter string
+	Search       string
+	PageSize     int32
 }
 
 func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([][]byte, error) {
-	rows, err := q.db.Query(ctx, listAudit, arg.AfterID, arg.PageSize)
+	rows, err := q.db.Query(ctx, listAudit,
+		arg.AfterID,
+		arg.ActionFilter,
+		arg.Search,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}

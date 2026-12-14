@@ -28,6 +28,19 @@ func (q *Queries) AddPurchaseRequestLineAllocation(ctx context.Context, arg AddP
 	return err
 }
 
+const cancelEmptySourcingPlan = `-- name: CancelEmptySourcingPlan :exec
+UPDATE sourcing_plans AS p SET status = 'CANCELLED'
+WHERE p.id = $1::uuid AND NOT EXISTS (
+ SELECT 1 FROM purchase_orders AS po
+ WHERE po.tenant_id = p.tenant_id AND po.source_plan_id = p.id AND po.status <> 'CANCELLED'
+)
+`
+
+func (q *Queries) CancelEmptySourcingPlan(ctx context.Context, planID string) error {
+	_, err := q.db.Exec(ctx, cancelEmptySourcingPlan, planID)
+	return err
+}
+
 const decidePOApprovalStep = `-- name: DecidePOApprovalStep :exec
 UPDATE po_approval_steps
 SET status = $1,
@@ -2151,6 +2164,32 @@ func (q *Queries) LockPurchaseRequestLinesOrdered(ctx context.Context, arg LockP
 		return nil, err
 	}
 	return items, nil
+}
+
+const releaseSupplierPlanAllocations = `-- name: ReleaseSupplierPlanAllocations :execrows
+UPDATE purchase_request_lines AS l
+SET allocated_packs = l.allocated_packs - a.packs, updated_at = clock_timestamp()
+FROM (
+ SELECT tenant_id, request_line_id, SUM(allocated_packs)::int AS packs
+ FROM sourcing_allocations
+ WHERE plan_id = $2::uuid AND supplier_id = $3::uuid
+ GROUP BY tenant_id, request_line_id
+) AS a
+WHERE l.tenant_id = a.tenant_id AND l.id = a.request_line_id AND l.request_id = $1::uuid
+`
+
+type ReleaseSupplierPlanAllocationsParams struct {
+	RequestID  string
+	PlanID     string
+	SupplierID string
+}
+
+func (q *Queries) ReleaseSupplierPlanAllocations(ctx context.Context, arg ReleaseSupplierPlanAllocationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseSupplierPlanAllocations, arg.RequestID, arg.PlanID, arg.SupplierID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateDispatchAttempt = `-- name: UpdateDispatchAttempt :one

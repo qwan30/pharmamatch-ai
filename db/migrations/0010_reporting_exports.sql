@@ -14,6 +14,7 @@ CREATE TABLE report_exports (
  CHECK (expires_at > created_at),
  FOREIGN KEY (tenant_id, actor_id) REFERENCES memberships(tenant_id, user_id),
  FOREIGN KEY (tenant_id, job_id) REFERENCES jobs(tenant_id, id),
+ CONSTRAINT report_exports_tenant_identity UNIQUE (tenant_id, id),
  UNIQUE (tenant_id, job_id)
 );
 CREATE INDEX report_exports_by_actor ON report_exports(tenant_id, actor_id, id);

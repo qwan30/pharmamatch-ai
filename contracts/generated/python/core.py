@@ -1726,6 +1726,7 @@ class CopilotThreadDetail(TypedDict):
 
 
 class CopilotDraftLine(TypedDict):
+    sourceRequestLineId: NotRequired[str]
     skuId: str
     skuRevisionId: str
     offerRevisionId: str
@@ -1738,6 +1739,10 @@ class CopilotDraftLine(TypedDict):
 
 
 class CopilotDraftPreview(TypedDict):
+    sourceRequestId: NotRequired[str]
+    sourceRequestVersion: NotRequired[int]
+    supplierName: NotRequired[str]
+    warehouseName: NotRequired[str]
     supplierId: str
     warehouseId: str
     lines: list[CopilotDraftLine]
@@ -1781,6 +1786,26 @@ class ReportExport(TypedDict):
     createdAt: str
     expiresAt: str
     downloadToken: NotRequired[str]
+
+
+class EvalRunInput(TypedDict):
+    datasetSha256: str
+    configSha256: str
+    commitSha: str
+    manifestSha256: str
+
+
+class EvalRun(TypedDict):
+    id: str
+    version: int
+    state: str
+    createdAt: str
+    datasetSha256: str
+    configSha256: str
+    commitSha: str
+    manifestSha256: str
+    recordedAt: NotRequired[str]
+    manifest: NotRequired[dict[str, object]]
 
 
 class Client:
@@ -4510,7 +4535,7 @@ class Client:
         headers: dict[str, str] | None = None,
         query: dict[str, str] | None = None,
     ):
-        path = "/api/v1/reports/exports"
+        path = "/api/v1/exports"
         url = self.base + path + ("?" + urlencode(query) if query else "")
         data = None
         request = Request(
@@ -4529,7 +4554,7 @@ class Client:
         headers: dict[str, str] | None = None,
         query: dict[str, str] | None = None,
     ):
-        path = "/api/v1/reports/exports"
+        path = "/api/v1/exports"
         url = self.base + path + ("?" + urlencode(query) if query else "")
         data = json.dumps(body).encode()
         request = Request(
@@ -4548,7 +4573,7 @@ class Client:
         headers: dict[str, str] | None = None,
         query: dict[str, str] | None = None,
     ):
-        path = "/api/v1/reports/exports/{id}".replace("{id}", quote(id, safe=""))
+        path = "/api/v1/exports/{id}".replace("{id}", quote(id, safe=""))
         url = self.base + path + ("?" + urlencode(query) if query else "")
         data = None
         request = Request(
@@ -4567,9 +4592,7 @@ class Client:
         headers: dict[str, str] | None = None,
         query: dict[str, str] | None = None,
     ):
-        path = "/api/v1/reports/exports/{id}/download-url".replace(
-            "{id}", quote(id, safe="")
-        )
+        path = "/api/v1/exports/{id}/download-url".replace("{id}", quote(id, safe=""))
         url = self.base + path + ("?" + urlencode(query) if query else "")
         data = None
         request = Request(
@@ -4601,3 +4624,59 @@ class Client:
         )
         with urlopen(request, timeout=10) as response:
             return response.read()
+
+    def listEvalRuns(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/eval-runs"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def createEvalRun(
+        self,
+        body: EvalRunInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/eval-runs"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getEvalRun(
+        self,
+        id: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/eval-runs/{id}".replace("{id}", quote(id, safe=""))
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)

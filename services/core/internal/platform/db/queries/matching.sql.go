@@ -75,6 +75,30 @@ func (q *Queries) ActivateCatalogIndexGeneration(ctx context.Context, arg Activa
 	return i, err
 }
 
+const catalogSnapshotSummary = `-- name: CatalogSnapshotSummary :one
+SELECT
+ COUNT(*) FILTER (WHERE p.status = 'ACTIVE')::bigint AS active_count,
+ COUNT(*) FILTER (WHERE p.status = 'ARCHIVED')::bigint AS archived_count,
+ encode(sha256(convert_to(COALESCE(string_agg(
+     p.id::text || ':' || p.current_revision_id::text || ':' || r.identity_signature || E'\n',
+     '' ORDER BY p.id) FILTER (WHERE p.status = 'ACTIVE'), ''), 'UTF8')), 'hex')::text AS checksum
+FROM product_skus p
+LEFT JOIN sku_revisions r ON r.tenant_id = p.tenant_id AND r.id = p.current_revision_id
+`
+
+type CatalogSnapshotSummaryRow struct {
+	ActiveCount   int64
+	ArchivedCount int64
+	Checksum      string
+}
+
+func (q *Queries) CatalogSnapshotSummary(ctx context.Context) (CatalogSnapshotSummaryRow, error) {
+	row := q.db.QueryRow(ctx, catalogSnapshotSummary)
+	var i CatalogSnapshotSummaryRow
+	err := row.Scan(&i.ActiveCount, &i.ArchivedCount, &i.Checksum)
+	return i, err
+}
+
 const clearCurrentMatchDecisionsForDocument = `-- name: ClearCurrentMatchDecisionsForDocument :exec
 UPDATE match_decisions
 SET is_current = false
@@ -755,7 +779,7 @@ SELECT
 FROM product_skus p
 JOIN sku_revisions r ON r.tenant_id = p.tenant_id AND r.id = p.current_revision_id
 LEFT JOIN manufacturers m ON m.tenant_id = r.tenant_id AND m.id = r.manufacturer_id
-WHERE p.id > $1::uuid
+WHERE p.id > $1::uuid AND p.status IN ('ACTIVE','ARCHIVED')
 ORDER BY p.id ASC
 LIMIT $2::int
 `

@@ -4,12 +4,17 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "receiptId": {
+      "type": "string",
+      "format": "uuid"
+    },
     "poId": {
       "type": "string",
       "format": "uuid"
     }
   },
-  "required": [
-    "poId"
+  "oneOf": [
+    {"required": ["poId"]},
+    {"required": ["receiptId"]}
   ]
 }

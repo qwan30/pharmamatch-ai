@@ -1562,6 +1562,7 @@ export type CopilotThreadDetail = {
   turns: Array<CopilotTurn>
 }
 export type CopilotDraftLine = {
+  sourceRequestLineId?: string
   skuId: string
   skuRevisionId: string
   offerRevisionId: string
@@ -1573,6 +1574,10 @@ export type CopilotDraftLine = {
   lineTotalVnd: string
 }
 export type CopilotDraftPreview = {
+  sourceRequestId?: string
+  sourceRequestVersion?: number
+  supplierName?: string
+  warehouseName?: string
   supplierId: string
   warehouseId: string
   lines: Array<CopilotDraftLine>
@@ -1613,6 +1618,24 @@ export type ReportExport = {
   createdAt: string
   expiresAt: string
   downloadToken?: string
+}
+export type EvalRunInput = {
+  datasetSha256: string
+  configSha256: string
+  commitSha: string
+  manifestSha256: string
+}
+export type EvalRun = {
+  id: string
+  version: number
+  state: string
+  createdAt: string
+  datasetSha256: string
+  configSha256: string
+  commitSha: string
+  manifestSha256: string
+  recordedAt?: string
+  manifest?: Record<string, unknown>
 }
 export class Client {
   constructor(private base: string) {}
@@ -2509,32 +2532,51 @@ export class Client {
     return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
   }
   listReportExports(options:Options={}) {
-    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/reports/exports`)
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/exports`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
   }
   createReportExport(body:ReportExportInput, options:Options={}) {
-    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/reports/exports`)
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/exports`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     headers.set("Content-Type","application/json")
     return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
   }
   getReportExport(id:string, options:Options={}) {
-    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/reports/exports/${encodeURIComponent(id)}`)
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/exports/${encodeURIComponent(id)}`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
   }
   getReportExportDownload(id:string, options:Options={}) {
-    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/reports/exports/${encodeURIComponent(id)}/download-url`)
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/exports/${encodeURIComponent(id)}/download-url`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
   }
   downloadReportExport(token:string, options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/reports/download/${encodeURIComponent(token)}`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  listEvalRuns(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/eval-runs`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createEvalRun(body:EvalRunInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/eval-runs`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getEvalRun(id:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/eval-runs/${encodeURIComponent(id)}`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})

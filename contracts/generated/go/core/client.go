@@ -1576,17 +1576,22 @@ type CopilotThreadDetail struct {
 	Turns  []CopilotTurn `json:"turns"`
 }
 type CopilotDraftLine struct {
-	SkuId           string `json:"skuId"`
-	SkuRevisionId   string `json:"skuRevisionId"`
-	OfferRevisionId string `json:"offerRevisionId"`
-	SkuCode         string `json:"skuCode"`
-	QtyPacks        int64  `json:"qtyPacks"`
-	NetUnitPriceVnd string `json:"netUnitPriceVnd"`
-	DiscountVnd     string `json:"discountVnd"`
-	LineTaxVnd      string `json:"lineTaxVnd"`
-	LineTotalVnd    string `json:"lineTotalVnd"`
+	SourceRequestLineId string `json:"sourceRequestLineId,omitempty"`
+	SkuId               string `json:"skuId"`
+	SkuRevisionId       string `json:"skuRevisionId"`
+	OfferRevisionId     string `json:"offerRevisionId"`
+	SkuCode             string `json:"skuCode"`
+	QtyPacks            int64  `json:"qtyPacks"`
+	NetUnitPriceVnd     string `json:"netUnitPriceVnd"`
+	DiscountVnd         string `json:"discountVnd"`
+	LineTaxVnd          string `json:"lineTaxVnd"`
+	LineTotalVnd        string `json:"lineTotalVnd"`
 }
 type CopilotDraftPreview struct {
+	SourceRequestId         string             `json:"sourceRequestId,omitempty"`
+	SourceRequestVersion    int64              `json:"sourceRequestVersion,omitempty"`
+	SupplierName            string             `json:"supplierName,omitempty"`
+	WarehouseName           string             `json:"warehouseName,omitempty"`
 	SupplierId              string             `json:"supplierId"`
 	WarehouseId             string             `json:"warehouseId"`
 	Lines                   []CopilotDraftLine `json:"lines"`
@@ -1627,6 +1632,24 @@ type ReportExport struct {
 	CreatedAt     string            `json:"createdAt"`
 	ExpiresAt     string            `json:"expiresAt"`
 	DownloadToken string            `json:"downloadToken,omitempty"`
+}
+type EvalRunInput struct {
+	DatasetSha256  string `json:"datasetSha256"`
+	ConfigSha256   string `json:"configSha256"`
+	CommitSha      string `json:"commitSha"`
+	ManifestSha256 string `json:"manifestSha256"`
+}
+type EvalRun struct {
+	Id             string         `json:"id"`
+	Version        int64          `json:"version"`
+	State          string         `json:"state"`
+	CreatedAt      string         `json:"createdAt"`
+	DatasetSha256  string         `json:"datasetSha256"`
+	ConfigSha256   string         `json:"configSha256"`
+	CommitSha      string         `json:"commitSha"`
+	ManifestSha256 string         `json:"manifestSha256"`
+	RecordedAt     string         `json:"recordedAt,omitempty"`
+	Manifest       map[string]any `json:"manifest,omitempty"`
 }
 type Client struct {
 	Base string
@@ -4271,7 +4294,7 @@ func (c Client) CancelCopilotProposal(ctx context.Context, proposalId string, bo
 	return c.HTTP.Do(req)
 }
 func (c Client) ListReportExports(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
-	path := "/api/v1/reports/exports"
+	path := "/api/v1/exports"
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
@@ -4287,7 +4310,7 @@ func (c Client) ListReportExports(ctx context.Context, headers http.Header, quer
 	return c.HTTP.Do(req)
 }
 func (c Client) CreateReportExport(ctx context.Context, body ReportExportInput, headers http.Header, query url.Values) (*http.Response, error) {
-	path := "/api/v1/reports/exports"
+	path := "/api/v1/exports"
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
@@ -4308,7 +4331,7 @@ func (c Client) CreateReportExport(ctx context.Context, body ReportExportInput, 
 	return c.HTTP.Do(req)
 }
 func (c Client) GetReportExport(ctx context.Context, id string, headers http.Header, query url.Values) (*http.Response, error) {
-	path := "/api/v1/reports/exports/{id}"
+	path := "/api/v1/exports/{id}"
 	path = strings.Replace(path, "{id}", url.PathEscape(id), 1)
 	if len(query) > 0 {
 		path += "?" + query.Encode()
@@ -4325,7 +4348,7 @@ func (c Client) GetReportExport(ctx context.Context, id string, headers http.Hea
 	return c.HTTP.Do(req)
 }
 func (c Client) GetReportExportDownload(ctx context.Context, id string, headers http.Header, query url.Values) (*http.Response, error) {
-	path := "/api/v1/reports/exports/{id}/download-url"
+	path := "/api/v1/exports/{id}/download-url"
 	path = strings.Replace(path, "{id}", url.PathEscape(id), 1)
 	if len(query) > 0 {
 		path += "?" + query.Encode()
@@ -4344,6 +4367,60 @@ func (c Client) GetReportExportDownload(ctx context.Context, id string, headers 
 func (c Client) DownloadReportExport(ctx context.Context, token string, headers http.Header, query url.Values) (*http.Response, error) {
 	path := "/api/v1/reports/download/{token}"
 	path = strings.Replace(path, "{token}", url.PathEscape(token), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListEvalRuns(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/eval-runs"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CreateEvalRun(ctx context.Context, body EvalRunInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/eval-runs"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetEvalRun(ctx context.Context, id string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/eval-runs/{id}"
+	path = strings.Replace(path, "{id}", url.PathEscape(id), 1)
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
