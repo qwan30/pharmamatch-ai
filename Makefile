@@ -139,7 +139,7 @@ dp-health:
 	$(DATA_PY) scripts/data/stack.py health
 
 dp-lint:
-	uv run --project data --frozen --no-sync ruff check data/src data/tests datasets/generator evaluation tests/eval scripts/data
+	uv run --project data --frozen --no-sync ruff check data/src data/tests datasets/generator datasets/procurement evaluation tests/eval scripts/data
 
 dp-test:
 	$(DATA_PY) -m pytest -q data/tests tests/eval
