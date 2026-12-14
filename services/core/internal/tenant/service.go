@@ -16,6 +16,7 @@ import (
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
 	q "pharmamatch/core/internal/platform/db/queries"
+	"pharmamatch/core/internal/platform/telemetry"
 	"pharmamatch/core/internal/storage"
 	"slices"
 	"strconv"
@@ -164,6 +165,9 @@ func (s *Service) Execute(ctx context.Context, r Request) (Result, *Failure) {
 			permission = route.Permission
 		}
 		err = s.Store.InTenant(ctx, r.User, r.Tenant, permission, r.Key != "", perform, auditDenial)
+		if errors.Is(err, db.ErrDenied) {
+			telemetry.RecordDeniedScope()
+		}
 	}
 	if err != nil {
 		return Result{}, classify(err)
@@ -175,7 +179,7 @@ func (s *Service) Execute(ctx context.Context, r Request) (Result, *Failure) {
 		if wire, ok := out.Data.(json.RawMessage); ok {
 			var turn copilot.Turn
 			if json.Unmarshal(wire, &turn) == nil && turn.ID != "" {
-				s.Copilot.Start(r.User, r.Tenant, turn.ThreadID, turn.ID, r.RequestID, r.Traceparent)
+				s.Copilot.Start(r.User, r.Tenant, turn.ThreadID, turn.ID, r.RequestID, r.TraceID, r.Traceparent)
 			}
 		}
 	}
@@ -208,7 +212,7 @@ func logEvent(ctx context.Context, t *db.TenantTx, r Request, action, id string,
 	case strings.Contains(r.Operation, "Policy"):
 		entity = "approval_policy"
 	}
-	return t.Queries().Record(ctx, q.RecordParams{TenantID: t.ID(), ActorID: r.User.ID, Action: action, Entity: entity, EntityID: id, Version: version, Reason: reason, Diff: diff, RequestID: r.RequestID, TraceID: r.TraceID})
+	return t.RecordAudit(ctx, q.RecordParams{TenantID: t.ID(), ActorID: r.User.ID, Action: action, Entity: entity, EntityID: id, Version: version, Reason: reason, Diff: diff, RequestID: r.RequestID, TraceID: r.TraceID})
 }
 func (s *Service) mutate(ctx context.Context, t *db.TenantTx, r Request) (Result, []events.Event, error) {
 	scope := q.RecallParams{TenantID: t.ID(), ActorID: r.User.ID, Route: r.Operation + "/" + r.ID, Key: r.Key}
@@ -401,7 +405,10 @@ func (s *Service) read(ctx context.Context, t *db.TenantTx, r Request) (Result, 
 	case "listPolicies":
 		rows, err = x.ListPolicy(ctx, q.ListPolicyParams(params))
 	case "listAudit":
-		rows, err = x.ListAudit(ctx, q.ListAuditParams(params))
+		rows, err = x.ListAudit(ctx, q.ListAuditParams{
+			AfterID: after, PageSize: r.Limit + 1,
+			ActionFilter: r.Filters.Get("action"), Search: r.Filters.Get("q"),
+		})
 	default:
 		return Result{}, Problem("NOT_FOUND", 404)
 	}

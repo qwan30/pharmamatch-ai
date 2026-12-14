@@ -60,6 +60,10 @@ func (a *Auth) WorkloadScope(header, requiredScope string) bool {
 		if sub != "ai" {
 			return false
 		}
+	} else if requiredScope == "evaluation.record" {
+		if sub != "worker-eval" {
+			return false
+		}
 	} else if !validWorkloadSubject(sub) {
 		return false
 	}

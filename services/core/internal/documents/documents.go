@@ -1042,7 +1042,7 @@ func RecordScanResult(ctx context.Context, tx *db.TenantTx, docID, requestID, tr
 	}
 
 	diff, _ := json.Marshal(map[string]any{"verdict": in.Verdict, "scan_result_id": scanRow.ID, "document_status": docStatus, "job_state": jobState})
-	if err := tx.Queries().RecordSystemAudit(ctx, q.RecordSystemAuditParams{
+	if err := tx.RecordSystemAudit(ctx, q.RecordSystemAuditParams{
 		TenantID:  tx.ID(),
 		ActorID:   curJob.RequestedBy,
 		Action:    "recordDocumentScanResult",

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
+import "./copilot.css"
+import { subscribeTurn } from "./stream"
 import { Badge, Button, Empty, PageHeader, Status } from "@/components/ui"
 import { Confirm } from "@/components/catalog/shared"
 import { Results, useList, useResource, useSave } from "@/components/catalog/api"
@@ -64,18 +66,21 @@ export default function Copilot() {
           <div><Button type="submit" disabled={pending || !title.trim()}>{t("Create conversation", "Tạo hội thoại")}</Button></div>
           {feedback}
         </form>
-        <Results query={threads}>
-          <nav aria-label={t("Conversations", "Hội thoại")}>
-            <ul>
-              {threads.rows.map((item) => (
-                <li key={item.id}>
-                  <Link className="link" href={"/copilot/" + item.id} aria-current={threadId === item.id ? "page" : undefined}>{item.title}</Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          {threads.pager}
-        </Results>
+        <details key={threadId} open={!threadId} className="copilot-history">
+          <summary>{t("Conversation history", "Lịch sử hội thoại")}</summary>
+          <Results query={threads}>
+            <nav aria-label={t("Conversations", "Hội thoại")}>
+              <ul>
+                {threads.rows.map((item) => (
+                  <li key={item.id}>
+                    <Link className="link copilot-link" href={"/copilot/" + item.id} aria-current={threadId === item.id ? "page" : undefined}>{item.title}</Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            {threads.pager}
+          </Results>
+        </details>
       </div>
       {threadId ? (
         <Results query={query}>
@@ -132,16 +137,7 @@ function TurnCard({ turn, tenant, refresh }: { turn: CopilotTurn; tenant: string
     if (!running || !tenant) return
     const params = new URLSearchParams({ thread: turn.threadId, turn: turn.id, tenant })
     const stream = new EventSource("/api/events?" + params)
-    stream.onmessage = (message) => {
-      try {
-        const event = JSON.parse(message.data) as CopilotTurnEvent
-        void refresh()
-        if (event.type === "turn.completed" || event.type === "turn.error") stream.close()
-      } catch {
-        stream.close()
-      }
-    }
-    return () => stream.close()
+    return subscribeTurn(stream, refresh)
   }, [running, tenant, turn.threadId, turn.id, refresh])
 
   return (
@@ -172,8 +168,8 @@ function TurnEvent({ event }: { event: CopilotTurnEvent }) {
       {event.result && <ToolFacts tool={event.toolName} result={event.result} />}
       {event.sources?.length ? (
         <ul>
-          {event.sources.filter((source) => /^\/(catalog|inventory|offers|documents|review|purchase-orders|invoices)(\/|\?|$)/.test(source.href)).map((source) => (
-            <li key={source.href}><Link className="link" href={source.href}>{source.label}</Link> · {date(source.asOf)}</li>
+          {event.sources.filter((source) => /^\/(catalog|inventory|offers|documents|review|purchase-orders|receiving|invoices)(\/|\?|$)/.test(source.href)).map((source) => (
+            <li key={source.href}><Link className="link copilot-link" href={source.href}>{source.label}</Link> · {date(source.asOf)}</li>
           ))}
         </ul>
       ) : null}
@@ -194,6 +190,7 @@ function ToolFacts({ tool, result }: { tool?: string; result: Record<string, unk
     validTo: ["Valid through", "Hiệu lực đến"], leadDays: ["Lead time (days)", "Thời gian giao (ngày)"],
     status: ["Status", "Trạng thái"], declaredType: ["Document type", "Loại tài liệu"],
     version: ["Version", "Phiên bản"], poNo: ["Purchase order", "Đơn mua hàng"],
+    receiptNo: ["Receipt", "Phiếu nhập"], totalReceivedPacks: ["Packs received", "Số hộp đã nhận"],
     invoiceNo: ["Invoice number", "Số hóa đơn"], blockingIssueCount: ["Open blockers", "Vấn đề đang chặn"],
     issueCode: ["Issue", "Vấn đề"], severity: ["Severity", "Mức độ"], reason: ["Reason", "Lý do"],
   }
@@ -240,6 +237,19 @@ function ProposalCard({ id }: { id: string }) {
       {proposal && (
         <section className="panel stack">
           <h3>{t("Draft purchase order", "Đơn mua nháp")}</h3>
+          <dl className="master-details">
+            <div><dt>{t("Supplier", "Nhà cung cấp")}</dt><dd>{proposal.preview.supplierName ?? proposal.preview.supplierId}</dd></div>
+            <div><dt>{t("Warehouse", "Kho")}</dt><dd>{proposal.preview.warehouseName ?? proposal.preview.warehouseId}</dd></div>
+            {proposal.preview.sourceRequestId && (
+              <div>
+                <dt>{t("Source purchase request", "Yêu cầu mua nguồn")}</dt>
+                <dd className="break-all">{proposal.preview.sourceRequestId} · v{proposal.preview.sourceRequestVersion}</dd>
+              </div>
+            )}
+            <div><dt>{t("Discount", "Chiết khấu")}</dt><dd>{formatVnd(proposal.preview.discountVnd, locale)}</dd></div>
+            <div><dt>{t("Tax", "Thuế")}</dt><dd>{formatVnd(proposal.preview.taxVnd, locale)}</dd></div>
+            <div><dt>{t("Shipping", "Phí vận chuyển")}</dt><dd>{formatVnd(proposal.preview.shippingVnd, locale)}</dd></div>
+          </dl>
           <p><Status value={proposal.state} /> · {t("Expires", "Hết hạn")} <time dateTime={proposal.expiresAt}>{
             new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(proposal.expiresAt))
           }</time></p>
@@ -260,7 +270,7 @@ function ProposalCard({ id }: { id: string }) {
             </div>
           )}
           {proposal.purchaseOrderId && (
-            <Link className="link" href={"/purchase-orders/" + proposal.purchaseOrderId}>{t("Open draft order", "Mở đơn nháp")}</Link>
+            <Link className="link copilot-link" href={"/purchase-orders/" + proposal.purchaseOrderId}>{t("Open draft order", "Mở đơn nháp")}</Link>
           )}
         </section>
       )}

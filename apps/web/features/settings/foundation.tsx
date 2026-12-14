@@ -18,7 +18,7 @@ type MemberRecord = {
 }
 type Editor = { kind: "member"; member?: MemberRecord } | { kind: "policy" } | { kind: "organization" }
 export function Foundation() {
-  const { w, t, actor, act, notify, pending, date, locale } = useApp()
+  const { w, t, actor, act, notify, pending, go, locale } = useApp()
   const [tab, show] = useState("warehouse")
   const [panel, set] = useState<PanelData>()
   const [editor, edit] = useState<Editor>()
@@ -36,6 +36,7 @@ export function Foundation() {
   ]
   async function load(name: string, change?: object) {
     if (pending) return
+    if (name === "audit") return go("/audit")
     if (name === "warehouse") {
       set(undefined)
       show(name)
@@ -206,35 +207,6 @@ export function Foundation() {
             </article>
           ))}
         </>
-      )}
-      {panel?.events && (
-        <div className="stack">
-          <div className="actions">
-            <Button variant="outline" onClick={() => void load("audit")}>
-              {t("Refresh", "Làm mới")}
-            </Button>
-          </div>
-          {[...panel.events]
-            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-            .map((e) => (
-              <details className="panel" key={e.id}>
-                <summary>
-                  {date(e.createdAt)} · {e.action} · {e.entity} · v{e.version}
-                </summary>
-                <p>{e.reason}</p>
-                <p>
-                  {t("Actor", "Người thực hiện")} · {e.actorId}
-                </p>
-                <p>
-                  {t("Record", "Bản ghi")} · {e.entityId}
-                </p>
-                <p>
-                  {t("Request", "Yêu cầu")} · {e.requestId}
-                </p>
-                <p>Trace · {e.traceId}</p>
-              </details>
-            ))}
-        </div>
       )}
       {editor && (
         <Modal

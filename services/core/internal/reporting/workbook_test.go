@@ -3,7 +3,9 @@ package reporting
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"io"
 	"strings"
 	"testing"
@@ -42,5 +44,21 @@ func TestExportBuffersPreventSpreadsheetFormulas(t *testing.T) {
 	if text := string(xml); strings.Contains(text, "<f") || !strings.Contains(text, simulationBanner) ||
 		!strings.Contains(text, "&#39;  =1+1") || !strings.Contains(text, "Nhà kho &amp; Co") {
 		t.Fatalf("XLSX values must be escaped inline strings: %s", text)
+	}
+}
+
+func TestReportDownloadIntegrity(t *testing.T) {
+	sum := sha256.Sum256([]byte("sku"))
+	for _, test := range []struct {
+		text   string
+		length int64
+		ok     bool
+	}{
+		{"sku", 3, true}, {"sk", 3, false}, {"sku1", 3, false}, {"skv", 3, false}, {"sku", maxReportExportBytes + 1, false},
+	} {
+		body, ok := readExport(strings.NewReader(test.text), test.length, hex.EncodeToString(sum[:]))
+		if ok != test.ok || !ok && body != nil {
+			t.Errorf("unexpected result for %q at size %d", test.text, test.length)
+		}
 	}
 }

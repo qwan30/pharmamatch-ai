@@ -34,14 +34,19 @@ type CopilotDraftInput struct {
 
 type CopilotPreviewLine struct {
 	CopilotDraftLine
-	SkuCode         string `json:"skuCode"`
-	NetUnitPriceVnd string `json:"netUnitPriceVnd"`
-	DiscountVnd     string `json:"discountVnd"`
-	LineTaxVnd      string `json:"lineTaxVnd"`
-	LineTotalVnd    string `json:"lineTotalVnd"`
+	SourceRequestLineID *string `json:"sourceRequestLineId,omitempty"`
+	SkuCode             string  `json:"skuCode"`
+	NetUnitPriceVnd     string  `json:"netUnitPriceVnd"`
+	DiscountVnd         string  `json:"discountVnd"`
+	LineTaxVnd          string  `json:"lineTaxVnd"`
+	LineTotalVnd        string  `json:"lineTotalVnd"`
 }
 
 type CopilotPreview struct {
+	SourceRequestID         string               `json:"sourceRequestId,omitempty"`
+	SourceRequestVersion    int64                `json:"sourceRequestVersion,omitempty"`
+	SupplierName            string               `json:"supplierName,omitempty"`
+	WarehouseName           string               `json:"warehouseName,omitempty"`
 	SupplierID              string               `json:"supplierId"`
 	WarehouseID             string               `json:"warehouseId"`
 	Lines                   []CopilotPreviewLine `json:"lines"`
@@ -60,6 +65,7 @@ type copilotDraft struct {
 	input   []PurchaseOrderLineInput
 	ship    int64
 	hash    string
+	totals  computedPOTotals
 }
 
 func PrepareCopilotDraft(ctx context.Context, tx *db.TenantTx, in CopilotDraftInput) (CopilotPreview, string, error) {
@@ -75,7 +81,69 @@ func CreateConfirmedCopilotDraft(ctx context.Context, tx *db.TenantTx, actor str
 	if draft.hash != expectedHash {
 		return "", command.Problem("PROPOSAL_STALE", 409)
 	}
-	return insertDraftPO(ctx, tx, actor, in.SupplierID, in.WarehouseID, pgtype.UUID{}, pgtype.UUID{}, draft.ship, pgtype.Text{}, draft.input)
+	var planID pgtype.UUID
+	if in.RequestID != nil {
+		allocations := make([]q.InsertSourcingAllocationParams, 0, len(draft.input))
+		for _, line := range draft.totals.lines {
+			allocations = append(allocations, q.InsertSourcingAllocationParams{
+				RequestLineID: uuidVal(line.reqLineID), SkuID: line.skuID, OfferID: uuidVal(line.offerID),
+				OfferRevisionID: uuidVal(line.offerRevID), SupplierID: in.SupplierID,
+				AllocatedPacks: line.qtyPacks, UnitPriceVnd: line.unitPrice, TaxBps: line.taxBps, LineTotalVnd: line.tot,
+			})
+		}
+		plan, err := saveAllocations(ctx, tx, q.InsertSourcingPlanParams{
+			RequestID: *in.RequestID, Strategy: "MANUAL", TotalVnd: draft.totals.total, CreatedBy: actor,
+		}, allocations)
+		if err != nil {
+			return "", err
+		}
+		planID = pgUUIDFromStr(plan.ID)
+	}
+	return insertDraftPO(ctx, tx, actor, in.SupplierID, in.WarehouseID, pgUUIDFromPtr(in.RequestID), planID, draft.ship, pgtype.Text{}, draft.input)
+}
+
+func linkedRequest(ctx context.Context, tx *db.TenantTx, in CopilotDraftInput) (q.LockPurchaseRequestRow, map[string]q.LockPurchaseRequestLinesOrderedRow, error) {
+	var pr q.LockPurchaseRequestRow
+	if in.RequestID == nil {
+		return pr, nil, nil
+	}
+	if uuid.Validate(*in.RequestID) != nil {
+		return pr, nil, command.Problem("INVALID", 422)
+	}
+	stale := command.Problem("PROPOSAL_STALE", 409)
+	pr, err := tx.Queries().LockPurchaseRequest(ctx, *in.RequestID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pr, nil, stale
+	}
+	if err != nil {
+		return pr, nil, err
+	}
+	if pr.WarehouseID != in.WarehouseID || (pr.Status != "OPEN" && pr.Status != "PARTIALLY_ALLOCATED") {
+		return pr, nil, stale
+	}
+	lines, err := tx.Queries().ListPurchaseRequestLines(ctx, pr.ID)
+	if err != nil {
+		return pr, nil, err
+	}
+	ids := make([]string, 0, len(in.Lines))
+	for _, l := range lines {
+		if l.RemainingPacks > 0 {
+			ids = append(ids, l.ID)
+		}
+	}
+	locked, err := tx.Queries().LockPurchaseRequestLinesOrdered(ctx, q.LockPurchaseRequestLinesOrderedParams{RequestID: pr.ID, LineIds: ids})
+	if err != nil {
+		return pr, nil, err
+	}
+	bySKU := make(map[string]q.LockPurchaseRequestLinesOrderedRow)
+	for _, l := range locked {
+		if _, ambiguous := bySKU[l.SkuID]; ambiguous {
+			bySKU[l.SkuID] = q.LockPurchaseRequestLinesOrderedRow{}
+		} else {
+			bySKU[l.SkuID] = l
+		}
+	}
+	return pr, bySKU, nil
 }
 
 func computeCopilotDraft(ctx context.Context, tx *db.TenantTx, in CopilotDraftInput) (copilotDraft, error) {
@@ -84,8 +152,9 @@ func computeCopilotDraft(ctx context.Context, tx *db.TenantTx, in CopilotDraftIn
 	if uuid.Validate(in.WarehouseID) != nil || uuid.Validate(in.SupplierID) != nil || len(in.Lines) == 0 || len(in.Lines) > 20 {
 		return copilotDraft{}, invalid
 	}
-	if in.RequestID != nil {
-		return copilotDraft{}, command.Problem("SOURCE_ALLOCATION_REQUIRED", 422)
+	pr, bySKU, err := linkedRequest(ctx, tx, in)
+	if err != nil {
+		return copilotDraft{}, err
 	}
 	warehouse, err := tx.Queries().GetWarehouseByID(ctx, in.WarehouseID)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !warehouse.Active {
@@ -98,12 +167,22 @@ func computeCopilotDraft(ctx context.Context, tx *db.TenantTx, in CopilotDraftIn
 	previews := make([]CopilotPreviewLine, 0, len(in.Lines))
 	inputs := make([]PurchaseOrderLineInput, 0, len(in.Lines))
 	var shipping money.VndAmount
+	var supplierName string
 	for _, line := range in.Lines {
 		if uuid.Validate(line.SkuID) != nil || uuid.Validate(line.SkuRevisionID) != nil ||
 			uuid.Validate(line.OfferRevisionID) != nil || line.QtyPacks <= 0 || line.QtyPacks > 100_000 || seen[line.OfferRevisionID] {
 			return copilotDraft{}, invalid
 		}
 		seen[line.OfferRevisionID] = true
+		var sourceLineID *string
+		if in.RequestID != nil {
+			source := bySKU[line.SkuID]
+			if source.ID == "" || source.SkuRevisionID != line.SkuRevisionID || line.QtyPacks > source.RequestedPacks-source.AllocatedPacks {
+				return copilotDraft{}, stale
+			}
+			sourceLineID = &source.ID
+			delete(bySKU, line.SkuID)
+		}
 		offer, err := tx.Queries().GetCurrentCopilotOffer(ctx, q.GetCurrentCopilotOfferParams{
 			RevisionID: line.OfferRevisionID, SupplierID: in.SupplierID, SkuID: line.SkuID, SkuRevisionID: line.SkuRevisionID,
 		})
@@ -117,6 +196,7 @@ func computeCopilotDraft(ctx context.Context, tx *db.TenantTx, in CopilotDraftIn
 			line.QtyPacks < offer.Moq || line.QtyPacks > offer.AvailableQtySnapshot.Int32 {
 			return copilotDraft{}, stale
 		}
+		supplierName = offer.SupplierName
 		shipping, err = money.CheckedAdd(shipping, money.VndAmount(offer.ShippingVnd.Int64))
 		if err != nil {
 			return copilotDraft{}, invalid
@@ -127,11 +207,13 @@ func computeCopilotDraft(ctx context.Context, tx *db.TenantTx, in CopilotDraftIn
 		}
 		price, discount := strconv.FormatInt(offer.PriceVndPerOrderPack, 10), strconv.FormatInt(offer.DiscountVnd, 10)
 		inputs = append(inputs, PurchaseOrderLineInput{
-			SkuID: line.SkuID, OfferID: &offer.OfferID, OfferRevisionID: &offer.RevisionID, QtyPacks: line.QtyPacks,
+			SourceRequestLineID: sourceLineID,
+			SkuID:               line.SkuID, OfferID: &offer.OfferID, OfferRevisionID: &offer.RevisionID, QtyPacks: line.QtyPacks,
 			UnitPriceVnd: price, TaxBps: offer.TaxBps, DiscountVnd: discount,
 		})
 		previews = append(previews, CopilotPreviewLine{
-			CopilotDraftLine: line, SkuCode: offer.SkuCode, NetUnitPriceVnd: price, DiscountVnd: discount,
+			SourceRequestLineID: sourceLineID,
+			CopilotDraftLine:    line, SkuCode: offer.SkuCode, NetUnitPriceVnd: price, DiscountVnd: discount,
 			LineTaxVnd: strconv.FormatInt(int64(tax), 10), LineTotalVnd: strconv.FormatInt(int64(total), 10),
 		})
 	}
@@ -140,6 +222,8 @@ func computeCopilotDraft(ctx context.Context, tx *db.TenantTx, in CopilotDraftIn
 		return copilotDraft{}, err
 	}
 	preview := CopilotPreview{
+		SourceRequestID: pr.ID, SourceRequestVersion: pr.Version,
+		SupplierName: supplierName, WarehouseName: warehouse.Name,
 		SupplierID: in.SupplierID, WarehouseID: in.WarehouseID, Lines: previews,
 		SubtotalVnd: strconv.FormatInt(totals.subtotal, 10), DiscountVnd: strconv.FormatInt(totals.discount, 10),
 		NetTotalVnd: strconv.FormatInt(totals.net, 10), TaxVnd: strconv.FormatInt(totals.tax, 10),
@@ -151,5 +235,5 @@ func computeCopilotDraft(ctx context.Context, tx *db.TenantTx, in CopilotDraftIn
 		return copilotDraft{}, err
 	}
 	digest := sha256.Sum256(wire)
-	return copilotDraft{preview: preview, input: inputs, ship: int64(shipping), hash: hex.EncodeToString(digest[:])}, nil
+	return copilotDraft{preview: preview, input: inputs, totals: totals, ship: int64(shipping), hash: hex.EncodeToString(digest[:])}, nil
 }

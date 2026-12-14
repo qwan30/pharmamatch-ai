@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import os
-from typing import Any, cast
+from itertools import batched
+from typing import Annotated, Any, TypedDict
 
 import httpx
+from pydantic import StringConstraints, TypeAdapter
 
 from pharmamatch.clients.core_internal import CoreInternalProtocol
 from pharmamatch.matching.engine import (
@@ -13,6 +15,24 @@ from pharmamatch.matching.engine import (
     build_sparse_vector,
     sku_search_text,
 )
+
+_Identifier = Annotated[str, StringConstraints(min_length=1, pattern=r"^\S+$")]
+
+
+class _Payload(TypedDict):
+    tenant_id: _Identifier
+    sku_id: _Identifier
+
+
+class _Hit(TypedDict):
+    payload: _Payload
+
+
+class _DenseBatch(TypedDict):
+    result: list[list[_Hit]]
+
+
+_BATCH = TypeAdapter(_DenseBatch)
 
 DEFAULT_QDRANT_URL = "http://qdrant:6333"
 EMBEDDING_MODEL = "BAAI/bge-m3@stub-v1"
@@ -106,46 +126,46 @@ class QdrantRestClient:
         self,
         *,
         tenant_id: str,
-        vector: list[float],
+        vectors: dict[str, list[float]],
         limit: int = 50,
-    ) -> dict[str, int]:
+    ) -> dict[str, dict[str, int]]:
         alias = active_alias_name(tenant_id)
+        ranks: dict[str, dict[str, int]] = {}
         with httpx.Client(timeout=self.timeout_seconds, trust_env=False) as client:
-            resp = client.post(
-                f"{self.base_url}/collections/{alias}/points/search",
-                json={
-                    "vector": {"name": "dense_bge_m3", "vector": vector},
-                    "filter": {
-                        "must": [
-                            {"key": "tenant_id", "match": {"value": tenant_id}},
-                            {"key": "status", "match": {"value": "ACTIVE"}},
-                        ]
-                    },
-                    "limit": limit,
-                    "with_payload": ["sku_id", "tenant_id"],
-                },
-            )
-            resp.raise_for_status()
-            raw_result = resp.json().get("result")
-            hits: list[dict[str, Any]] = (
-                cast(list[dict[str, Any]], raw_result)
-                if isinstance(raw_result, list)
-                else []
-            )
-        ranks: dict[str, int] = {}
-        for rank, hit in enumerate(hits, start=1):
-            raw_payload = hit.get("payload")
-            payload: dict[str, Any] = (
-                cast(dict[str, Any], raw_payload)
-                if isinstance(raw_payload, dict)
-                else {}
-            )
-            if payload.get("tenant_id") != tenant_id:
-                continue
-            sku_id = str(payload.get("sku_id") or "")
-            if sku_id:
-                ranks[sku_id] = rank
+            for keys in batched(vectors, 32):
+                searches = [
+                    {
+                        "vector": {"name": "dense_bge_m3", "vector": vectors[key]},
+                        "filter": {
+                            "must": [
+                                {"key": "tenant_id", "match": {"value": tenant_id}},
+                                {"key": "status", "match": {"value": "ACTIVE"}},
+                            ]
+                        },
+                        "limit": limit,
+                        "with_payload": ["sku_id", "tenant_id"],
+                    }
+                    for key in keys
+                ]
+                resp = client.post(
+                    f"{self.base_url}/collections/{alias}/points/search/batch",
+                    json={"searches": searches},
+                )
+                resp.raise_for_status()
+                results = _BATCH.validate_json(resp.content, strict=True)["result"]
+                if len(results) != len(keys):
+                    raise ValueError("incomplete Qdrant batch")
+                for key, hits in zip(keys, results, strict=True):
+                    ranks[key] = self._ranks(tenant_id, hits)
         return ranks
+
+    @staticmethod
+    def _ranks(tenant_id: str, hits: list[_Hit]) -> dict[str, int]:
+        return {
+            hit["payload"]["sku_id"]: rank
+            for rank, hit in enumerate(hits, start=1)
+            if hit["payload"]["tenant_id"] == tenant_id
+        }
 
 
 def _compute_items_checksum(active_items: list[dict[str, Any]]) -> str:

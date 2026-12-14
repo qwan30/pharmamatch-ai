@@ -35,6 +35,7 @@ func (h handler) mountWP03Public(m chi.Router) {
 
 func (h handler) mountWP03Internal(m chi.Router) {
 	m.Route("/internal/v1", func(r chi.Router) {
+		r.Post("/eval-results", h.recordEvalResult)
 		r.Post("/jobs/{jobId}/claim", h.internalJobClaim)
 		r.Post("/jobs/{jobId}/heartbeat", h.internalJobHeartbeat)
 		r.Post("/jobs/{jobId}/complete", h.internalJobComplete)

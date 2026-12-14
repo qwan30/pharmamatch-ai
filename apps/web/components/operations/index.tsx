@@ -9,6 +9,7 @@ import { Badge, Button, Empty, PageHeader, Search, Status, Tabs } from "@/compon
 import { Results, useList, useResource } from "@/components/catalog/api"
 import { Back, Confirm, Grid } from "@/components/catalog/shared"
 import { reason } from "@/components/catalog/reasons"
+import { EvaluationDetail, EvaluationRuns } from "./evaluations"
 import "../catalog/catalog.css"
 import "./operations.css"
 
@@ -35,6 +36,14 @@ function isJobActive(state: string) {
 export default function Operations() {
   const { path, w, t } = useApp()
   const [, area, sub, id, extra] = path.split("/")
+  if (area === "operations" && sub === "evaluations") {
+    if (!w.permissions?.includes("evaluation.manage")) {
+      return <Empty title={t("Access restricted", "Không có quyền truy cập")} />
+    }
+    if (!id && extra === undefined) return <EvaluationRuns />
+    if (extra === undefined && z.uuid().safeParse(id).success) return <EvaluationDetail id={id} />
+    return <Empty title={t("Page not found", "Không tìm thấy trang")} />
+  }
   const canInspect = !!(w.permissions?.includes("job.inspect") || w.permissions?.includes("job.retry"))
   if (!canInspect) return <Empty title={t("Access restricted", "Không có quyền truy cập")} />
   if (area === "operations" && sub === "jobs" && !extra) {

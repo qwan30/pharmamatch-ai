@@ -541,7 +541,7 @@ func Complete(ctx context.Context, tx *db.TenantTx, jobID string, in CompleteInp
 		return CompletionView{}, 0, command.Problem("UNAVAILABLE", 503)
 	}
 	diff, _ := json.Marshal(map[string]any{"stage": cur.Stage, "fence_token": in.FenceToken, "result_digest": in.ResultDigest})
-	if err := tx.Queries().RecordSystemAudit(ctx, q.RecordSystemAuditParams{
+	if err := tx.RecordSystemAudit(ctx, q.RecordSystemAuditParams{
 		TenantID:  tx.ID(),
 		ActorID:   cur.RequestedBy,
 		Action:    "completeJob",
@@ -631,7 +631,7 @@ func Fail(ctx context.Context, tx *db.TenantTx, jobID string, in FailInput, requ
 		sseEv = &ev
 	}
 	diff, _ := json.Marshal(map[string]any{"state": nextState, "error_code": in.ErrorCode, "attempt_count": updated.AttemptCount})
-	if err := tx.Queries().RecordSystemAudit(ctx, q.RecordSystemAuditParams{
+	if err := tx.RecordSystemAudit(ctx, q.RecordSystemAuditParams{
 		TenantID:  tx.ID(),
 		ActorID:   cur.RequestedBy,
 		Action:    "failJob",
@@ -713,7 +713,7 @@ func ReconcileTenant(ctx context.Context, tx *db.TenantTx, graceSeconds, cooldow
 			}
 		}
 		diff, _ := json.Marshal(map[string]any{"state": rec.State, "fence_token": rec.FenceToken, "reason": "LEASE_EXPIRED"})
-		_ = tx.Queries().RecordSystemAudit(ctx, q.RecordSystemAuditParams{
+		if err := tx.RecordSystemAudit(ctx, q.RecordSystemAuditParams{
 			TenantID:  tx.ID(),
 			ActorID:   rec.RequestedBy,
 			Action:    "reclaimExpiredJob",
@@ -724,7 +724,9 @@ func ReconcileTenant(ctx context.Context, tx *db.TenantTx, graceSeconds, cooldow
 			Diff:      diff,
 			RequestID: "dispatcher-reconciler",
 			TraceID:   rec.TraceID,
-		})
+		}); err != nil {
+			return stats, nil, err
+		}
 	}
 
 	promoted, err := tx.Queries().PromoteDueRetryJobs(ctx)

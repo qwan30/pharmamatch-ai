@@ -90,6 +90,50 @@ def test_dispatch_requires_auth_scope_idempotency_and_forbids_extra(
     assert r_extra.headers["content-type"].startswith("application/problem+json")
 
 
+def test_dispatch_only_publishes_registered_tasks(monkeypatch: Any) -> None:
+    from pharmamatch.workers.celery_app import STAGE_ROUTING, celery_app
+
+    monkeypatch.setenv("PM_WORKLOAD_KEY", TEST_SECRET)
+    celery_app.loader.import_default_modules()
+    sent: list[str] = []
+
+    def enqueue(**kwargs: Any) -> str:
+        sent.append(kwargs["task_name"])
+        return kwargs["task_id"]
+
+    monkeypatch.setattr(tasks_router, "enqueue_celery_task", enqueue)
+    client = TestClient(app)
+    for stage, queue in (
+        ("DOCUMENT_PARSE_CHUNK", "ocr"),
+        ("DOCUMENT_EXTRACT_CHUNK", "extract"),
+        ("DOCUMENT_MATCH_CHUNK", "match"),
+        ("DOCUMENT_FINALIZE", "general"),
+        ("CATALOG_IMPORT", "index"),
+        ("INDEX_BATCH", "index"),
+        ("INDEX_PROMOTE", "index"),
+        ("REPORT_EXPORT", "general"),
+        ("EVAL_SHARD", "eval"),
+    ):
+        response = client.post(
+            "/ai/v1/jobs/dispatch",
+            json={**_dispatch_body(), "stage": stage, "queue": queue},
+            headers=_auth_headers("jobs.dispatch"),
+        )
+        assert response.status_code == 422
+        assert response.json()["code"] == "UNSUPPORTED_STAGE"
+    assert sent == []
+    assert len(STAGE_ROUTING) == 4
+    for stage, (queue, name) in STAGE_ROUTING.items():
+        assert name in celery_app.tasks
+        response = client.post(
+            "/ai/v1/jobs/dispatch",
+            json={**_dispatch_body(), "stage": stage, "queue": queue},
+            headers=_auth_headers("jobs.dispatch"),
+        )
+        assert response.status_code == 202
+        assert sent.pop() == name
+
+
 def test_dispatch_enqueues_celery_task_and_returns_202(monkeypatch: Any) -> None:
     monkeypatch.setenv("PM_WORKLOAD_KEY", TEST_SECRET)
     sent: list[dict[str, Any]] = []
@@ -134,6 +178,17 @@ def test_dispatch_enqueues_celery_task_and_returns_202(monkeypatch: Any) -> None
     assert sent[0]["queue"] == "scan"
     assert sent[0]["task_name"] == "pharmamatch.scan.document"
     assert sent[0]["kwargs"]["job_id"] == UID2
+    dispatch = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
+    retry = client.post(
+        "/ai/v1/jobs/dispatch",
+        json=_dispatch_body(),
+        headers={**_auth_headers("jobs.dispatch"), "traceparent": dispatch},
+    )
+    assert retry.status_code == 202
+    assert sent[1]["task_id"] == sent[0]["task_id"]
+    assert sent[1]["headers"]["origin_traceparent"] == TRACE
+    assert sent[1]["headers"]["traceparent"] == dispatch
+    assert sent[1]["kwargs"]["traceparent"] == dispatch
 
 
 def test_scan_endpoint_streams_from_core_and_propagates_stale_fence(

@@ -17,6 +17,7 @@ from pharmamatch.clients.core_internal import (
     StaleFenceError,
 )
 from pharmamatch.extraction.pipeline import run_extraction_pipeline
+from pharmamatch.observability import observe
 from pharmamatch.security.sandbox_scanner import HARD_MAX_FILE_BYTES
 from pharmamatch.workers.base import LeaseHeartbeater
 from pharmamatch.workers.celery_app import celery_app
@@ -133,19 +134,20 @@ def execute_extract_job(
             if abort_event.is_set():
                 raise StaleFenceError("Lease lost before extraction")
 
-            output = run_extraction_pipeline(
-                data=quarantine.content,
-                document_id=document_id,
-                run_id=run_id,
-                tenant_id=tenant_id,
-                job_id=job_id,
-                filename=effective_filename,
-                declared_mime=effective_mime,
-                request_id=resolved_req,
-                traceparent=active_trace,
-                core=core,
-                simulate_fault=simulate_fault,
-            )
+            with observe("extract", traceparent or active_trace) as extraction_trace:
+                output = run_extraction_pipeline(
+                    data=quarantine.content,
+                    document_id=document_id,
+                    run_id=run_id,
+                    tenant_id=tenant_id,
+                    job_id=job_id,
+                    filename=effective_filename,
+                    declared_mime=effective_mime,
+                    request_id=resolved_req,
+                    traceparent=extraction_trace,
+                    core=core,
+                    simulate_fault=simulate_fault,
+                )
 
             for page in output.pages:
                 if abort_event.is_set():

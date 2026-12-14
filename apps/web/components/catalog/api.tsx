@@ -217,6 +217,10 @@ export function useSave() {
           queryKey: tenantQueryKey(tenant, "master"),
           predicate: ({ queryKey }) => {
             const url = String(queryKey.at(-1))
+            if (path.startsWith("copilot/threads/") && path.endsWith("/messages"))
+              return url.split("?")[0] === path.slice(0, -"/messages".length)
+            if (path.startsWith("copilot/proposals/"))
+              return url.split("?")[0] === path.slice(0, path.lastIndexOf("/")) || url.startsWith("purchase-orders")
             if (path.includes("/mappings")) return url.startsWith(path.split("/mappings")[0] + "/mappings")
             if (resource === "catalog/skus")
               return (

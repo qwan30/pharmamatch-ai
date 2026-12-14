@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from hypothesis import given
@@ -17,7 +19,11 @@ from pharmamatch.clients.core_internal import (
     StaleFenceError,
 )
 from pharmamatch.indexing.qdrant_indexer import run_index_rebuild
-from pharmamatch.matching.engine import match_document_rows
+from pharmamatch.matching.engine import (
+    build_dense_vector,
+    match_document_rows,
+    verified_match,
+)
 from pharmamatch.matching.gates import evaluate_gates_from_dict
 from pharmamatch.security.workload_auth import mint_workload_token
 from pharmamatch.workers.celery_app import STAGE_ROUTING
@@ -609,3 +615,68 @@ def test_hypothesis_unit_equivalence_and_inactive_sku_never_auto(
     )
     assert res_inactive["G10"] == "CONFLICT"
     assert res_inactive["eligibleForAuto"] is False
+
+
+def test_verified_and_explicit_empty_ranks_do_not_embed():
+    rows = _sample_rows()
+    assert [
+        row["rowId"]
+        for row in rows
+        if verified_match(row, _sample_snapshot()["items"]) is None
+    ] == [ROW3_ID]
+    with patch(
+        "pharmamatch.matching.engine._dense_tokens",
+        side_effect=AssertionError("unexpected local vector"),
+    ):
+        report = match_document_rows(
+            document_id=DOC_ID,
+            run_id=RUN_ID,
+            tenant_id=TENANT_ID,
+            policy_version="policy-v1",
+            calibrated_auto_enabled=False,
+            rows=rows,
+            snapshot=_sample_snapshot(),
+            qdrant_dense_ranks={ROW3_ID: {}},
+        )
+    assert report["rows"][0]["decision"] == "AUTO_MATCHED"
+    assert report["rows"][1]["decision"] == "REJECTED_CONFLICT"
+    assert report["rows"][2]["candidates"]
+    assert all(
+        candidate["denseRank"] is None for candidate in report["rows"][2]["candidates"]
+    )
+
+
+def test_exact_and_hard_conflict_skip_retrieval_preparation():
+    with patch(
+        "pharmamatch.matching.engine.sku_search_text",
+        side_effect=AssertionError("unexpected retrieval preparation"),
+    ):
+        result = match_document_rows(
+            document_id=DOC_ID,
+            run_id=RUN_ID,
+            tenant_id=TENANT_ID,
+            policy_version="policy-v1",
+            calibrated_auto_enabled=False,
+            rows=_sample_rows()[:2],
+            snapshot=_sample_snapshot(),
+        )
+    assert [row["decision"] for row in result["rows"]] == [
+        "AUTO_MATCHED",
+        "REJECTED_CONFLICT",
+    ]
+
+
+def test_stub_vector_parity_across_collisions_and_dimensions():
+    # Fixed digest from before the token-projection optimization, including sign cancellation.
+    texts = [
+        "",
+        "Trường Đà Nẵng 10 mg 5ml",
+        "SYN medication 500mg",
+        "X-500-abc 79 90 ml",
+        *(f"SYN {i} {i + 1} {i + 3} 5 ml" for i in range(100)),
+    ]
+    vectors = [build_dense_vector(text, dim) for dim in (1, 5, 128) for text in texts]
+    assert (
+        hashlib.sha256(json.dumps(vectors).encode()).hexdigest()
+        == "031799ca8eeafecdde97a30d8d3be61f90d9d7e936fa081afc43a7eb9a8d4322"
+    )

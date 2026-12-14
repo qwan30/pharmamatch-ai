@@ -4,9 +4,6 @@ import (
 	"context"
 	"fmt"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/propagation"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"log/slog"
 	"net/http"
 	"os"
@@ -16,6 +13,7 @@ import (
 	"pharmamatch/core/internal/events"
 	"pharmamatch/core/internal/platform/cache"
 	"pharmamatch/core/internal/platform/db"
+	"pharmamatch/core/internal/platform/telemetry"
 	"pharmamatch/core/internal/storage"
 	"pharmamatch/core/internal/tenant"
 	"strings"
@@ -58,20 +56,20 @@ func run() error {
 		return fmt.Errorf("invalid pool configuration")
 	}
 	defer store.Close()
-	limits := cache.New(os.Getenv("CACHE_ADDRESS"))
+	limits, err := cache.New(os.Getenv("CACHE_ADDRESS"))
+	if err != nil {
+		return err
+	}
 	defer func() {
 		if err := limits.Close(); err != nil {
 			slog.Error("cache close failed")
 		}
 	}()
-	provider := sdktrace.NewTracerProvider()
-	defer func() {
-		if err := provider.Shutdown(context.Background()); err != nil {
-			slog.Error("trace shutdown failed")
-		}
-	}()
-	otel.SetTracerProvider(provider)
-	otel.SetTextMapPropagator(propagation.TraceContext{})
+	shutdown, err := telemetry.Install(ctx, "core-api")
+	if err != nil {
+		return err
+	}
+	defer shutdown()
 	s3Client := storage.NewClient(storage.Config{
 		Endpoint:  envOr("MINIO_ENDPOINT", "http://minio:9000"),
 		AccessKey: firstNonEmpty(os.Getenv("MINIO_ACCESS_KEY"), os.Getenv("MINIO_ROOT_USER")),
@@ -97,7 +95,7 @@ func run() error {
 		auth:   auth.New(issuer, secret),
 		limits: limits,
 	}
-	server := &http.Server{Addr: ":8181", Handler: otelhttp.NewHandler(api.routes(), "core"), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
+	server := &http.Server{Addr: ":8181", Handler: telemetry.WithMetrics(ctx, store, otelhttp.NewHandler(api.routes(), "core")), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
 	errs := make(chan error, 1)
 	go func() { errs <- server.ListenAndServe() }()
 	select {

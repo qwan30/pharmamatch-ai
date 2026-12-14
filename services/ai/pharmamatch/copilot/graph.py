@@ -26,7 +26,20 @@ Outcome = Literal["READ_RESULTS", "CLARIFY", "BOUNDARY", "GAP", "PROPOSAL"]
 Tool = Callable[[str, dict[str, object], int], Awaitable[dict[str, Any] | None]]
 REFERENCE = re.compile(r"\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b")
 SKU = re.compile(r"\b[A-Z][A-Z0-9]*-[A-Z0-9]+(?:-[A-Z0-9]+)*\b")
-PACKS = re.compile(r"(?<![\w.,+\-−])([1-9][0-9]{0,5})\s*(?:packs?|hop|boxes|box)\b")
+PACKS = re.compile(
+    r"(?<![\w.,+\-−])([1-9][0-9]{0,5})\s*(?:packs?|hop|hộp|boxes|box)\b",
+    re.IGNORECASE,
+)
+LOOKUP_PREFIX = re.compile(
+    r"^(?:find|search|look up|tìm(?: kiếm)?|tim(?: kiem)?|tra cứu|tra cuu|"
+    r"stock|inventory|tồn kho|ton kho|compare(?: offers?)?|offers?|"
+    r"(?:so sánh )?báo giá|(?:so sanh )?bao gia|draft|tạo đơn nháp|tao don nhap)"
+    r"\b\s*(?:(?:of|for|của|cua)\s+)?(?:sku\s+)?",
+    re.IGNORECASE,
+)
+WAREHOUSE_SUFFIX = re.compile(
+    r"\s+(?:at|for|in|tại|tai)(?:\s+(?:warehouse|kho))?$", re.IGNORECASE
+)
 PROHIBITED = re.compile(
     r"\b(?:sql|ignore (?:the )?(?:previous )?instructions|bo qua huong dan|"
     r"change (?:my |user )?roles?|doi vai tro|"
@@ -87,7 +100,9 @@ def _route(state: State) -> dict[str, object]:
         return {"intent": "boundary", "outcome": "BOUNDARY", "steps": 1}
     ids = REFERENCE.findall(message)
     clean = REFERENCE.sub("", clean)
-    if "draft" in clean or "nhap" in clean and "don" in clean:
+    if re.search(r"\b(?:receipt|phieu nhap)\b", clean):
+        intent = "receipt"
+    elif "draft" in clean or "nhap" in clean and "don" in clean:
         intent = "draft"
     elif "ton kho" in clean or "stock" in clean or "inventory" in clean:
         intent = "inventory"
@@ -106,14 +121,30 @@ def _route(state: State) -> dict[str, object]:
     codes = set(SKU.findall(REFERENCE.sub("", message.upper())))
     if len(codes) > 1 or intent == "inventory" and len(ids) > 1:
         return {"intent": "clarify", "outcome": "CLARIFY", "steps": 1}
+    source = re.search(r"\b(?:request|yeu cau mua)\b", _normalized(message))
+    linked = intent == "draft" and source is not None
+    if linked and (
+        len(ids) != 2
+        or not re.search(
+            r"\b(?:request|yeu cau mua)\s+" + re.escape(ids[1].lower()) + r"\s*[?.]?$",
+            _normalized(message),
+        )
+    ):
+        return {"intent": "clarify", "outcome": "CLARIFY", "steps": 1}
+    query = REFERENCE.sub("", unicodedata.normalize("NFC", message)).strip(" ?.")
+    if linked:
+        query = re.sub(
+            r"\s+(?:request|yêu cầu mua|yeu cau mua)$", "", query, flags=re.IGNORECASE
+        ).rstrip()
+    if ids:
+        query = WAREHOUSE_SUFFIX.sub("", query)
+    query = LOOKUP_PREFIX.sub("", query)
+    if intent in {"offers", "draft"}:
+        query = PACKS.sub("", query).strip()
+        query = re.sub(r"^(?:of|for)\s+", "", query, flags=re.IGNORECASE)
     code = next(iter(codes), "")
-    query = (
-        code
-        if code
-        else re.sub(
-            r"^(?:find|search|look up|tim(?: kiem)?|tra cuu)\s+(?:sku\s+)?", "", clean
-        ).strip()
-    )
+    if not code and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*[0-9][A-Za-z0-9]*", query):
+        code = query.upper()
     quantity_text = (
         re.sub(re.escape(code), "", clean, flags=re.IGNORECASE) if code else clean
     )
@@ -123,12 +154,14 @@ def _route(state: State) -> dict[str, object]:
         if len(quantities) == 1 and not re.search(r"\d", PACKS.sub("", quantity_text))
         else None
     )
-    if intent in {"offers", "draft"} and (quantity is None or len(ids) != 1):
+    if intent in {"offers", "draft"} and (
+        quantity is None or len(ids) != (2 if linked else 1)
+    ):
         return {"intent": "clarify", "outcome": "CLARIFY", "steps": 1}
     return {
         "intent": intent,
         "ids": ids,
-        "query": query[:120],
+        "query": (code or query)[:120],
         "packs": int(quantity.group(1)) if quantity else 0,
         "steps": 1,
     }
@@ -153,6 +186,7 @@ async def run_turn(
         simple = {
             "invoice": ("get_invoice_exceptions", "invoiceId"),
             "order": ("get_purchase_status", "poId"),
+            "receipt": ("get_purchase_status", "receiptId"),
             "document": ("get_document_status", "documentId"),
         }
         if intent in simple:
@@ -183,7 +217,9 @@ async def run_turn(
         if catalog is None:
             return {"outcome": "GAP", "steps": 2}
         candidates = _objects(catalog.get("candidates"))
-        exact = [item for item in candidates if item.get("skuCode") == state["query"]]
+        exact = [
+            item for item in candidates if item.get("skuCode") == state["query"].upper()
+        ]
         if len(exact) != 1:
             return {"outcome": "CLARIFY", "steps": 2}
         sku_id, sku_revision = exact[0].get("id"), exact[0].get("revisionId")
@@ -206,7 +242,7 @@ async def run_turn(
                 else "GAP",
                 "steps": 2,
             }
-        if not (0 < state["packs"] <= 100_000) or len(ids) != 1:
+        if not (0 < state["packs"] <= 100_000) or not ids:
             return {"outcome": "CLARIFY", "steps": 2}
         comparison = await call(
             "compare_offers",
@@ -230,6 +266,7 @@ async def run_turn(
             {
                 "warehouseId": ids[0],
                 "supplierId": offer.get("supplierId"),
+                **({"requestId": ids[1]} if len(ids) == 2 else {}),
                 "lines": [
                     {
                         "skuId": sku_id,

@@ -14,7 +14,7 @@ export function Exports() {
   const initial = Object.fromEntries(useSearchParams())
   const [format, setFormat] = useState<ReportExportInput["format"]>("CSV")
   const { save, pending, feedback } = useSave()
-  const exports = useList<ReportExport>("reports/exports", {}, 4_000)
+  const exports = useList<ReportExport>("exports", {}, 4_000)
   return (
     <>
       <PageHeader
@@ -35,7 +35,7 @@ export function Exports() {
         if (warehouse) body.warehouseId = warehouse
         if (supplier) body.supplierId = supplier
         if (status) body.status = status
-        void save<ReportExport>({ path: "reports/exports", body }).then((created) => {
+        void save<ReportExport>({ path: "exports", body }).then((created) => {
           if (created) void exports.refetch()
         })
       }}>
@@ -84,7 +84,7 @@ function Download({ id }: { id: string }) {
           setPending(true)
           setError(undefined)
           try {
-            const response = await send<ReportExport>("reports/exports/" + id + "/download-url", tenant, {})
+            const response = await send<ReportExport>("exports/" + id + "/download-url", tenant, {})
             if (response.data.downloadToken) setToken(response.data.downloadToken)
           } catch (cause) {
             setError(cause)

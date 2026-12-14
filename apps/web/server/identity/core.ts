@@ -71,7 +71,7 @@ export async function requestCore(
     method: write?.method ?? "GET",
     headers,
     body: write ? (typeof write.body === "string" ? write.body : JSON.stringify(write.body)) : undefined,
-    signal: AbortSignal.timeout(path.startsWith("catalog/imports") ? 60000 : 7000),
+    signal: AbortSignal.timeout(path.startsWith("catalog/imports") || path.startsWith("reports/download/") ? 60000 : 7000),
     redirect: "error",
     cache: "no-store",
   } satisfies RequestInit

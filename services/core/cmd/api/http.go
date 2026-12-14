@@ -48,6 +48,9 @@ func (h handler) routes() http.Handler {
 			w.Header().Set("X-Request-Id", id)
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			otel.GetTextMapPropagator().Inject(r.Context(), propagation.HeaderCarrier(w.Header()))
+			if current := w.Header().Get("traceparent"); current != "" {
+				r.Header.Set("traceparent", current)
+			}
 			next.ServeHTTP(w, r)
 		})
 	})
@@ -180,7 +183,7 @@ func (h handler) process(ctx context.Context, r *http.Request, req *tenant.Reque
 	req.Tenant = r.Header.Get("X-Organization-Id")
 	req.ID = chi.URLParam(r, "id")
 	invalid := tenant.Problem("INVALID", 422)
-	route, master := tenant.Master(op)
+	route, _ := tenant.Master(op)
 	req.MappingID = chi.URLParam(r, "mappingId")
 	if v := chi.URLParam(r, "revision"); v != "" {
 		req.Revision, e = strconv.ParseInt(v, 10, 64)
@@ -189,6 +192,10 @@ func (h handler) process(ctx context.Context, r *http.Request, req *tenant.Reque
 		}
 	}
 	req.Filters = make(map[string][]string)
+	filterNames := route.Filters
+	if op == "listAudit" {
+		filterNames = "q action"
+	}
 	for _, id := range []string{req.Tenant, req.ID, req.MappingID} {
 		if id != "" && (len(id) != 36 || uuid.Validate(id) != nil) {
 			return empty, invalid
@@ -211,7 +218,7 @@ func (h handler) process(ctx context.Context, r *http.Request, req *tenant.Reque
 				return empty, invalid
 			}
 		default:
-			if !master || key == "" || strings.ContainsAny(key, " \t\r\n") || !strings.Contains(" "+route.Filters+" ", " "+key+" ") || utf8.RuneCountInString(values[0]) > 160 || !utf8.ValidString(values[0]) || strings.ContainsRune(values[0], 0) {
+			if key == "" || strings.ContainsAny(key, " \t\r\n") || !strings.Contains(" "+filterNames+" ", " "+key+" ") || utf8.RuneCountInString(values[0]) > 160 || !utf8.ValidString(values[0]) || strings.ContainsRune(values[0], 0) {
 				return empty, invalid
 			}
 			if strings.HasSuffix(key, "Id") && uuid.Validate(values[0]) != nil {

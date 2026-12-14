@@ -20,6 +20,15 @@ import (
 func RunTool(ctx context.Context, tx *db.TenantTx, grant TurnGrant, name, key, requestID, traceID string, input ToolRequest, read ExecuteRead) (ToolReply, *command.Failure, error) {
 	var reply ToolReply
 	spec, ok := Tool(name)
+	if name == "get_purchase_status" {
+		var ids map[string]string
+		if err := command.Decode(input.Arguments, &ids); err != nil || len(ids) != 1 {
+			return reply, command.Problem("INVALID", 422), nil
+		}
+		if _, receipt := ids["receiptId"]; receipt {
+			spec = ToolSpec{"getGoodsReceipt", "receiving.read", "receiptId", "/receiving/"}
+		}
+	}
 	if !ok || !slices.Contains(grant.Tools, name) {
 		if err := RecordToolDenial(ctx, tx, grant, requestID, traceID, "TOOL_SCOPE"); err != nil {
 			return reply, nil, err
@@ -138,7 +147,7 @@ func RunTool(ctx context.Context, tx *db.TenantTx, grant TurnGrant, name, key, r
 	if err != nil {
 		return ToolReply{}, nil, err
 	}
-	if err := x.Record(ctx, q.RecordParams{
+	if err := tx.RecordAudit(ctx, q.RecordParams{
 		TenantID: tx.ID(), ActorID: grant.ActorID, Entity: "copilot_tool_run", EntityID: runID,
 		Action: "runCopilotTool", Version: 1, Reason: state, Diff: diff, RequestID: requestID, TraceID: traceID,
 	}); err != nil {
@@ -148,7 +157,7 @@ func RunTool(ctx context.Context, tx *db.TenantTx, grant TurnGrant, name, key, r
 }
 
 func RecordToolDenial(ctx context.Context, tx *db.TenantTx, grant TurnGrant, requestID, traceID, reason string) error {
-	return tx.Queries().Record(ctx, q.RecordParams{
+	return tx.RecordAudit(ctx, q.RecordParams{
 		TenantID: tx.ID(), ActorID: grant.ActorID, Entity: "copilot_turn", EntityID: grant.TurnID,
 		Action: "denyCopilotTool", Version: 1, Reason: reason, Diff: []byte("{}"), RequestID: requestID, TraceID: traceID,
 	})

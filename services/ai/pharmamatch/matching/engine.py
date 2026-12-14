@@ -32,18 +32,33 @@ def tokenize_for_bm25(text: str) -> list[str]:
 
 
 def build_dense_vector(text: str, dim: int = DENSE_DIM) -> list[float]:
-    tokens = tokenize_for_bm25(text)
+    return _dense_tokens(tokenize_for_bm25(text), dim, {})
+
+
+def _dense_tokens(
+    tokens: list[str], dim: int, projections: dict[str, tuple[int, float]]
+) -> list[float]:
     vec = [0.0] * dim
     if not tokens:
         vec[0] = 1.0
         return vec
+    occupied: set[int] = set()
     for tok in tokens:
-        digest = hashlib.sha256(tok.encode("utf-8")).digest()
-        idx = int.from_bytes(digest[:2], "big") % dim
-        sign = 1.0 if (digest[2] & 1) == 0 else -1.0
+        projection = projections.get(tok)
+        if projection is None:
+            digest = hashlib.sha256(tok.encode("utf-8")).digest()
+            projection = (
+                int.from_bytes(digest[:2], "big") % dim,
+                1.0 if (digest[2] & 1) == 0 else -1.0,
+            )
+            projections[tok] = projection
+        idx, sign = projection
         vec[idx] += sign
-    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
-    return [round(v / norm, 6) for v in vec]
+        occupied.add(idx)
+    norm = math.sqrt(sum(vec[i] * vec[i] for i in occupied)) or 1.0
+    for i in occupied:
+        vec[i] = round(vec[i] / norm, 6)
+    return vec
 
 
 def build_sparse_vector(text: str) -> tuple[list[int], list[float]]:
@@ -127,12 +142,11 @@ def _bm25_scores(query_tokens: list[str], docs: list[list[str]]) -> list[float]:
     return scores
 
 
-def _cosine(a: list[float], b: list[float]) -> float:
-    return sum(x * y for x, y in zip(a, b, strict=False))
+def fuzzy_score(query_text: str, item: dict[str, Any]) -> float:
+    return _score_targets(fold_vietnamese_for_retrieval(query_text), item, {})
 
 
-def _fuzzy_score(query_text: str, item: dict[str, Any]) -> float:
-    q = fold_vietnamese_for_retrieval(query_text)
+def _score_targets(q: str, item: dict[str, Any], ratios: dict[str, float]) -> float:
     if not q:
         return 0.0
     targets = [
@@ -147,7 +161,10 @@ def _fuzzy_score(query_text: str, item: dict[str, Any]) -> float:
     for target in targets:
         if not target:
             continue
-        ratio = SequenceMatcher(None, q, target).ratio()
+        ratio = ratios.get(target)
+        if ratio is None:
+            ratio = SequenceMatcher(None, q, target).ratio()
+            ratios[target] = ratio
         best = max(best, ratio)
     return best
 
@@ -288,6 +305,39 @@ def _candidate_dict(
     }
 
 
+def verified_match(
+    row: dict[str, Any], items: list[dict[str, Any]]
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    supplier_sku = normalize_identity_text(str(row.get("supplierSku") or ""))
+    barcode = normalize_identity_text(str(row.get("barcode") or ""))
+    id_val = supplier_sku or barcode
+
+    exact_items: list[dict[str, Any]] = []
+    if id_val:
+        for item in items:
+            v_ids = {
+                normalize_identity_text(v)
+                for v in _as_str_list(item.get("verifiedIdentifiers"))
+            }
+            v_ids.add(normalize_identity_text(str(item.get("skuCode") or "")))
+            if id_val in v_ids:
+                exact_items.append(item)
+
+    if len(exact_items) == 1:
+        exact_item = exact_items[0]
+        obs = _build_observed_for_candidate(row, exact_item, exact_id_match=True)
+        cand_eval_input = {
+            **exact_item,
+            "completeIdentity": True,
+            "indexCurrent": True,
+            "mappingVerified": True,
+        }
+        gate_eval = evaluate_gates_from_dict(obs, cand_eval_input)
+        if gate_eval["eligibleForAuto"] or gate_eval["hasConflict"]:
+            return exact_item, gate_eval
+    return None
+
+
 def match_document_rows(
     *,
     document_id: str,
@@ -307,9 +357,8 @@ def match_document_rows(
     effective_calibrated = bool(calibrated_auto_enabled and env_calibrated)
     retrieval_degraded = bool(simulate_qdrant_outage)
 
-    sku_texts = [sku_search_text(item) for item in items]
-    sku_tokens = [tokenize_for_bm25(t) for t in sku_texts]
-    sku_vecs = [build_dense_vector(t) for t in sku_texts]
+    sku_tokens: list[list[str]] | None = None
+    sku_vecs: list[list[float]] | None = None
 
     row_results: list[dict[str, Any]] = []
     auto_count = 0
@@ -321,31 +370,9 @@ def match_document_rows(
         row_id = str(row["rowId"])
         row_rev_id = str(row["rowRevisionId"])
         source_key = str(row["sourceRowKey"])
-        supplier_sku = normalize_identity_text(str(row.get("supplierSku") or ""))
-        barcode = normalize_identity_text(str(row.get("barcode") or ""))
-        id_val = supplier_sku or barcode
-
-        exact_items: list[dict[str, Any]] = []
-        if id_val:
-            for item in items:
-                v_ids = {
-                    normalize_identity_text(v)
-                    for v in _as_str_list(item.get("verifiedIdentifiers"))
-                }
-                v_ids.add(normalize_identity_text(str(item.get("skuCode") or "")))
-                if id_val in v_ids:
-                    exact_items.append(item)
-
-        if len(exact_items) == 1:
-            exact_item = exact_items[0]
-            obs = _build_observed_for_candidate(row, exact_item, exact_id_match=True)
-            cand_eval_input = {
-                **exact_item,
-                "completeIdentity": True,
-                "indexCurrent": True,
-                "mappingVerified": True,
-            }
-            gate_eval = evaluate_gates_from_dict(obs, cand_eval_input)
+        verified = verified_match(row, items)
+        if verified is not None:
+            exact_item, gate_eval = verified
             cand = _candidate_dict(
                 item=exact_item,
                 exact_match=True,
@@ -407,8 +434,9 @@ def match_document_rows(
             if x
         )
         q_tokens = tokenize_for_bm25(query_text)
-        q_vec = build_dense_vector(query_text)
 
+        if sku_tokens is None:
+            sku_tokens = [tokenize_for_bm25(sku_search_text(item)) for item in items]
         bm25_raw = _bm25_scores(q_tokens, sku_tokens)
         bm25_ranked = [
             idx
@@ -424,13 +452,22 @@ def match_document_rows(
         dense_rank_map: dict[int, int] = {}
         if not retrieval_degraded:
             external_ranks = (qdrant_dense_ranks or {}).get(row_id)
-            if external_ranks:
+            if external_ranks is not None:
                 for idx, item in enumerate(items):
                     r = external_ranks.get(str(item["skuId"]))
                     if r is not None:
                         dense_rank_map[idx] = r
             else:
-                dense_scores = [_cosine(q_vec, v) for v in sku_vecs]
+                if sku_vecs is None:
+                    projections: dict[str, tuple[int, float]] = {}
+                    sku_vecs = [
+                        _dense_tokens(t, DENSE_DIM, projections) for t in sku_tokens
+                    ]
+                q_vec = _dense_tokens(q_tokens, DENSE_DIM, {})
+                active = [(i, weight) for i, weight in enumerate(q_vec) if weight]
+                dense_scores = [
+                    sum(weight * v[i] for i, weight in active) for v in sku_vecs
+                ]
                 dense_ranked = [
                     idx
                     for idx, score in sorted(
@@ -443,7 +480,9 @@ def match_document_rows(
                     idx: rank for rank, idx in enumerate(dense_ranked[:50], start=1)
                 }
 
-        fuzzy_scores = [_fuzzy_score(query_text, item) for item in items]
+        folded = fold_vietnamese_for_retrieval(query_text)
+        ratios: dict[str, float] = {}
+        fuzzy_scores = [_score_targets(folded, item, ratios) for item in items]
         fuzzy_ranked = [
             idx
             for idx, score in sorted(

@@ -50,17 +50,18 @@ IDEMPOTENCY_KEY_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 router = APIRouter()
 
 
+def incoming_parent(request: Request) -> str | None:
+    trace = request.headers.get("traceparent", "")
+    parts = TRACEPARENT_RE.fullmatch(trace)
+    return trace if parts and int(parts[1], 16) and int(parts[2], 16) else None
+
+
 def extract_correlation(request: Request) -> tuple[str, str, dict[str, str]]:
     request_id = request.headers.get("x-request-id", "")
     if not REQUEST_ID_RE.fullmatch(request_id):
         request_id = str(uuid.uuid4())
-    trace = request.headers.get("traceparent", "")
-    parts = TRACEPARENT_RE.fullmatch(trace)
-    tid = (
-        parts[1]
-        if parts and int(parts[1], 16) and int(parts[2], 16)
-        else secrets.token_hex(16)
-    )
+    trace = incoming_parent(request)
+    tid = trace.split("-")[1] if trace else secrets.token_hex(16)
     out_trace = f"00-{tid}-{secrets.token_hex(8)}-01"
     headers = {
         "X-Request-Id": request_id,
@@ -124,7 +125,7 @@ def build_core_client() -> Any:
 
 @router.post("/ai/v1/jobs/dispatch")
 def dispatch_job(payload: JobDispatchInput, request: Request) -> JSONResponse:
-    request_id, out_trace, headers = extract_correlation(request)
+    request_id, _, headers = extract_correlation(request)
     try:
         verify_workload_token(
             authorization=request.headers.get("authorization"),
@@ -150,6 +151,14 @@ def dispatch_job(payload: JobDispatchInput, request: Request) -> JSONResponse:
             headers=headers,
         )
 
+    if payload.stage not in STAGE_ROUTING:
+        return problem_response(
+            status_code=422,
+            code="UNSUPPORTED_STAGE",
+            title="No worker is registered for this stage",
+            request_id=request_id,
+            headers=headers,
+        )
     _expected_queue, task_name = STAGE_ROUTING[payload.stage]
     allowed_queues = STAGE_ALLOWED_QUEUES[payload.stage]
     if payload.queue not in allowed_queues:
@@ -165,6 +174,7 @@ def dispatch_job(payload: JobDispatchInput, request: Request) -> JSONResponse:
     event_id_str = str(payload.eventId)
     tenant_id_str = str(payload.tenantId)
     task_id = f"{job_id_str}:g{payload.generation}:{event_id_str}"[:160]
+    dispatch_parent = incoming_parent(request) or payload.traceparent
 
     try:
         enqueued_id = enqueue_celery_task(
@@ -176,13 +186,14 @@ def dispatch_job(payload: JobDispatchInput, request: Request) -> JSONResponse:
                 "queue": payload.queue,
                 "generation": payload.generation,
                 "event_id": event_id_str,
-                "traceparent": payload.traceparent,
+                "traceparent": dispatch_parent,
                 "request_id": request_id,
             },
             queue=payload.queue,
             task_id=task_id,
             headers={
-                "traceparent": payload.traceparent or out_trace,
+                "traceparent": dispatch_parent,
+                "origin_traceparent": payload.traceparent,
                 "request_id": request_id,
             },
         )

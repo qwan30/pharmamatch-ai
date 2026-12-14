@@ -488,7 +488,7 @@ function Provider() {
         <Shell>
           <Fulfillment key={w.id + path} />
         </Shell>
-      ) : !session.demo && /^\/operations\/jobs(\/|$)/.test(path) ? (
+      ) : !session.demo && /^\/operations\/(jobs|evaluations)(\/|$)/.test(path) ? (
         <Shell>
           <Operations key={w.id + path} />
         </Shell>

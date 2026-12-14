@@ -936,7 +936,7 @@ func RecordExtractionResult(ctx context.Context, tx *db.TenantTx, docID, request
 	}
 
 	diff, _ := json.Marshal(map[string]any{"run_id": runRow.ID, "method": in.ExtractionMethod, "status": nextDocStatus, "rows": len(in.Rows)})
-	if err := tx.Queries().RecordSystemAudit(ctx, q.RecordSystemAuditParams{
+	if err := tx.RecordSystemAudit(ctx, q.RecordSystemAuditParams{
 		TenantID:  tx.ID(),
 		ActorID:   curJob.RequestedBy,
 		Action:    "recordDocumentExtractionResult",

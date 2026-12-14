@@ -182,11 +182,42 @@ function Period({ start, end }: { start: string; end: string }) {
 }
 
 function AuditLog() {
-  const { t, date } = useApp()
-  const log = useList<Audit>("audit-events")
+  const { t } = useApp()
+  const [filters, apply] = useState({ q: "", action: "" })
   return (
     <>
       <PageHeader title={t("Audit log", "Nhật ký kiểm toán")} />
+      <form className="report-filters panel" onSubmit={event => {
+        event.preventDefault()
+        const values = new FormData(event.currentTarget)
+        apply({ q: String(values.get("q")).trim(), action: String(values.get("action")).trim() })
+      }} onReset={() => apply({ q: "", action: "" })}>
+        <label className="field">
+          {t("Request, trace, record or actor", "Yêu cầu, mã truy vết, bản ghi hoặc người thực hiện")}
+          <input name="q" type="search" maxLength={160} />
+        </label>
+        <label className="field">
+          {t("Exact action", "Tên hành động chính xác")}
+          <input name="action" maxLength={160} />
+        </label>
+        <div className="actions">
+          <Button type="submit">{t("Apply filters", "Áp dụng bộ lọc")}</Button>
+          <Button type="reset" variant="outline">{t("Clear filters", "Xóa bộ lọc")}</Button>
+        </div>
+      </form>
+      <AuditResults key={JSON.stringify(filters)} filters={filters} />
+    </>
+  )
+}
+
+function AuditResults({ filters }: { filters: { q: string; action: string } }) {
+  const { t, date } = useApp()
+  const log = useList<Audit>("audit-events", filters)
+  return (
+    <>
+      <Button variant="outline" disabled={log.isFetching} onClick={() => void log.refetch()}>
+        {t("Refresh", "Làm mới")}
+      </Button>
       <Results query={log}>
         <Grid name={t("Audit events", "Sự kiện kiểm toán")} rows={log.rows} identify={(item) => item.id} columns={[
           [t("Time", "Thời gian"), (item) => <time dateTime={item.createdAt}>{date(item.createdAt)}</time>],
@@ -194,7 +225,13 @@ function AuditLog() {
           [t("Record", "Bản ghi"), (item) => <>{item.entity} <code>{item.entityId}</code></>],
           [t("Actor", "Người thực hiện"), (item) => <code>{item.actorId}</code>],
           [t("Reason", "Lý do"), (item) => item.reason || "—"],
-          [t("Request", "Yêu cầu"), (item) => <code>{item.requestId}</code>],
+          [t("Request", "Yêu cầu"), (item) => (
+            <details>
+              <summary><code>{item.requestId}</code></summary>
+              <p>{t("Version", "Phiên bản")} {item.version}</p>
+              <p>Trace <code>{item.traceId}</code></p>
+            </details>
+          )],
         ]} />
         {log.pager}
       </Results>

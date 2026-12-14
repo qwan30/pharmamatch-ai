@@ -107,7 +107,7 @@ func Exports(ctx context.Context, tx *db.TenantTx, req command.Request, signer *
 		if err != nil {
 			return command.Result{}, err
 		}
-		if err := tx.Queries().Record(ctx, q.RecordParams{
+		if err := tx.RecordAudit(ctx, q.RecordParams{
 			TenantID: tx.ID(), ActorID: req.Actor, Entity: "report_export", EntityID: row.ID,
 			Action: req.Operation, Version: row.Version, Reason: "Authorized report download capability",
 			Diff: row.Filters, RequestID: requestID, TraceID: traceID,

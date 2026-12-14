@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
 
 	"pharmamatch/core/internal/auth"
 	"pharmamatch/core/internal/events"
@@ -23,6 +25,7 @@ import (
 	"pharmamatch/core/internal/outbox"
 	"pharmamatch/core/internal/platform/cache"
 	"pharmamatch/core/internal/platform/db"
+	"pharmamatch/core/internal/platform/telemetry"
 	"pharmamatch/core/internal/reporting"
 	"pharmamatch/core/internal/storage"
 )
@@ -71,6 +74,11 @@ func run() error {
 	if dsn == "" || len(secret) < 32 {
 		return fmt.Errorf("invalid dispatcher configuration")
 	}
+	shutdown, err := telemetry.Install(ctx, "core-dispatcher")
+	if err != nil {
+		return err
+	}
+	defer shutdown()
 	aiURL := strings.TrimRight(envString("AI_INTERNAL_URL", "http://ai:8182"), "/")
 	pollMs := envInt("DISPATCHER_POLL_MS", 1000)
 	reconcileSec := envInt("DISPATCHER_RECONCILE_SEC", 30)
@@ -86,7 +94,10 @@ func run() error {
 	var limits *cache.Limits
 	var hub *events.Hub
 	if cacheAddr := strings.TrimSpace(os.Getenv("CACHE_ADDRESS")); cacheAddr != "" {
-		limits = cache.New(cacheAddr)
+		limits, err = cache.New(cacheAddr)
+		if err != nil {
+			return err
+		}
 		defer func() { _ = limits.Close() }()
 		hub = events.NewHub(limits.Client())
 	} else {
@@ -210,7 +221,14 @@ func (d *dispatcher) relayTenant(ctx context.Context, tenantID string) {
 	}
 }
 
-func (d *dispatcher) dispatch(ctx context.Context, tenantID string, ev outbox.ClaimedEvent) error {
+func (d *dispatcher) dispatch(ctx context.Context, tenantID string, ev outbox.ClaimedEvent) (err error) {
+	ctx, span := telemetry.Dispatch(ctx, ev.Traceparent)
+	defer func() {
+		if err != nil {
+			span.SetStatus(codes.Error, "dispatch failed")
+		}
+		span.End()
+	}()
 	if ev.Stage == reporting.ExportStage {
 		select {
 		case d.exports <- exportTask{tenantID, ev.JobID}:
@@ -262,7 +280,7 @@ func (d *dispatcher) dispatchToAI(ctx context.Context, tenantID string, ev outbo
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", "dispatch:"+ev.EventID)
 	req.Header.Set("X-Request-Id", ev.EventID)
-	req.Header.Set("traceparent", ev.Traceparent)
+	propagation.TraceContext{}.Inject(ctx, propagation.HeaderCarrier(req.Header))
 
 	res, err := d.http.Do(req)
 	if err != nil {

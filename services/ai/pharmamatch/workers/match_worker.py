@@ -16,7 +16,12 @@ from pharmamatch.clients.core_internal import (
     StaleFenceError,
 )
 from pharmamatch.indexing.qdrant_indexer import QdrantRestClient
-from pharmamatch.matching.engine import build_dense_vector, match_document_rows
+from pharmamatch.matching.engine import (
+    build_dense_vector,
+    match_document_rows,
+    verified_match,
+)
+from pharmamatch.observability import observe
 from pharmamatch.workers.base import LeaseHeartbeater
 from pharmamatch.workers.celery_app import celery_app
 
@@ -32,7 +37,7 @@ def _default_traceparent() -> str:
     return f"00-{secrets.token_hex(16)}-{secrets.token_hex(8)}-01"
 
 
-def _query_qdrant_ranks(
+def query_qdrant_ranks(
     *,
     tenant_id: str,
     rows: list[dict[str, Any]],
@@ -43,25 +48,20 @@ def _query_qdrant_ranks(
     if not os.getenv("QDRANT_URL"):
         return {}, False
     qdrant = QdrantRestClient()
-    ranks_by_row: dict[str, dict[str, int]] = {}
+    vectors: dict[str, list[float]] = {}
     for row in rows:
         query_text = " ".join(
             str(x) for x in (row.get("brand") or "", row.get("rawName") or "") if x
         )
         if not query_text:
             continue
-        try:
-            ranks_by_row[str(row["rowId"])] = qdrant.search_dense_for_tenant(
-                tenant_id=tenant_id,
-                vector=build_dense_vector(query_text),
-            )
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code == 404:
-                return {}, False
-            return {}, True
-        except (httpx.HTTPError, OSError):
-            return {}, True
-    return ranks_by_row, False
+        vectors[str(row["rowId"])] = build_dense_vector(query_text)
+    try:
+        return qdrant.search_dense_for_tenant(
+            tenant_id=tenant_id, vectors=vectors
+        ), False
+    except (httpx.HTTPError, OSError, ValueError):
+        return {}, True
 
 
 def execute_match_job(
@@ -165,23 +165,34 @@ def execute_match_job(
             if abort_event.is_set():
                 raise StaleFenceError("Lease lost before matching")
 
-            qdrant_ranks, qdrant_down = _query_qdrant_ranks(
-                tenant_id=tenant_id,
-                rows=rows,
-                simulate_outage=simulate_outage,
-            )
-            report = match_document_rows(
-                document_id=document_id,
-                run_id=run_id,
-                tenant_id=tenant_id,
-                policy_version=policy_version,
-                calibrated_auto_enabled=calibrated_flag,
-                rows=rows,
-                snapshot=snapshot,
-                index_generation=index_gen,
-                simulate_qdrant_outage=qdrant_down,
-                qdrant_dense_ranks=qdrant_ranks,
-            )
+            with observe("match", traceparent or active_trace) as match_trace:
+                with observe("retrieve", match_trace):
+                    items: list[dict[str, Any]] = snapshot.get("items") or []
+                    pending = [
+                        row for row in rows if verified_match(row, items) is None
+                    ]
+                    qdrant_ranks, qdrant_down = (
+                        query_qdrant_ranks(
+                            tenant_id=tenant_id,
+                            rows=pending,
+                            simulate_outage=simulate_outage,
+                        )
+                        if pending
+                        else ({}, False)
+                    )
+                with observe("decision", match_trace):
+                    report = match_document_rows(
+                        document_id=document_id,
+                        run_id=run_id,
+                        tenant_id=tenant_id,
+                        policy_version=policy_version,
+                        calibrated_auto_enabled=calibrated_flag,
+                        rows=rows,
+                        snapshot=snapshot,
+                        index_generation=index_gen,
+                        simulate_qdrant_outage=qdrant_down,
+                        qdrant_dense_ranks=qdrant_ranks,
+                    )
 
             if abort_event.is_set():
                 raise StaleFenceError("Lease lost before match commit")

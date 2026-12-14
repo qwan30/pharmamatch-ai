@@ -665,7 +665,7 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 	}
 
 	diff, _ := json.Marshal(map[string]any{"match_run_id": matchRunID, "status": nextDocStatus, "auto": summary.AutoMatchedCount, "review": summary.NeedsReviewCount, "conflict": summary.RejectedConflictCount})
-	if err := tx.Queries().RecordSystemAudit(ctx, q.RecordSystemAuditParams{
+	if err := tx.RecordSystemAudit(ctx, q.RecordSystemAuditParams{
 		TenantID:  tx.ID(),
 		ActorID:   curJob.RequestedBy,
 		Action:    "recordDocumentMatchResult",

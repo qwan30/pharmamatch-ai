@@ -5,6 +5,83 @@ import pytest
 
 from pharmamatch.copilot.graph import TOOL_NAMES, run_turn
 
+WAREHOUSE = "11111111-1111-4111-8111-111111111111"
+
+
+@pytest.mark.parametrize("label", ["Receipt status", "Trạng thái phiếu nhập"])
+def test_receipt_uses_only_the_requested_reference(label: str) -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    async def tool(name: str, args: dict[str, object], index: int) -> dict[str, Any]:
+        calls.append((name, args))
+        return {"status": "POSTED"}
+
+    outcome, _ = asyncio.run(run_turn(f"{label} {WAREHOUSE}", TOOL_NAMES, tool, 3))
+    assert calls == [("get_purchase_status", {"receiptId": WAREHOUSE})]
+    assert outcome == "READ_RESULTS"
+
+
+@pytest.mark.parametrize(
+    ("prompt", "name"),
+    [
+        ("Stock Synthetic Pain Relief", "Synthetic Pain Relief"),
+        (
+            f"Compare 20 packs of Synthetic Pain Relief at {WAREHOUSE}",
+            "Synthetic Pain Relief",
+        ),
+        (f"So sánh báo giá 20 hộp Nhãn Thử tại {WAREHOUSE}", "Nhãn Thử"),
+    ],
+)
+def test_name_lookup_preserves_product_identity_and_requests_exact_sku(
+    prompt: str, name: str
+) -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    async def tool(
+        tool_name: str, args: dict[str, object], index: int
+    ) -> dict[str, Any] | None:
+        calls.append((tool_name, args))
+        return {"candidates": [{"skuCode": "A100"}, {"skuCode": "A200"}]}
+
+    result, _ = asyncio.run(run_turn(prompt, TOOL_NAMES, tool, 3))
+    assert calls == [("search_catalog", {"query": name, "limit": 10})]
+    assert result == "CLARIFY"
+
+
+@pytest.mark.parametrize(
+    ("prompt", "operation", "arguments"),
+    [
+        ("Find ABC100", "get_sku", {"skuId": "sku"}),
+        ("Stock abc100", "get_inventory", {"skuId": "sku"}),
+        (
+            f"Compare 20 packs of ABC100 at {WAREHOUSE}",
+            "compare_offers",
+            {"skuId": "sku", "warehouseId": WAREHOUSE, "qtyPacks": 20},
+        ),
+    ],
+)
+def test_exact_mixed_case_code_routes_to_grounded_read(
+    prompt: str, operation: str, arguments: dict[str, object]
+) -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    async def tool(
+        name: str, args: dict[str, object], index: int
+    ) -> dict[str, Any] | None:
+        calls.append((name, args))
+        if name == "search_catalog":
+            return {
+                "candidates": [{"skuCode": "ABC100", "id": "sku", "revisionId": "rev"}]
+            }
+        return {}
+
+    result, _ = asyncio.run(run_turn(prompt, TOOL_NAMES, tool, 3))
+    assert result == "READ_RESULTS"
+    assert calls == [
+        ("search_catalog", {"query": "ABC100", "limit": 10}),
+        (operation, arguments),
+    ]
+
 
 @pytest.mark.parametrize(
     "prompt",
@@ -13,6 +90,8 @@ from pharmamatch.copilot.graph import TOOL_NAMES, run_turn
         "Draft 1,200 packs of SYN-500 at 11111111-1111-4111-8111-111111111111",
         "Draft -20 packs of SYN-500 at 11111111-1111-4111-8111-111111111111",
         "Draft 10 or 20 packs of SYN-500 at 11111111-1111-4111-8111-111111111111",
+        "Draft 20 packs of ABC100 at 11111111-1111-4111-8111-111111111111 request",
+        "Draft 20 packs of ABC100 at 11111111-1111-4111-8111-111111111111 or 22222222-2222-4222-8222-222222222222",
         "Compare 20 packs of SYN-500 and SYN-650 at 11111111-1111-4111-8111-111111111111",
         "Stock SYN-500 at 11111111-1111-4111-8111-111111111111 or 22222222-2222-4222-8222-222222222222",
     ],
@@ -58,11 +137,16 @@ def test_ambiguous_catalog_results_request_identity_without_stock_or_offer_tools
     assert calls == ["search_catalog"]
 
 
-def test_draft_graph_stops_at_proposal_and_uses_allowlisted_tools() -> None:
+@pytest.mark.parametrize("suffix", ["", " request ", " yêu cầu mua "])
+@pytest.mark.parametrize("sku", ["SYN-500", "ABC100"])
+def test_draft_graph_stops_at_proposal_and_uses_allowlisted_tools(
+    suffix: str, sku: str
+) -> None:
+    request = "22222222-2222-4222-8222-222222222222"
     calls: list[str] = []
     data = {
         "search_catalog": {
-            "candidates": [{"skuCode": "SYN-500", "id": "sku", "revisionId": "sku-rev"}]
+            "candidates": [{"skuCode": sku, "id": "sku", "revisionId": "sku-rev"}]
         },
         "compare_offers": {
             "offers": [
@@ -84,11 +168,14 @@ def test_draft_graph_stops_at_proposal_and_uses_allowlisted_tools() -> None:
         calls.append(name)
         assert index == len(calls)
         assert args
+        if name == "preview_purchase_draft":
+            assert args.get("requestId") == (request if suffix else None)
         return data[name]
 
     result, steps = asyncio.run(
         run_turn(
-            "Draft 20 packs of SYN-500 for 11111111-1111-4111-8111-111111111111",
+            f"Draft 20 packs of {sku} for 11111111-1111-4111-8111-111111111111"
+            + (suffix + request if suffix else ""),
             TOOL_NAMES,
             tool,
             3,

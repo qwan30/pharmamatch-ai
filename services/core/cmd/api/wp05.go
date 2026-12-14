@@ -85,10 +85,10 @@ func (h handler) internalCatalogIndexSnapshot(w http.ResponseWriter, r *http.Req
 		fail(w, tenant.Problem("INVALID", 422))
 		return
 	}
-	limit := int32(500)
+	limit := int32(100)
 	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
 		n, err := strconv.Atoi(rawLimit)
-		if err != nil || n < 1 || n > 1000 {
+		if err != nil || n < 1 || n > 200 {
 			fail(w, tenant.Problem("INVALID", 422))
 			return
 		}

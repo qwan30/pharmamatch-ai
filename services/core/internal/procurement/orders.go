@@ -346,6 +346,11 @@ func createPurchaseOrder(ctx context.Context, tx *db.TenantTx, req command.Reque
 	if uuid.Validate(in.SupplierID) != nil || uuid.Validate(in.WarehouseID) != nil || len(in.Lines) == 0 {
 		return command.Result{}, command.Problem("INVALID", 422)
 	}
+	for _, line := range in.Lines {
+		if in.SourceRequestID != nil || line.SourceRequestLineID != nil {
+			return command.Result{}, command.Problem("SOURCE_ALLOCATION_REQUIRED", 409)
+		}
+	}
 	sup, err := tx.Queries().GetSupplierLeadDays(ctx, in.SupplierID)
 	if err != nil {
 		return command.Result{}, err
@@ -368,7 +373,7 @@ func createPurchaseOrder(ctx context.Context, tx *db.TenantTx, req command.Reque
 	if err != nil {
 		return command.Result{}, err
 	}
-	poID, err := insertDraftPO(ctx, tx, req.Actor, sup.ID, wh.ID, pgUUIDFromPtr(in.SourceRequestID), pgtype.UUID{}, int64(shipVnd), toPGText(in.Notes), in.Lines)
+	poID, err := insertDraftPO(ctx, tx, req.Actor, sup.ID, wh.ID, pgtype.UUID{}, pgtype.UUID{}, int64(shipVnd), toPGText(in.Notes), in.Lines)
 	if err != nil {
 		return command.Result{}, err
 	}
@@ -465,11 +470,14 @@ func updatePurchaseOrder(ctx context.Context, tx *db.TenantTx, req command.Reque
 	}
 
 	linesIn := in.Lines
-	if len(linesIn) == 0 {
-		curLines, lerr := tx.Queries().ListPOLinesByRevision(ctx, po.CurrentRevisionID)
-		if lerr != nil {
-			return command.Result{}, lerr
+	var curLines []q.ListPOLinesByRevisionRow
+	if len(linesIn) == 0 || po.SourcePlanID.Valid {
+		curLines, err = tx.Queries().ListPOLinesByRevision(ctx, po.CurrentRevisionID)
+		if err != nil {
+			return command.Result{}, err
 		}
+	}
+	if len(linesIn) == 0 {
 		linesIn = make([]PurchaseOrderLineInput, 0, len(curLines))
 		for _, cl := range curLines {
 			linesIn = append(linesIn, PurchaseOrderLineInput{
@@ -491,6 +499,9 @@ func updatePurchaseOrder(ctx context.Context, tx *db.TenantTx, req command.Reque
 	comp, err := computePOLinesAndTotals(ctx, tx, po.ID, po.SupplierID, whID, nextRevNo, shipVnd, linesIn)
 	if err != nil {
 		return command.Result{}, err
+	}
+	if !preservesAllocation(po, whID, curLines, comp.lines) {
+		return command.Result{}, command.Problem("SOURCE_ALLOCATION_REQUIRED", 409)
 	}
 	reqApprovals, policyID, _, err := resolveRequiredApprovals(ctx, tx, comp.total)
 	if err != nil {
@@ -999,6 +1010,28 @@ func dispatchPurchaseOrder(ctx context.Context, tx *db.TenantTx, req command.Req
 	return res, []events.Event{outbox.ToSSEEvent(obRow)}, err
 }
 
+func preservesAllocation(po q.LockPurchaseOrderRow, warehouse string, saved []q.ListPOLinesByRevisionRow, lines []computedLine) bool {
+	if po.SourcePlanID.Valid && (warehouse != po.WarehouseID || len(saved) != len(lines)) {
+		return false
+	}
+	for i, line := range lines {
+		if !po.SourcePlanID.Valid {
+			if line.reqLineID.Valid {
+				return false
+			}
+			continue
+		}
+		old := saved[i]
+		if !line.reqLineID.Valid || old.SourceRequestLineID != line.reqLineID ||
+			old.SkuID != line.skuID || old.SkuRevisionID != line.skuRevisionID ||
+			old.OrderUnit != line.orderUnit || old.BaseUnitsPerOrderPack != line.baseUnitsPack ||
+			old.OfferID != line.offerID || old.OfferRevisionID != line.offerRevID || old.QtyPacks != line.qtyPacks {
+			return false
+		}
+	}
+	return true
+}
+
 func cancelPurchaseOrder(ctx context.Context, tx *db.TenantTx, req command.Request) (command.Result, error) {
 	var in ProcurementReasonInput
 	if err := command.Decode(req.Body, &in); err != nil {
@@ -1031,6 +1064,9 @@ func cancelPurchaseOrder(ctx context.Context, tx *db.TenantTx, req command.Reque
 		CompletedApprovals: po.CompletedApprovals,
 		ID:                 po.ID,
 	}); err != nil {
+		return command.Result{}, err
+	}
+	if err := releaseAllocations(ctx, tx, po); err != nil {
 		return command.Result{}, err
 	}
 	return loadPurchaseOrderDetail(ctx, tx, po.ID)

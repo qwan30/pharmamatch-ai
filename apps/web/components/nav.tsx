@@ -90,52 +90,53 @@ const groups: [string, string, Entry[]][] = [
 ]
 const settings: Entry = ["settings", "Settings", "Cài đặt", Settings2]
 export const entries = [...groups.flatMap((g) => g[2]), settings]
-export function servicePage(key: string, permissions?: string[], actorRoles: string[] = []) {
-  if (key === "settings") return true
-  if (key === "dashboard") return !!permissions?.includes("report.procurement.read")
-  if (key === "reports") return !!permissions?.some((p) => p === "report.procurement.read" || p === "report.ai.read")
-  if (key === "audit") return !!permissions?.includes("audit.read")
-  if (key === "exports") return !!permissions?.includes("report.procurement.read")
-  if (key === "copilot") return !!permissions?.includes("copilot.read")
-  if (["catalog", "suppliers", "offers"].includes(key)) return !!permissions?.includes("catalog.read")
-  if (key === "documents") return !!(permissions?.includes("document.read") || permissions?.includes("document.upload"))
-  if (key === "review")
+export function servicePage(route: string, permissions?: string[], actorRoles: string[] = []) {
+  if (route === "settings") return true
+  if (route === "dashboard") return !!permissions?.includes("report.procurement.read")
+  if (route === "reports") return !!permissions?.some((p) => p === "report.procurement.read" || p === "report.ai.read")
+  if (route === "audit") return !!permissions?.includes("audit.read")
+  if (route === "exports") return !!permissions?.includes("report.procurement.read")
+  if (route === "copilot") return !!permissions?.includes("copilot.read")
+  if (["catalog", "suppliers", "offers"].includes(route)) return !!permissions?.includes("catalog.read")
+  if (route === "documents") return !!(permissions?.includes("document.read") || permissions?.includes("document.upload"))
+  if (route === "review")
     return !!(
       permissions?.includes("review.read") ||
       permissions?.includes("review.decide") ||
       permissions?.includes("review.apply")
     )
-  if (key === "purchase-requests")
+  if (route === "purchase-requests")
     return !!(
       permissions?.some((p) => p === "procurement.read" || p === "procurement.write" || p === "pr.read") ||
       actorRoles.some((r) => ["Admin", "Buyer", "Approver", "Finance", "Auditor"].includes(r))
     )
-  if (key === "purchase-orders")
+  if (route === "purchase-orders")
     return !!(
       permissions?.some((p) => p === "procurement.read" || p === "po.read" || p === "po.approve") ||
       actorRoles.some((r) => ["Admin", "Buyer", "Approver", "Finance", "Warehouse", "Auditor"].includes(r))
     )
-  if (key === "approvals")
+  if (route === "approvals")
     return !!(
       permissions?.some((p) => p === "po.approve" || p === "procurement.approve") ||
       actorRoles.some((r) => ["Admin", "Approver"].includes(r))
     )
-  if (key === "receipts" || key === "receiving")
+  if (route === "receipts" || route === "receiving")
     return !!(
       permissions?.some((p) => p === "receiving.read" || p === "receiving.write") ||
       actorRoles.some((r) => ["Admin", "Warehouse", "Buyer", "Approver", "Finance", "Auditor"].includes(r))
     )
-  if (key === "inventory")
+  if (route === "inventory")
     return !!(
       permissions?.some((p) => p === "inventory.read" || p === "inventory.write" || p === "inventory.approve") ||
       actorRoles.some((r) => ["Admin", "Warehouse", "Buyer", "Approver", "Finance", "Auditor"].includes(r))
     )
-  if (key === "invoices")
+  if (route === "invoices")
     return !!(
       permissions?.some((p) => p === "invoice.read" || p === "invoice.write" || p === "invoice.approve") ||
       actorRoles.some((r) => ["Admin", "Finance", "Buyer", "Auditor"].includes(r))
     )
-  if (key === "operations/jobs") return !!(permissions?.includes("job.inspect") || permissions?.includes("job.retry"))
+  if (route === "operations/jobs") return !!(permissions?.includes("job.inspect") || permissions?.includes("job.retry"))
+  if (route === "operations/evaluations") return !!permissions?.includes("evaluation.manage")
   return false
 }
 export function useQueueCounts() {

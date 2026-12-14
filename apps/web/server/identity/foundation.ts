@@ -24,17 +24,6 @@ const policy = z.strictObject({
   approvers: revision,
 })
 const member = z.object({ ...versioned, userId: id, roles: roleSet, active: z.boolean(), name })
-const event = z.object({
-  ...versioned,
-  action: name,
-  entity: name,
-  entityId: id,
-  actorId: id,
-  createdAt: z.iso.datetime({ offset: true }),
-  reason: name,
-  requestId: name,
-  traceId: name,
-})
 const config = preferences.extend({ ...versioned, demo: z.boolean(), currency: z.literal("VND") })
 const policyRecord = policy.extend({ ...versioned, active: z.boolean(), enabledAt: z.string().nullable() })
 
@@ -83,10 +72,6 @@ export async function administer(
         }
       }
       return { policies: (await pages(cfg, login, "approval-policies", policyRecord)).data }
-    }
-    case "foundation.audit": {
-      check(!input, "INVALID")
-      return { events: (await pages(cfg, login, "audit-events", event)).data }
     }
     default:
       throw new DomainError("FORBIDDEN", 403)

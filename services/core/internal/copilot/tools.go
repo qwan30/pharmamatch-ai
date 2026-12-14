@@ -70,7 +70,9 @@ type ToolReply struct {
 type ExecuteRead func(context.Context, *db.TenantTx, command.Request) (command.Result, error)
 
 func parseTool(name string, spec ToolSpec, actor string, arguments json.RawMessage) (command.Request, error) {
-	req := command.Request{Operation: spec.Operation, Actor: actor, Limit: 10, Filters: make(url.Values)}
+	req := command.Request{
+		Operation: spec.Operation, Actor: actor, After: uuid.Nil.String(), Limit: 10, Filters: make(url.Values),
+	}
 	invalid := command.Problem("INVALID", 422)
 	idValid := func(id string) bool { return len(id) == 36 && uuid.Validate(id) == nil }
 	if spec.IDKey != "" {
@@ -248,6 +250,9 @@ func projectDetail(name string, record map[string]any) map[string]any {
 	case "get_document_status":
 		return fields(nested(record, "document"), "id", "status", "declaredType", "version", "pageCount")
 	case "get_purchase_status":
+		if receipt := nested(record, "receipt"); receipt != nil {
+			return fields(receipt, "id", "receiptNo", "poNo", "warehouseName", "status", "version", "totalReceivedPacks")
+		}
 		return fields(nested(record, "purchaseOrder"), "id", "poNo", "status", "version", "totalVnd")
 	case "get_invoice_exceptions":
 		result := fields(nested(record, "invoice"), "id", "invoiceNo", "status", "version", "blockingIssueCount")

@@ -334,13 +334,11 @@ func commitSourcingPlan(ctx context.Context, tx *db.TenantTx, req command.Reques
 		lineByID[ll.ID] = ll
 	}
 	for _, a := range in.Allocations {
-		addByLine[a.RequestLineID] += a.AllocatedPacks
-	}
-	for lid, addQty := range addByLine {
-		ll := lineByID[lid]
-		if ll.AllocatedPacks+addQty > ll.RequestedPacks {
+		ll := lineByID[a.RequestLineID]
+		if a.AllocatedPacks > ll.RequestedPacks-ll.AllocatedPacks-addByLine[a.RequestLineID] {
 			return command.Result{}, command.Problem("ALLOCATION_EXCEEDED", 409)
 		}
+		addByLine[a.RequestLineID] += a.AllocatedPacks
 	}
 
 	today := time.Now().UTC().Truncate(24 * time.Hour)
@@ -395,25 +393,9 @@ func commitSourcingPlan(ctx context.Context, tx *db.TenantTx, req command.Reques
 		bySupplier[off.SupplierID] = append(bySupplier[off.SupplierID], ra)
 	}
 
-	planID := uuid.NewString()
-	planRow, err := tx.Queries().InsertSourcingPlan(ctx, q.InsertSourcingPlanParams{
-		ID:              planID,
-		TenantID:        tx.ID(),
-		RequestID:       pr.ID,
-		Strategy:        in.Strategy,
-		TotalVnd:        int64(planTotal),
-		AllocationCount: int32(len(resolved)),
-		Notes:           toPGText(in.Notes),
-		CreatedBy:       req.Actor,
-	})
-	if err != nil {
-		return command.Result{}, err
-	}
-
+	allocations := make([]q.InsertSourcingAllocationParams, 0, len(resolved))
 	for _, ra := range resolved {
-		if err := tx.Queries().InsertSourcingAllocation(ctx, q.InsertSourcingAllocationParams{
-			TenantID:        tx.ID(),
-			PlanID:          planID,
+		allocations = append(allocations, q.InsertSourcingAllocationParams{
 			RequestLineID:   ra.line.ID,
 			SkuID:           ra.line.SkuID,
 			OfferID:         ra.offer.OfferID,
@@ -423,45 +405,16 @@ func commitSourcingPlan(ctx context.Context, tx *db.TenantTx, req command.Reques
 			UnitPriceVnd:    ra.offer.PriceVndPerOrderPack,
 			TaxBps:          ra.offer.TaxBps,
 			LineTotalVnd:    int64(ra.lineTot),
-		}); err != nil {
-			return command.Result{}, err
-		}
+		})
 	}
-	for lid, addQty := range addByLine {
-		if err := tx.Queries().AddPurchaseRequestLineAllocation(ctx, q.AddPurchaseRequestLineAllocationParams{
-			AllocatedPacks: addQty,
-			ID:             lid,
-		}); err != nil {
-			return command.Result{}, err
-		}
-	}
-
-	allLines, err := tx.Queries().ListPurchaseRequestLines(ctx, pr.ID)
+	planRow, err := saveAllocations(ctx, tx, q.InsertSourcingPlanParams{
+		RequestID: pr.ID, Strategy: in.Strategy, TotalVnd: int64(planTotal),
+		Notes: toPGText(in.Notes), CreatedBy: req.Actor,
+	}, allocations)
 	if err != nil {
 		return command.Result{}, err
 	}
-	allAllocated := true
-	anyAllocated := false
-	for _, al := range allLines {
-		if al.AllocatedPacks > 0 {
-			anyAllocated = true
-		}
-		if al.AllocatedPacks < al.RequestedPacks {
-			allAllocated = false
-		}
-	}
-	nextPRStatus := pr.Status
-	if allAllocated && len(allLines) > 0 {
-		nextPRStatus = "ALLOCATED"
-	} else if anyAllocated {
-		nextPRStatus = "PARTIALLY_ALLOCATED"
-	}
-	if _, err := tx.Queries().UpdatePurchaseRequestStatus(ctx, q.UpdatePurchaseRequestStatusParams{
-		Status: nextPRStatus,
-		ID:     pr.ID,
-	}); err != nil {
-		return command.Result{}, err
-	}
+	planID := planRow.ID
 
 	supplierIDs := make([]string, 0, len(bySupplier))
 	for sid := range bySupplier {
@@ -518,4 +471,71 @@ func commitSourcingPlan(ctx context.Context, tx *db.TenantTx, req command.Reques
 		PurchaseOrders:   createdPOs,
 		AlreadyCommitted: false,
 	})
+}
+
+// Both callers hold the request and its affected line locks until the PO is written.
+func saveAllocations(ctx context.Context, tx *db.TenantTx, plan q.InsertSourcingPlanParams, allocations []q.InsertSourcingAllocationParams) (q.InsertSourcingPlanRow, error) {
+	plan.ID, plan.TenantID, plan.AllocationCount = uuid.NewString(), tx.ID(), int32(len(allocations))
+	saved, err := tx.Queries().InsertSourcingPlan(ctx, plan)
+	if err != nil {
+		return saved, err
+	}
+	for _, a := range allocations {
+		a.TenantID, a.PlanID = tx.ID(), saved.ID
+		if err := tx.Queries().InsertSourcingAllocation(ctx, a); err != nil {
+			return saved, err
+		}
+		if err := tx.Queries().AddPurchaseRequestLineAllocation(ctx, q.AddPurchaseRequestLineAllocationParams{ID: a.RequestLineID, AllocatedPacks: a.AllocatedPacks}); err != nil {
+			return saved, err
+		}
+	}
+	return saved, refreshAllocationStatus(ctx, tx, plan.RequestID)
+}
+
+func refreshAllocationStatus(ctx context.Context, tx *db.TenantTx, requestID string) error {
+	lines, err := tx.Queries().ListPurchaseRequestLines(ctx, requestID)
+	if err != nil {
+		return err
+	}
+	all, anyAllocated := len(lines) > 0, false
+	for _, l := range lines {
+		all = all && l.AllocatedPacks == l.RequestedPacks
+		anyAllocated = anyAllocated || l.AllocatedPacks > 0
+	}
+	next := "OPEN"
+	if all {
+		next = "ALLOCATED"
+	} else if anyAllocated {
+		next = "PARTIALLY_ALLOCATED"
+	}
+	_, err = tx.Queries().UpdatePurchaseRequestStatus(ctx, q.UpdatePurchaseRequestStatusParams{ID: requestID, Status: next})
+	return err
+}
+
+func releaseAllocations(ctx context.Context, tx *db.TenantTx, po q.LockPurchaseOrderRow) error {
+	if !po.SourcePlanID.Valid {
+		return nil
+	}
+	pr, err := tx.Queries().LockPurchaseRequest(ctx, uuidVal(po.SourceRequestID))
+	if err != nil {
+		return err
+	}
+	plan := uuidVal(po.SourcePlanID)
+	affected, err := tx.Queries().ReleaseSupplierPlanAllocations(ctx, q.ReleaseSupplierPlanAllocationsParams{
+		RequestID: pr.ID, PlanID: plan, SupplierID: po.SupplierID,
+	})
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return command.Problem("INVALID_STATE", 409)
+	}
+	if err := tx.Queries().CancelEmptySourcingPlan(ctx, plan); err != nil {
+		return err
+	}
+	if pr.Status == "CANCELLED" || pr.Status == "CLOSED" {
+		_, err = tx.Queries().UpdatePurchaseRequestStatus(ctx, q.UpdatePurchaseRequestStatusParams{ID: pr.ID, Status: pr.Status})
+		return err
+	}
+	return refreshAllocationStatus(ctx, tx, pr.ID)
 }

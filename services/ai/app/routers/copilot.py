@@ -15,10 +15,12 @@ from app.routers.tasks import (
     AI_AUDIENCE,
     IDEMPOTENCY_KEY_RE,
     extract_correlation,
+    incoming_parent,
     problem_response,
 )
 from pharmamatch.clients.core_internal import DEFAULT_CORE_INTERNAL_URL
 from pharmamatch.copilot.graph import TOOL_NAMES, run_turn
+from pharmamatch.observability import observe
 from pharmamatch.security.workload_auth import WorkloadAuthError, verify_workload_token
 
 router = APIRouter()
@@ -79,23 +81,24 @@ async def run_copilot(payload: RunCopilotTurnInput, request: Request) -> JSONRes
             name: str, args: dict[str, object], index: int
         ) -> dict[str, Any] | None:
             try:
-                async with client.stream(
-                    "POST",
-                    "/internal/v1/copilot/tools/" + name,
-                    json={"arguments": args},
-                    headers={
-                        "authorization": f"Bearer {payload.toolGrant}",
-                        "traceparent": trace,
-                        "idempotency-key": f"{payload.turnId}:{index}",
-                    },
-                ) as response:
-                    if response.status_code != 200:
-                        return None
-                    data = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        data.extend(chunk)
-                        if len(data) > 72 * 1024:
+                with observe("tool", turn_trace) as tool_trace:
+                    async with client.stream(
+                        "POST",
+                        "/internal/v1/copilot/tools/" + name,
+                        json={"arguments": args},
+                        headers={
+                            "authorization": f"Bearer {payload.toolGrant}",
+                            "traceparent": tool_trace,
+                            "idempotency-key": f"{payload.turnId}:{index}",
+                        },
+                    ) as response:
+                        if response.status_code != 200:
                             return None
+                        data = bytearray()
+                        async for chunk in response.aiter_bytes():
+                            data.extend(chunk)
+                            if len(data) > 72 * 1024:
+                                return None
                 parsed: object = json.loads(data)
             except (httpx.HTTPError, ValueError):
                 return None
@@ -108,7 +111,10 @@ async def run_copilot(payload: RunCopilotTurnInput, request: Request) -> JSONRes
             return cast(dict[str, Any], result) if isinstance(result, dict) else None
 
         try:
-            outcome, steps = await run_turn(payload.message, allowed, call_tool, budget)
+            with observe("copilot", incoming_parent(request) or trace) as turn_trace:
+                outcome, steps = await run_turn(
+                    payload.message, allowed, call_tool, budget
+                )
         except TimeoutError:
             return error(504, "TURN_TIMEOUT", "Copilot turn deadline reached")
 

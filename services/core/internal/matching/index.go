@@ -247,13 +247,13 @@ func rebuildCatalogIndex(ctx context.Context, tx *db.TenantTx, req command.Reque
 }
 
 func GetCatalogIndexSnapshot(ctx context.Context, tx *db.TenantTx, limit int32, afterID string) (CatalogIndexSnapshotView, error) {
-	if limit <= 0 || limit > 1000 {
-		limit = 500
+	if limit <= 0 || limit > 200 {
+		limit = 100
 	}
 	if afterID == "" {
 		afterID = uuid.Nil.String()
 	}
-	counts, err := tx.Queries().CountCatalogSkusByStatus(ctx)
+	counts, err := tx.Queries().CatalogSnapshotSummary(ctx)
 	if err != nil {
 		return CatalogIndexSnapshotView{}, err
 	}
@@ -303,7 +303,6 @@ func GetCatalogIndexSnapshot(ctx context.Context, tx *db.TenantTx, limit int32, 
 		}
 	}
 	items := make([]CatalogIndexSkuItem, 0, len(skus))
-	hasher := sha256.New()
 	for _, s := range skus {
 		comps := compsByRev[s.SkuRevisionID]
 		if comps == nil {
@@ -337,15 +336,12 @@ func GetCatalogIndexSnapshot(ctx context.Context, tx *db.TenantTx, limit int32, 
 			VerifiedIdentifiers:       vids,
 			VerifiedAliases:           aliases,
 		})
-		if s.Status == "ACTIVE" {
-			_, _ = fmt.Fprintf(hasher, "%s:%s:%s\n", s.SkuID, s.SkuRevisionID, s.IdentitySignature)
-		}
 	}
 	return CatalogIndexSnapshotView{
 		TenantID:         tx.ID(),
 		ActiveSkuCount:   int32(counts.ActiveCount),
 		ArchivedSkuCount: int32(counts.ArchivedCount),
-		Checksum:         hex.EncodeToString(hasher.Sum(nil)),
+		Checksum:         counts.Checksum,
 		WatermarkAt:      time.Now().UTC().Format(time.RFC3339),
 		Items:            items,
 	}, nil
@@ -381,12 +377,17 @@ func PromoteCatalogIndexGeneration(ctx context.Context, tx *db.TenantTx, genID, 
 		col := prev.CollectionName
 		prevActiveCol = &col
 	}
-	counts, err := tx.Queries().CountCatalogSkusByStatus(ctx)
+	counts, err := tx.Queries().CatalogSnapshotSummary(ctx)
 	if err != nil {
 		return IndexGenerationPromotedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
-	if in.IndexedCount != in.ExpectedActiveCount || int64(in.IndexedCount) != counts.ActiveCount {
-		reason := fmt.Sprintf("INDEX_COUNT_MISMATCH: indexed=%d expected=%d active=%d", in.IndexedCount, in.ExpectedActiveCount, counts.ActiveCount)
+	countMismatch := in.IndexedCount != in.ExpectedActiveCount || int64(in.IndexedCount) != counts.ActiveCount
+	if countMismatch || in.Checksum != counts.Checksum {
+		code, reason := "INDEX_CHECKSUM_MISMATCH", "Active catalog changed during indexing"
+		if countMismatch {
+			code = "INDEX_COUNT_MISMATCH"
+			reason = fmt.Sprintf("INDEX_COUNT_MISMATCH: indexed=%d expected=%d active=%d", in.IndexedCount, in.ExpectedActiveCount, counts.ActiveCount)
+		}
 		failedRow, ferr := tx.Queries().FailCatalogIndexGeneration(ctx, q.FailCatalogIndexGenerationParams{
 			ExpectedCount: in.ExpectedActiveCount,
 			IndexedCount:  in.IndexedCount,
@@ -400,7 +401,7 @@ func PromoteCatalogIndexGeneration(ctx context.Context, tx *db.TenantTx, genID, 
 		_, _, sseEv, jfail := jobs.Fail(ctx, tx, in.JobID, jobs.FailInput{
 			WorkerID:     in.WorkerID,
 			FenceToken:   in.FenceToken,
-			ErrorCode:    "INDEX_COUNT_MISMATCH",
+			ErrorCode:    code,
 			ErrorMessage: reason,
 			Retryable:    false,
 		}, requestID)
@@ -479,7 +480,7 @@ func PromoteCatalogIndexGeneration(ctx context.Context, tx *db.TenantTx, genID, 
 		return IndexGenerationPromotedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
 	diff, _ := json.Marshal(map[string]any{"generation_id": gen.ID, "collection_name": act.CollectionName, "indexed_sku_count": act.IndexedCount})
-	if err := tx.Queries().RecordSystemAudit(ctx, q.RecordSystemAuditParams{
+	if err := tx.RecordSystemAudit(ctx, q.RecordSystemAuditParams{
 		TenantID:  tx.ID(),
 		ActorID:   curJob.RequestedBy,
 		Action:    "promoteCatalogIndexGeneration",

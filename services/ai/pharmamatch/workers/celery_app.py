@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import ssl
 from typing import Any
+from urllib.parse import urlsplit
 
 from celery import Celery  # type: ignore[import-untyped]
 
@@ -12,15 +14,6 @@ STAGE_ROUTING: dict[str, tuple[str, str]] = {
     "DOCUMENT_EXTRACT": ("extract", "pharmamatch.extract.document"),
     "MATCH_ROWS": ("match", "pharmamatch.match.document"),
     "CATALOG_INDEX_REBUILD": ("index", "pharmamatch.index.rebuild"),
-    "DOCUMENT_PARSE_CHUNK": ("ocr", "pharmamatch.ocr.parse_chunk"),
-    "DOCUMENT_EXTRACT_CHUNK": ("extract", "pharmamatch.extract.chunk"),
-    "DOCUMENT_MATCH_CHUNK": ("match", "pharmamatch.match.chunk"),
-    "DOCUMENT_FINALIZE": ("general", "pharmamatch.document.finalize"),
-    "CATALOG_IMPORT": ("index", "pharmamatch.index.catalog_import"),
-    "INDEX_BATCH": ("index", "pharmamatch.index.batch"),
-    "INDEX_PROMOTE": ("index", "pharmamatch.index.promote"),
-    "REPORT_EXPORT": ("general", "pharmamatch.report.export"),
-    "EVAL_SHARD": ("eval", "pharmamatch.eval.shard"),
 }
 
 STAGE_ALLOWED_QUEUES: dict[str, frozenset[str]] = {
@@ -29,8 +22,31 @@ STAGE_ALLOWED_QUEUES: dict[str, frozenset[str]] = {
 STAGE_ALLOWED_QUEUES["DOCUMENT_EXTRACT"] = frozenset({"extract", "ocr"})
 
 
+def _broker_tls(url: str) -> dict[str, object] | None:
+    ca = os.getenv("BROKER_CA_PEM")
+    if url == DEFAULT_BROKER_URL and ca is None:
+        return None
+    parts = urlsplit(url)
+    if (
+        parts.scheme != "rediss"
+        or not parts.hostname
+        or not parts.password
+        or not ca
+        or any(char in url for char in ";?#\r\n")
+    ):
+        raise ValueError("invalid broker configuration")
+    return {
+        "ssl_cert_reqs": ssl.CERT_REQUIRED,
+        "ssl_check_hostname": True,
+        "ssl_ca_data": ca,
+    }
+
+
 def create_celery_app(broker_url: str | None = None) -> Any:
-    url = broker_url or os.getenv("CELERY_BROKER_URL") or DEFAULT_BROKER_URL
+    url = os.getenv("CELERY_BROKER_URL") or broker_url or DEFAULT_BROKER_URL
+    if os.getenv("CELERY_BROKER_READ_URL") or os.getenv("CELERY_BROKER_WRITE_URL"):
+        raise ValueError("unsupported split broker configuration")
+    tls = _broker_tls(url)
     app: Any = Celery(
         "pharmamatch",
         broker=url,
@@ -43,6 +59,7 @@ def create_celery_app(broker_url: str | None = None) -> Any:
         ],
     )
     app.conf.update(
+        broker_use_ssl=tls,
         result_backend=None,
         task_ignore_result=True,
         task_acks_late=True,

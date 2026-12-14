@@ -665,21 +665,63 @@ class CoreInternalClient:
         traceparent: str,
     ) -> dict[str, Any]:
         url = f"{self.base_url}/internal/v1/catalog/index-snapshot"
+        items: list[dict[str, Any]] = []
+        digest = hashlib.sha256()
+        active = 0
+        cursor = ""
+        first: dict[str, Any] | None = None
+        inconsistent = CoreInternalError(
+            409, "CATALOG_CHANGED", "Inconsistent catalog snapshot"
+        )
         with httpx.Client(
             timeout=max(self.timeout_seconds, 30.0), trust_env=False
         ) as client:
-            resp = client.get(
-                url,
-                params={"tenantId": tenant_id, "limit": "500"},
-                headers=self._headers(
-                    scope="catalog.index",
-                    request_id=request_id,
-                    traceparent=traceparent,
-                ),
-            )
-            _raise_for_status(resp)
-            data: dict[str, Any] = resp.json()["data"]
-            return data
+            while True:
+                params = {"tenantId": tenant_id, "limit": "200"}
+                if cursor:
+                    params["cursor"] = cursor
+                resp = client.get(
+                    url,
+                    params=params,
+                    headers=self._headers(
+                        scope="catalog.index",
+                        request_id=request_id,
+                        traceparent=traceparent,
+                    ),
+                )
+                _raise_for_status(resp)
+                data: dict[str, Any] = resp.json()["data"]
+                if first is None:
+                    first = data
+                if data["tenantId"] != tenant_id or any(
+                    data[key] != first[key]
+                    for key in ("activeSkuCount", "archivedSkuCount", "checksum")
+                ):
+                    raise inconsistent
+                total = data["activeSkuCount"] + data["archivedSkuCount"]
+                page = data["items"]
+                if len(page) != min(200, total - len(items)):
+                    raise inconsistent
+                for row in page:
+                    if row["skuId"] <= cursor or row["status"] not in (
+                        "ACTIVE",
+                        "ARCHIVED",
+                    ):
+                        raise inconsistent
+                    cursor = row["skuId"]
+                    if row["status"] == "ACTIVE":
+                        active += 1
+                        digest.update(
+                            f"{cursor}:{row['skuRevisionId']}:{row['identitySignature']}\n".encode()
+                        )
+                items.extend(page)
+                if len(items) == total:
+                    if (
+                        active != first["activeSkuCount"]
+                        or digest.hexdigest() != first["checksum"]
+                    ):
+                        raise inconsistent
+                    return {**first, "items": items}
 
     def record_match_result(
         self,

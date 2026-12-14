@@ -40,7 +40,7 @@ func NewRunner(store *db.Store, origin string, workloadKey, grantKey []byte) *Ru
 	}
 }
 
-func (r *Runner) Start(actor db.Identity, tenant, thread, turn, requestID, traceparent string) {
+func (r *Runner) Start(actor db.Identity, tenant, thread, turn, requestID, traceID, traceparent string) {
 	go func() {
 		outcome, state := "GAP", Failed
 		var locale string
@@ -59,7 +59,7 @@ func (r *Runner) Start(actor db.Identity, tenant, thread, turn, requestID, trace
 		default:
 			slog.Warn("copilot runner capacity exceeded", "request_id", requestID)
 		}
-		if err := r.finish(actor, tenant, turn, state, outcome, locale); err != nil {
+		if err := r.finish(actor, tenant, turn, state, outcome, locale, requestID, traceID); err != nil {
 			slog.Warn("copilot turn completion unavailable", "request_id", requestID)
 		}
 	}()
@@ -137,7 +137,7 @@ func (r *Runner) execute(ctx context.Context, actor db.Identity, tenant, thread,
 	return "GAP", row.Locale, errors.New("invalid orchestrator outcome")
 }
 
-func (r *Runner) finish(actor db.Identity, tenant, turn, state, outcome, locale string) error {
+func (r *Runner) finish(actor db.Identity, tenant, turn, state, outcome, locale, requestID, traceID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	eventType := "turn.completed"
@@ -148,12 +148,23 @@ func (r *Runner) finish(actor db.Identity, tenant, turn, state, outcome, locale 
 	if err != nil {
 		return err
 	}
+	diff, err := json.Marshal(map[string]string{"state": state, "outcome": outcome})
+	if err != nil {
+		return err
+	}
 	return r.store.InTenant(ctx, actor, tenant, "copilot.read", true,
 		func(tx *db.TenantTx) error {
-			_, err := tx.Queries().FinishCopilotTurn(ctx, q.FinishCopilotTurnParams{
+			version, err := tx.Queries().FinishCopilotTurn(ctx, q.FinishCopilotTurnParams{
 				TurnID: turn, ActorID: actor.ID, State: state, Event: event,
 			})
-			return err
+			if err != nil {
+				return err
+			}
+			return tx.RecordAudit(ctx, q.RecordParams{
+				TenantID: tenant, ActorID: actor.ID, Entity: "copilot_turn", EntityID: turn,
+				Action: "finishCopilotTurn", Version: version, Reason: outcome,
+				Diff: diff, RequestID: requestID, TraceID: traceID,
+			})
 		}, denied,
 	)
 }

@@ -3,8 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
+	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -27,7 +28,7 @@ func (h handler) downloadReportContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
-	stream, contentType, filename, bad := reporting.DownloadExport(
+	content, contentType, filename, bad := reporting.DownloadExport(
 		ctx, h.service.Store, h.service.Storage, h.service.Signer, actor,
 		r.Header.Get("X-Organization-Id"), chi.URLParam(r, "token"),
 	)
@@ -35,10 +36,12 @@ func (h handler) downloadReportContent(w http.ResponseWriter, r *http.Request) {
 		fail(w, bad)
 		return
 	}
-	defer func() { _ = stream.Close() }()
+	w.Header().Set("Content-Length", strconv.Itoa(len(content)))
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, stream)
+	if n, err := w.Write(content); err != nil || n != len(content) {
+		slog.Warn("report response interrupted", "request_id", w.Header().Get("X-Request-Id"), "bytes", n)
+	}
 }
