@@ -6,6 +6,7 @@ import os
 import sys
 import time
 import uuid
+from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from urllib.error import HTTPError
@@ -72,10 +73,16 @@ def request(
         headers=headers,
         data=json.dumps(body).encode() if body is not None else None,
     )
-    try:
-        response = urlopen(req, timeout=15)
-    except HTTPError as exc:
-        response = exc
+    for attempt in range(4):
+        try:
+            response = urlopen(req, timeout=15)
+        except HTTPError as exc:
+            response = exc
+        if response.status != 429 or status in (None, 429) or attempt == 3:
+            break
+        with response:
+            retry = response.headers.get("Retry-After", "2")
+        time.sleep(min(15, max(1, int(retry))) if retry.isdecimal() else 2)
     with response:
         raw = response.read()
         data = json.loads(raw)
@@ -194,6 +201,7 @@ def two_tenants():
         set_access(True, revoked["version"])
     events = request(admin, "GET", "/audit-events?limit=100", A)
     audit = events["data"].copy()
+    assert any(e["requestId"] == revoked_denial["request_id"] for e in audit)
     while events["meta"]["has_more"]:
         events = request(
             admin,
@@ -202,6 +210,14 @@ def two_tenants():
             A,
         )
         audit.extend(events["data"])
+    order = [(datetime.fromisoformat(e["createdAt"]), e["id"]) for e in audit]
+    assert order == sorted(set(order), reverse=True)
+    narrowed = request(admin, "GET", "/audit-events?" + urlencode(
+        {"q": revoked_denial["request_id"], "action": "denied"}), A)
+    assert [e["requestId"] for e in narrowed["data"]] == [revoked_denial["request_id"]]
+    assert not request(admin, "GET", "/audit-events?q=" + revoked_denial["request_id"] + "&action=editWarehouse", A)["data"]
+    first = request(admin, "GET", "/audit-events?limit=1&action=denied", A)
+    request(admin, "GET", "/audit-events?limit=1&q=warehouse&cursor=" + first["meta"]["next_cursor"], A, status=422)
     for denial, actor, version in [
         (buyer_denial, "buyer", row["version"]),
         (revoked_denial, "manager", new["version"]),
@@ -255,6 +271,9 @@ def races():
             }
             for code in (["C", "C"] if same else ["A", "B"])
         ]
+        # Reserve time for both tokens in the two-per-second user bucket.
+        # Neither request inside the barrier may retry independently.
+        time.sleep(1.1)
         barrier = Barrier(2)
 
         def create(i, barrier=barrier, inputs=inputs, key=key):

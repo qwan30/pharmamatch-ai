@@ -67,6 +67,8 @@ class FoundationChecks(unittest.TestCase):
             if level == "smoke":
                 self.put("evaluation/configs/smoke.yaml")
             if level == "full":
+                self.put("Makefile", (self.base / "Makefile").read_text() + "eval-sealed:\n")
+                self.put("evaluation/scripts/run_sealed.py")
                 self.put("evaluation/configs/release.yaml")
                 self.put("datasets/manifests/frozen-test.sha256")
             report = check_preflight_self_test(self.base)

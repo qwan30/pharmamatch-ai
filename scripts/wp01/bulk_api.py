@@ -81,7 +81,8 @@ def spreadsheet(data):
 
 def exercise(sku, admin, buyer, suffix):
     OUT.mkdir(parents=True, exist_ok=True)
-    prefix = f"IMPORT-{suffix.upper()}"
+    # Catalog search includes trigram matches against earlier synthetic brands.
+    prefix = f"I{suffix.upper()}{uuid.uuid4().hex[:16].upper()}"
 
     def product(index, **values):
         code = f"{prefix}-{index}"

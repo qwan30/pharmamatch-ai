@@ -24,6 +24,7 @@ services:
     command: ["redis-server","--maxmemory","128mb","--maxmemory-policy","allkeys-lru"]
     healthcheck: *redishealth
   qdrant:
+    volumes: [vectors:/qdrant/storage]
     image: qdrant/qdrant:v1.16.3@sha256:0425e3e03e7fd9b3dc95c4214546afe19de2eb2e28ca621441a56663ac6e1f46
     environment:
       QDRANT__TELEMETRY_DISABLED: "true"
@@ -32,6 +33,7 @@ services:
       interval: 5s
       retries: 30
   minio:
+    volumes: [objects:/bitnami/minio/data]
     image: bitnamilegacy/minio:2025.7.23-debian-12-r3@sha256:953d489a81cc4de7975f90e07202189c4325da39b0b92470b6a13c7ea99e36cd
     environment:
       MINIO_ROOT_USER: pm-local
@@ -56,6 +58,7 @@ services:
     build: ./services/ai
     ports: ["127.0.0.1:8182:8182"]
     environment:
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${PM_OTLP_TRACES_ENDPOINT:-}
       MODEL_MODE: stub
       CALIBRATED_AUTO_ENABLED: "false"
       PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
@@ -92,6 +95,7 @@ services:
     build: ./services/ai
     command: [".venv/bin/celery","-A","pharmamatch.workers.celery_app","worker","-Q","extract,ocr","--concurrency=2","--without-gossip","--without-mingle","--loglevel=info"]
     environment:
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${PM_OTLP_TRACES_ENDPOINT:-}
       MODEL_MODE: stub
       CALIBRATED_AUTO_ENABLED: "false"
       PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
@@ -110,6 +114,7 @@ services:
     build: ./services/ai
     command: [".venv/bin/celery","-A","pharmamatch.workers.celery_app","worker","-Q","match,index","--concurrency=2","--without-gossip","--without-mingle","--loglevel=info"]
     environment:
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${PM_OTLP_TRACES_ENDPOINT:-}
       MODEL_MODE: stub
       CALIBRATED_AUTO_ENABLED: "false"
       PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
@@ -129,9 +134,13 @@ services:
   core:
     build: ./services/core
     network_mode: service:keycloak
+    volumes:
+      - ./artifacts/wp12/metrics:/run/pm-metrics:ro
     environment:
+      PM_METRICS_TENANTS: "11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222"
       DATABASE_URL: postgresql://pharmamatch_login:${PM_APP_PASSWORD:?}@postgres:5432/pharmamatch?sslmode=disable
       CACHE_ADDRESS: cache:6379
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${PM_OTLP_TRACES_ENDPOINT:-}
       PHARMAMATCH_OIDC_ISSUER: ${PHARMAMATCH_OIDC_ISSUER:?}
       PHARMAMATCH_CORE_ORIGIN: ${PHARMAMATCH_CORE_ORIGIN:?}
       PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
@@ -155,6 +164,7 @@ services:
     environment:
       DATABASE_URL: postgresql://pharmamatch_login:${PM_APP_PASSWORD:?}@postgres:5432/pharmamatch?sslmode=disable
       CACHE_ADDRESS: cache:6379
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${PM_OTLP_TRACES_ENDPOINT:-}
       PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
       AI_INTERNAL_URL: http://ai:8182
       DISPATCHER_POLL_MS: "1000"
@@ -192,3 +202,5 @@ services:
       retries: 30
 volumes:
   pgdata:
+  objects:
+  vectors:

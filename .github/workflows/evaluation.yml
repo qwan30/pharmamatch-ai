@@ -134,6 +134,10 @@ jobs:
             RELEASE_ELIGIBLE="true"
           fi
 
+          if [ "${RAW_SPLIT}" = "test" ] && { [ "${RELEASE_ELIGIBLE}" != "true" ] || [ "${RAW_CONFIG}" != "release" ]; }; then
+            echo "Frozen test requires the sealed release evaluation" >&2
+            exit 1
+          fi
           PREFLIGHT_OUT="$(mktemp)"
           python scripts/ci/preflight.py \
             --repo-root "." \
@@ -144,6 +148,10 @@ jobs:
           HAS_SMOKE="$(grep '^has_eval_smoke=' "${PREFLIGHT_OUT}" | tail -n1 | cut -d= -f2)"
           HAS_FULL="$(grep '^has_eval_full=' "${PREFLIGHT_OUT}" | tail -n1 | cut -d= -f2)"
 
+          if [ "${RAW_MODEL_MODE}" = "real" ] && [ "${HAS_FULL:-false}" != "true" ]; then
+            echo "Real mode requires the full evaluation harness" >&2
+            exit 1
+          fi
           if [ "${RAW_SUITE}" = "smoke" ] && [ "${RAW_SPLIT}" = "validation" ] && [ "${RELEASE_ELIGIBLE}" = "false" ]; then
             REQUIRED_EVAL_READY="${HAS_SMOKE:-false}"
           else
@@ -204,8 +212,11 @@ jobs:
   real-provider-eval-gate:
     name: Real Provider Evaluation & Release Evidence Gate
     needs: [eval-preflight]
-    if: needs.eval-preflight.outputs.required_eval_ready == 'true' && needs.eval-preflight.outputs.validated_model_mode == 'real'
+    if: needs.eval-preflight.outputs.has_eval_full == 'true' && needs.eval-preflight.outputs.required_eval_ready == 'true' && needs.eval-preflight.outputs.validated_model_mode == 'real'
     environment: ai-eval
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -222,6 +233,17 @@ jobs:
 
       - name: Setup uv
         uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4
+
+      - name: Load independently pinned scorer files
+        if: needs.eval-preflight.outputs.release_eligible == 'true'
+        uses: ./.github/actions/evaluation-proof
+        with:
+          provider: ${{ vars.GCP_WIF_PROVIDER }}
+          reader: ${{ vars.PM_EVAL_PROOF_READER }}
+          bucket: ${{ vars.PM_EVAL_PROOF_BUCKET }}
+          decisions: ${{ vars.PM_EVAL_DECISIONS_SHA256 }}
+          safety: ${{ vars.PM_EVAL_SAFETY_SHA256 }}
+          summary: ${{ vars.PM_EVAL_REPORT_SHA256 }}
 
       - name: Execute budgeted real-model evaluation and statistical release gate
         env:
@@ -240,11 +262,10 @@ jobs:
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
         run: |
           set -euo pipefail
-          if [ "${EVAL_SUITE}" != "smoke" ] || [ "${SPLIT}" = "test" ] || [ "${HAS_EVAL_FULL}" = "true" ]; then
-            make dataset
-          fi
-          make eval EVAL_SUITE="${EVAL_SUITE}" SPLIT="${SPLIT}" CONFIG="${CONFIG}"
-          if [ "${RELEASE_ELIGIBLE}" = "true" ]; then
+          if [ "${RELEASE_ELIGIBLE}" != "true" ]; then
+            make eval EVAL_SUITE="${EVAL_SUITE}" SPLIT="${SPLIT}" CONFIG="${CONFIG}"
+          else
+            make eval-sealed
             CANDIDATE_CONFIG=""
             for candidate_path in evaluation/configs/release.yaml evaluation/configs/release.yml evaluation/configs/release.json; do
               if [ -s "${candidate_path}" ]; then
@@ -268,7 +289,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: eval-real-artifacts
-          path: artifacts/eval/
+          path: artifacts/eval/release-evidence.json
           if-no-files-found: error
           retention-days: 90
 

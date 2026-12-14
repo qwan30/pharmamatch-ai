@@ -1,0 +1,153 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: core-dispatcher
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: core-dispatcher
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8183
+    targetPort: http
+  selector:
+    app.kubernetes.io/name: core-dispatcher
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-dispatcher
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: core-dispatcher
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: core-dispatcher
+        app.kubernetes.io/part-of: pharmamatch
+        pharmamatch.io/tier: core
+    spec:
+      automountServiceAccountToken: false
+      serviceAccountName: core-dispatcher
+      terminationGracePeriodSeconds: 100
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      containers:
+      - name: core-dispatcher
+        image: core-dispatcher:unconfigured
+        imagePullPolicy: Always
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        envFrom:
+        - configMapRef:
+            name: pm-runtime
+        env:
+        - name: PM_WORKLOAD_KEY
+          valueFrom:
+            secretKeyRef:
+              name: pm-workload
+              key: PM_WORKLOAD_KEY
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: pm-core
+              key: DATABASE_URL
+        - name: CACHE_ADDRESS
+          valueFrom:
+            secretKeyRef:
+              name: pm-core
+              key: CACHE_ADDRESS
+        - name: CACHE_CA_PEM
+          valueFrom:
+            secretKeyRef:
+              name: pm-core
+              key: CACHE_CA_PEM
+        - name: MINIO_ENDPOINT
+          valueFrom:
+            secretKeyRef:
+              name: pm-core
+              key: MINIO_ENDPOINT
+        - name: MINIO_BUCKET
+          valueFrom:
+            secretKeyRef:
+              name: pm-core
+              key: MINIO_BUCKET
+        - name: MINIO_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: pm-core
+              key: MINIO_ACCESS_KEY
+        - name: MINIO_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: pm-core
+              key: MINIO_SECRET_KEY
+        ports:
+        - name: http
+          containerPort: 8183
+        readinessProbe:
+          httpGet:
+            path: /health/ready
+            port: http
+          timeoutSeconds: 4
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket:
+            port: http
+          initialDelaySeconds: 25
+          periodSeconds: 15
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: core-dispatcher
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: core-dispatcher
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: core-dispatcher
+spec:
+  minReplicas: 2
+  maxReplicas: 4
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: core-dispatcher
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 75

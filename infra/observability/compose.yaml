@@ -1,0 +1,90 @@
+name: pm-observability
+
+x-limits: &limits
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  mem_limit: 256m
+  logging:
+    options: {max-size: 5m, max-file: "2"}
+
+services:
+  otel-collector:
+    <<: *limits
+    image: otel/opentelemetry-collector-contrib:0.128.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: ["./collector/config.yaml:/etc/otelcol/config.yaml:ro"]
+    networks: [default, application]
+    ports: ["127.0.0.1:14318:4318"]
+    depends_on: [tempo]
+
+  tempo:
+    <<: *limits
+    image: grafana/tempo:2.7.2
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes: ["./tempo.yaml:/etc/tempo.yaml:ro"]
+    mem_limit: 512m
+
+  probe:
+    <<: *limits
+    image: prom/blackbox-exporter:v0.26.0
+    command: ["--config.file=/etc/blackbox.yaml"]
+    volumes: ["./blackbox.yaml:/etc/blackbox.yaml:ro"]
+    networks: [default, application]
+
+  prometheus:
+    <<: *limits
+    networks: [default, application]
+    image: prom/prometheus:v3.4.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yaml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=1d
+      - --storage.tsdb.retention.size=256MB
+    mem_limit: 512m
+    ports: ["127.0.0.1:19090:9090"]
+    volumes:
+      - ./prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - ./alerts:/etc/prometheus/alerts:ro
+      - ./tests:/etc/prometheus/tests:ro
+      - metrics:/prometheus
+    depends_on: [alertmanager, probe, otel-collector]
+
+  alertmanager:
+    <<: *limits
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/local.yaml", "--cluster.listen-address="]
+    volumes: ["./alerts/manager.yaml:/etc/alertmanager/local.yaml:ro"]
+    depends_on: [operator-log]
+
+  operator-log:
+    <<: *limits
+    image: python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
+    command: ["python", "-I", "-B", "-u", "/app/log.py"]
+    user: "65534:65534"
+    read_only: true
+    volumes: ["./alerts/log.py:/app/log.py:ro"]
+
+  grafana:
+    <<: *limits
+    image: grafana/grafana:11.6.3
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${PM_GRAFANA_PASSWORD:?Set a unique local Grafana password}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana:/etc/grafana/provisioning:ro
+      - ./dashboards:/etc/pm/dashboards:ro
+    mem_limit: 512m
+    ports: ["127.0.0.1:13000:3000"]
+    depends_on: [prometheus]
+
+networks:
+  application:
+    external: true
+    name: ${PM_APPLICATION_NETWORK:-pmwp01_default}
+volumes:
+  metrics: {}

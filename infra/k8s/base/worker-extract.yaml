@@ -1,0 +1,77 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: worker-extract
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-extract
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker-extract
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: worker-extract
+        app.kubernetes.io/part-of: pharmamatch
+        pharmamatch.io/tier: ai
+    spec:
+      automountServiceAccountToken: false
+      serviceAccountName: worker-extract
+      terminationGracePeriodSeconds: 100
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      containers:
+      - name: worker-extract
+        image: worker-extract:unconfigured
+        imagePullPolicy: Always
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            cpu: 1500m
+            memory: 1536Mi
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        envFrom:
+        - configMapRef:
+            name: pm-runtime
+        env:
+        - name: PM_WORKLOAD_KEY
+          valueFrom:
+            secretKeyRef:
+              name: pm-workload
+              key: PM_WORKLOAD_KEY
+        - name: CELERY_BROKER_URL
+          valueFrom:
+            secretKeyRef:
+              name: pm-queue
+              key: CELERY_BROKER_URL
+        - name: CORE_INTERNAL_URL
+          value: http://core-api:8181
+        livenessProbe:
+          exec:
+            command:
+            - .venv/bin/python
+            - -c
+            - from pathlib import Path; assert b'celery' in Path('/proc/1/cmdline').read_bytes()
+          periodSeconds: 30
+          timeoutSeconds: 5

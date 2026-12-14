@@ -1,0 +1,74 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: private-workloads
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: pharmamatch
+  policyTypes:
+  - Ingress
+  ingress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: pm-gateway
+    ports:
+    - protocol: TCP
+      port: 3180
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: core-api
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: core-api
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          pharmamatch.io/tier: ai
+    - podSelector:
+        matchLabels:
+          pharmamatch.io/tier: web
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: pm-gateway
+    ports:
+    - protocol: TCP
+      port: 8181
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ai-api
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ai-api
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          pharmamatch.io/tier: core
+    ports:
+    - protocol: TCP
+      port: 8182

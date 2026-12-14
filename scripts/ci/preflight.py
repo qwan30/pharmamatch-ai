@@ -129,7 +129,29 @@ def _detect_manifests(repo_root: Path) -> tuple[dict[str, Any], list[str]]:
         )
     has_e2e = has_e2e_files and has_web_node and e2e_required_targets.issubset(make_targets)
 
-    has_eval_data = _dir_has_files(repo_root / "datasets" / "manifests")
+    manifests_dir = repo_root / "datasets" / "manifests"
+    has_eval_data = any(
+        _is_non_empty_file(f) and not f.name.startswith((".", "real-world"))
+        and f.suffix in {".sha256", ".json"} for f in manifests_dir.glob("*")
+    )
+    data_files = (
+        "data/pyproject.toml", "data/uv.lock", "data/src/pharmamatch_data/cli.py",
+        "data/src/pharmamatch_data/pipeline.py", "data/dbt/dbt_project.yml",
+        "datasets/sources/registry.json", "datasets/manifests/synthetic-dev.json",
+        "datasets/fixtures/smoke/manifest.json", "datasets/generator/__init__.py",
+        "evaluation/configs/smoke.yaml", "evaluation/scripts/run_eval.py",
+        "scripts/data/stack.py", "compose.data.yaml", "data/tests/recovery/test_pipeline.py",
+        "data/tests/recovery/test_publication.py", "data/src/pharmamatch_data/control.py",
+        "scripts/data/parity.py", "data/tests/quality/test_parity.py",
+        "data/tests/quality/test_catalog.py", "scripts/ci/component_proof.py",
+        "data/src/pharmamatch_data/verification.py", "tests/eval/test_components_gate.py",
+    )
+    if "dp-test" in make_targets or (repo_root / "data").is_dir():
+        missing_data = [f for f in data_files if not _is_non_empty_file(repo_root / f)]
+        required = {"dp-test", "dp-bootstrap", "dp-test-integration", "dp-verify", "eval", "dataset"}
+        missing_data.extend(sorted(required - make_targets))
+        if missing_data:
+            activation_errors.append("incomplete data platform: " + ", ".join(missing_data))
     eval_cfg_dir = repo_root / "evaluation" / "configs"
     smoke_cfg_present = _has_any_non_empty_file(
         eval_cfg_dir, ("smoke.yaml", "smoke.yml", "smoke.json")
@@ -178,8 +200,15 @@ def _detect_manifests(repo_root: Path) -> tuple[dict[str, Any], list[str]]:
         and eval_scripts_present
         and has_eval_target
     )
+    sealed_runner = (
+        "eval-sealed" in make_targets
+        and _is_non_empty_file(repo_root / "evaluation/scripts/run_sealed.py")
+    )
+    if release_cfg_present and not sealed_runner:
+        activation_errors.append("Release markers require the separate sealed evaluation runner")
     has_eval_full = (
         has_eval_smoke
+        and sealed_runner
         and release_cfg_present
         and has_frozen_test
         and has_dataset_target
@@ -554,7 +583,9 @@ def compute_preflight(
         or event_name in ("schedule", "workflow_dispatch")
         or _matches_any_prefix(
             changed_files,
-            ("Makefile", "compose.yaml", ".github/workflows/ci.yml", "scripts/ci/"),
+            ("Makefile", "compose.yaml", ".github/workflows/ci.yml", "scripts/ci/",
+             "data/", "datasets/", "evaluation/", "tests/eval/", "infra/data/",
+             "compose.data.yaml", "scripts/data/", ".github/workflows/evaluation.yml"),
         )
     )
 
@@ -672,6 +703,7 @@ def compute_preflight(
             )
         )
 
+    run_data = not short_circuit_reason and (full_scope or run_ai_python or run_contracts)
     strict_release_ok = len(missing_release) == 0 and len(activation_errors) == 0
     exit_code = 1 if (len(activation_errors) > 0 or (strict_release and not strict_release_ok)) else 0
 
@@ -700,6 +732,7 @@ def compute_preflight(
         "run_integration": run_integration,
         "run_e2e": run_e2e,
         "run_eval_smoke": run_eval_smoke,
+        "run_data": run_data,
     }
     return result, exit_code
 
@@ -739,6 +772,7 @@ def _write_github_output(output_path: Path, payload: dict[str, Any]) -> None:
         "run_integration",
         "run_e2e",
         "run_eval_smoke",
+        "run_data",
     )
     lines: list[str] = []
     for key in scalar_keys:

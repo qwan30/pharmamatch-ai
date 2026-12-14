@@ -1,0 +1,130 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ai-api
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-api
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8182
+    targetPort: http
+  selector:
+    app.kubernetes.io/name: ai-api
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ai-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ai-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ai-api
+        app.kubernetes.io/part-of: pharmamatch
+        pharmamatch.io/tier: ai
+    spec:
+      automountServiceAccountToken: false
+      serviceAccountName: ai-api
+      terminationGracePeriodSeconds: 100
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 512Mi
+      containers:
+      - name: ai-api
+        image: ai-api:unconfigured
+        imagePullPolicy: Always
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 384Mi
+          limits:
+            cpu: '1'
+            memory: 1536Mi
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        envFrom:
+        - configMapRef:
+            name: pm-runtime
+        env:
+        - name: PM_WORKLOAD_KEY
+          valueFrom:
+            secretKeyRef:
+              name: pm-workload
+              key: PM_WORKLOAD_KEY
+        - name: CELERY_BROKER_URL
+          valueFrom:
+            secretKeyRef:
+              name: pm-queue
+              key: CELERY_BROKER_URL
+        - name: CORE_INTERNAL_URL
+          value: http://core-api:8181
+        - name: QDRANT_URL
+          valueFrom:
+            secretKeyRef:
+              name: pm-retrieval
+              key: QDRANT_URL
+        ports:
+        - name: http
+          containerPort: 8182
+        readinessProbe:
+          httpGet:
+            path: /health/ready
+            port: http
+          timeoutSeconds: 4
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket:
+            port: http
+          initialDelaySeconds: 25
+          periodSeconds: 15
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ai-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ai-api
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ai-api
+spec:
+  minReplicas: 2
+  maxReplicas: 4
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ai-api
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 75

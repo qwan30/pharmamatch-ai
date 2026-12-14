@@ -462,6 +462,11 @@ def check_preflight_self_test(repo_root: Path) -> dict[str, Any]:
         _write_text(m3_eval_dir / "evaluation/configs/release.yaml", "suite: all\n")
         _write_text(m3_eval_dir / "datasets/manifests/frozen-test.sha256", "a" * 64 + "  test.jsonl\n")
         rc3, j3, _ = _run_python_script(preflight_script, ["--repo-root", str(m3_eval_dir)])
+        if rc3 == 0 or not j3 or j3.get("has_eval_full") is not False:
+            errors.append("M3 eval release markers alone enabled the smoke-only runner")
+        _write_text(m3_eval_dir / "evaluation/scripts/run_sealed.py", "print('sealed fixture')\n")
+        _write_text(m3_eval_dir / "Makefile", "dataset:\n\t@echo ds\neval:\n\t@echo eval\neval-sealed:\n\t@echo sealed\n")
+        rc3, j3, _ = _run_python_script(preflight_script, ["--repo-root", str(m3_eval_dir)])
         if rc3 != 0 or not j3 or j3.get("has_eval_full") is not True:
             errors.append("M3 eval full-ready state failed to set has_eval_full=True")
 

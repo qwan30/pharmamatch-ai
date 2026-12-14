@@ -130,7 +130,7 @@ jobs:
       && needs.factory-preflight.outputs.has_web_node == 'true'
       && (needs.factory-preflight.outputs.validated_mode == 'feature-map' || needs.factory-preflight.outputs.validated_mode == 'full-factory')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -169,6 +169,10 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
 
+      - name: Prepare a checked synthetic comparison for the evaluation screen
+        if: needs.factory-preflight.outputs.validated_feature == 'all' || needs.factory-preflight.outputs.validated_feature == 'procurement-copilot-and-ai-ops'
+        run: bash scripts/ci/browser-comparison.sh
+
       - name: Boot local verification stack and execute verify-pharmamatch
         env:
           TARGET_FEATURE: ${{ needs.factory-preflight.outputs.validated_feature }}
@@ -198,7 +202,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: factory-loop-b-feature-evidence
-          path: artifacts/verify/
+          path: |
+            artifacts/verify/
+            artifacts/eval/comparison/
           if-no-files-found: warn
           retention-days: 30
 

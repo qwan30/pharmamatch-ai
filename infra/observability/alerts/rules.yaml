@@ -1,0 +1,130 @@
+groups:
+  - name: pharmamatch.business
+    rules:
+      - alert: ApiErrorRatio
+        expr: >-
+          sum(increase(http_requests_total{status=~"5.."}[5m])) > 0.02 * sum(increase(http_requests_total[5m])) and sum(increase(http_requests_total[5m])) >= 100
+        labels: {severity: critical}
+        annotations:
+          summary: More than 2% API errors across at least 100 requests in five minutes
+          runbook: docs/runbooks/04-db-redis-outage.md
+      - alert: PendingJobTooOld
+        expr: >-
+          max(job_oldest_age_seconds) > 300
+        labels: {severity: warning}
+        annotations:
+          summary: A pending job has waited longer than five minutes
+          runbook: docs/runbooks/01-worker-crash-restart.md
+      - alert: DeadLetterJob
+        expr: >-
+          max(job_dead_letter_total) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: At least one unresolved job is in the dead letter queue
+          runbook: docs/runbooks/01-worker-crash-restart.md
+      - alert: LeaseExpirationsRising
+        expr: >-
+          sum(increase(job_lease_expired_total[5m])) > sum(increase(job_lease_expired_total[5m] offset 5m))
+        labels: {severity: warning}
+        annotations:
+          summary: More leases expired in the past five minutes than the previous five
+          runbook: docs/runbooks/01-worker-crash-restart.md
+      - alert: OutboxLag
+        expr: >-
+          max(outbox_lag_seconds) > 60
+        labels: {severity: warning}
+        annotations:
+          summary: The oldest unpublished event has waited longer than one minute
+          runbook: docs/runbooks/01-worker-crash-restart.md
+      - alert: IndexStale
+        expr: >-
+          max(index_stale_seconds) > 120
+        labels: {severity: warning}
+        annotations:
+          summary: Search index is more than two minutes behind
+          runbook: docs/runbooks/03-index-stale-corrupt.md
+      - alert: ProviderErrors
+        expr: >-
+          sum(rate(provider_requests_total{status=~"429|5.."}[2m])) > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Provider rate limits or server errors persist
+          runbook: docs/runbooks/02-provider-outage-rate-limit.md
+      - alert: BudgetNearlyExhausted
+        expr: >-
+          max(daily_budget_ratio) > 0.8
+        labels: {severity: warning}
+        annotations:
+          summary: The highest daily token usage exceeds 80% of budget
+          runbook: docs/runbooks/02-provider-outage-rate-limit.md
+      - alert: StockMismatch
+        expr: >-
+          max(stock_reconciliation_mismatch) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: Reconciliation detected a stock ledger mismatch
+          runbook: docs/runbooks/04-db-redis-outage.md
+      - alert: TenantDenials
+        expr: >-
+          sum(increase(cross_tenant_denials_total[5m])) >= 3
+        labels: {severity: critical}
+        annotations:
+          summary: At least three cross-tenant requests were denied within five minutes
+          runbook: docs/runbooks/06-suspected-data-exposure.md
+      - alert: DatabaseDiskPressure
+        expr: >-
+          max(db_disk_used_ratio) > 0.8
+        labels: {severity: warning}
+        annotations:
+          summary: Database storage exceeds 80% utilization
+          runbook: docs/runbooks/04-db-redis-outage.md
+      - alert: BackupFailed
+        expr: >-
+          min(backup_last_success) == 0
+        labels: {severity: critical}
+        annotations:
+          summary: The last scheduled backup failed
+          runbook: docs/runbooks/07-backup-restore.md
+      - alert: PolicyRegression
+        expr: >-
+          max(calibrated_policy_safety_regression) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: A safety regression was detected during policy evaluation
+          runbook: docs/runbooks/05-suspected-incorrect-auto-match.md
+  - name: pharmamatch.telemetry
+    rules:
+      - alert: TelemetryUnavailable
+        expr: >-
+          min(up{job=~"collector|application|tempo"}) == 0 or sum(increase(otelcol_exporter_send_failed_spans_total[5m])) > 0 or sum(increase(otelcol_exporter_enqueue_failed_spans_total[5m])) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: A telemetry service cannot be scraped or spans are being dropped
+          runbook: docs/runbooks/04-db-redis-outage.md
+      - alert: TraceDeliveryStalled
+        expr: >-
+          (min(probe_success{service="core-api"}) == 1) and
+          ((sum(increase(otelcol_receiver_accepted_spans_total{receiver="otlp",transport="http"}[3m])) or vector(0)) == 0)
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Core probes are healthy but no HTTP traces are reaching the collector
+          runbook: docs/runbooks/04-db-redis-outage.md
+      - alert: ApplicationMetricsMissing
+        expr: >-
+          absent(http_requests_total) or absent(job_oldest_age_seconds) or absent(stock_reconciliation_mismatch) or absent(backup_last_success) or absent(daily_budget_ratio) or absent(index_stale_seconds)
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: One or more required application metric families are absent
+          runbook: docs/runbooks/04-db-redis-outage.md
+      - alert: ReadinessFailure
+        expr: >-
+          min by (service) (probe_success{job="readiness"}) == 0 or min by (service) (up{job="readiness"}) == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: A business service is failing its readiness check
+          runbook: docs/runbooks/04-db-redis-outage.md

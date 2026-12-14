@@ -15,6 +15,11 @@ from typing import Any, Callable
 
 import yaml
 
+if __package__:
+    from . import component_proof
+else:
+    import component_proof
+
 REQUIRED_SERVICES: tuple[str, ...] = (
     "web",
     "core-api",
@@ -256,6 +261,18 @@ def validate_candidate_config(raw: Any) -> tuple[dict[str, Any] | None, list[str
         elif normalized:
             normalized["sampling_rule"] = rule
 
+    if any(key in source for key in component_proof.PINS) or source.get("sampling_rule") == component_proof.RULE:
+        if "group_assignments_sha256" in source:
+            errors.append("candidate_config: group results cannot be pinned before scoring")
+        if source.get("sampling_rule") != component_proof.RULE:
+            errors.append("candidate_config: unsupported membership sampling rule")
+        for key in component_proof.PINS:
+            pin = _require_pattern(source.get(key), HEX64_RE)
+            if pin is None:
+                errors.append(f"candidate_config: missing or malformed {key}")
+            elif normalized:
+                normalized[key] = pin
+
     if "group_assignments_sha256" in source and source.get("group_assignments_sha256") is not None:
         gsha = _require_pattern(source.get("group_assignments_sha256"), HEX64_RE)
         if gsha is None:
@@ -290,7 +307,7 @@ def _compare_candidate_config(
                 f"{context} candidate config mismatch on '{field}': "
                 f"actual={actual.get(field)!r} != expected={expected.get(field)!r}"
             )
-    for opt_field in ("sampling_rule", "group_assignments_sha256"):
+    for opt_field in ("sampling_rule", "group_assignments_sha256", *component_proof.PINS):
         if opt_field in expected and actual.get(opt_field) != expected.get(opt_field):
             errors.append(
                 f"{context} candidate config mismatch on '{opt_field}': "
@@ -323,6 +340,7 @@ def derive_independent_calibrated_counts(
     declared_errors: int,
     declared_independent_units: Any = None,
     declared_independent_errors: Any = None,
+    component_ids: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any] | None, list[str]]:
     integrity_errors: list[str] = []
 
@@ -406,8 +424,14 @@ def derive_independent_calibrated_counts(
     seen_family: dict[str, int] = {}
     seen_supplier: dict[str, int] = {}
     seen_layout: dict[str, int] = {}
+    seen_component: dict[str, int] = {}
 
     for idx, row in enumerate(normalized_rows):
+        if component_ids is not None:
+            group = component_ids.get(row["decision_id"])
+            if not group:
+                return None, ["calibrated decision missing from frozen membership"]
+            union(seen_component.setdefault(group, idx), idx)
         for lookup, value in (
             (seen_family, row["product_family_id"]),
             (seen_supplier, row["supplier_id"]),
@@ -634,6 +658,29 @@ def validate_eval_evidence(
     cal_independent_errors = 0
     actual_sampling_rule: str | None = None
     actual_group_sha: str | None = None
+    components = None
+    release_context = component_proof.release_context()
+    strict = (
+        release_context
+        or bool(set(component_proof.PINS).intersection(evidence))
+        or bool(set(component_proof.PINS).intersection(normalized_expected_cfg or {}))
+        or "decision_ledger_sha256" in evidence
+        or evidence.get("sampling_rule") == component_proof.RULE
+        or (isinstance(cal_path, dict) and cal_path.get("sampling_rule") == component_proof.RULE)
+    )
+    if strict:
+        actual_sampling_rule = _require_non_empty_str(evidence.get("sampling_rule"))
+        try:
+            if not normalized_expected_cfg or not all(key in normalized_expected_cfg for key in component_proof.PINS):
+                raise ValueError("missing candidate pins")
+            if release_context:
+                component_proof.check_freeze(normalized_expected_cfg)
+                pinned = component_proof.candidates()
+                if len(pinned) != 1 or pinned[0].is_symlink() or load_candidate_config(pinned[0]) != normalized_expected_cfg:
+                    raise ValueError("candidate does not match checkout")
+            components = component_proof.verify(evidence, normalized_expected_cfg)
+        except (ValueError, KeyError, TypeError, AttributeError, OSError, ImportError, yaml.YAMLError, OverflowError):
+            errors.append("full membership, private labels or independently pinned decision ledger missing or inconsistent")
 
     if not isinstance(cal_path, dict):
         cal_failures.append("missing decision_paths.calibrated_auto metrics")
@@ -700,6 +747,7 @@ def validate_eval_evidence(
                         declared_errors=cal_err,
                         declared_independent_units=declared_indep_units,
                         declared_independent_errors=declared_indep_errors,
+                        component_ids=components,
                     )
                     if integrity_errs or derived is None:
                         errors.extend(integrity_errs)
@@ -707,6 +755,10 @@ def validate_eval_evidence(
                         cal_independent_units = derived["independent_units"]
                         cal_independent_errors = derived["independent_errors"]
                         actual_group_sha = derived["group_assignments_sha256"]
+                        if components is not None and _is_finite_number(cal_bs_lcb):
+                            bound = component_proof.bootstrap_lower(cal_independent_units, cal_independent_errors)
+                            if float(cal_bs_lcb) > bound + 1e-12:
+                                errors.append("group_bootstrap_95_lcb exceeds frozen component bootstrap bound")
 
                         if expected_group_assignments_sha256 and actual_group_sha != expected_group_assignments_sha256:
                             errors.append(
@@ -766,11 +818,14 @@ def validate_eval_evidence(
         }
         if actual_sampling_rule is not None:
             actual_cfg["sampling_rule"] = actual_sampling_rule
+        for pin in component_proof.PINS:
+            if pin in evidence:
+                actual_cfg[pin] = evidence[pin]
         if actual_group_sha is not None:
             actual_cfg["group_assignments_sha256"] = actual_group_sha
         errors.extend(_compare_candidate_config(actual_cfg, normalized_expected_cfg, "evaluation_evidence"))
 
-    allow_calibrated_auto = len(errors) == 0 and len(cal_failures) == 0
+    allow_calibrated_auto = calibrated_auto_enabled and len(errors) == 0 and len(cal_failures) == 0
     if cal_failures:
         if calibrated_auto_enabled:
             errors.extend(
@@ -1198,6 +1253,7 @@ def verify_rendered_k8s_images(
     manifest: dict[str, Any],
     rendered_yaml_text: str,
     *,
+    expected_namespace: str = "",
     expected_commit: str = "",
     expected_registry: str = "",
     expected_candidate_config: dict[str, Any] | None = None,
@@ -1237,10 +1293,20 @@ def verify_rendered_k8s_images(
     seen_deployments: set[str] = set()
     unexpected_deployments: list[str] = []
 
+    allowed = {
+        "Deployment": "apps/v1", "Service": "v1", "ServiceAccount": "v1",
+        "ConfigMap": "v1", "HorizontalPodAutoscaler": "autoscaling/v2",
+        "NetworkPolicy": "networking.k8s.io/v1", "PodDisruptionBudget": "policy/v1",
+    }
     for doc in yaml.safe_load_all(rendered_yaml_text):
-        if not isinstance(doc, dict) or doc.get("kind") != "Deployment":
+        if not isinstance(doc, dict) or doc.get("kind") not in allowed or allowed[doc["kind"]] != doc.get("apiVersion"):
+            errors.append("unexpected resource in rollout")
             continue
         meta = doc.get("metadata") or {}
+        if expected_namespace and meta.get("namespace") != expected_namespace:
+            errors.append("unexpected resource namespace")
+        if doc["kind"] != "Deployment":
+            continue
         deploy_name = _require_non_empty_str(meta.get("name")) or ""
         if not deploy_name:
             unexpected_deployments.append("<unnamed>")
@@ -1254,8 +1320,10 @@ def verify_rendered_k8s_images(
         template = spec.get("template") or {}
         pod_spec = template.get("spec") or {}
         containers = pod_spec.get("containers")
-        if not isinstance(containers, list) or not containers:
-            errors.append(f"rendered Deployment '{deploy_name}' has no containers")
+        if pod_spec.get("initContainers") or pod_spec.get("ephemeralContainers"):
+            errors.append(f"rendered Deployment '{deploy_name}' has unverified containers")
+        if not isinstance(containers, list) or len(containers) != 1:
+            errors.append(f"rendered Deployment '{deploy_name}' must have one container")
             continue
 
         images: set[str] = set()
@@ -1689,6 +1757,17 @@ def _sample_staging_manifest(commit_sha: str, registry: str = "asia-southeast1-d
 
 
 def run_self_test() -> dict[str, Any]:
+    from unittest.mock import patch
+
+    # R4/R5 synthetic fixtures predate sealed evidence. Isolate their checkout
+    # from any real candidate without altering validation of supplied artifacts.
+    with tempfile.TemporaryDirectory() as empty, patch.object(component_proof, "ROOT", Path(empty)), patch.dict(
+        os.environ, {"GITHUB_WORKFLOW_REF": ""}
+    ):
+        return _run_fixture_checks()
+
+
+def _run_fixture_checks() -> dict[str, Any]:
     errors: list[str] = []
     commit = "1" * 40
 
@@ -2021,6 +2100,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p_ren_group.add_argument("--manifest", default="")
     p_ren_group.add_argument("--image-map", default="")
     p_ren.add_argument("--rendered-yaml", required=True)
+    p_ren.add_argument("--expected-namespace", choices=["pm-staging", "pm-production-demo"], default="")
     p_ren.add_argument("--expected-commit", default="")
     p_ren.add_argument("--expected-registry", default="")
     p_ren.add_argument("--candidate-config", default="")
@@ -2226,6 +2306,7 @@ def main(argv: list[str] | None = None) -> int:
         res = verify_rendered_k8s_images(
             manifest_data,
             rendered_text,
+            expected_namespace=args.expected_namespace,
             expected_commit=args.expected_commit,
             expected_registry=args.expected_registry,
             expected_candidate_config=expected_cfg,

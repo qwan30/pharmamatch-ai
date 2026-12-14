@@ -39,10 +39,12 @@ concurrency:
 
 jobs:
   release-readiness-gate:
+    environment: ai-eval
     name: Strict Release Manifest, AI Eval & Security Gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      id-token: write
       contents: read
       actions: read
     outputs:
@@ -165,6 +167,16 @@ jobs:
           run-id: ${{ steps.resolve.outputs.resolved_staging_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: artifacts/release
+
+      - name: Load independently pinned scorer files
+        uses: ./.github/actions/evaluation-proof
+        with:
+          provider: ${{ vars.GCP_WIF_PROVIDER }}
+          reader: ${{ vars.PM_EVAL_PROOF_READER }}
+          bucket: ${{ vars.PM_EVAL_PROOF_BUCKET }}
+          decisions: ${{ vars.PM_EVAL_DECISIONS_SHA256 }}
+          safety: ${{ vars.PM_EVAL_SAFETY_SHA256 }}
+          summary: ${{ vars.PM_EVAL_REPORT_SHA256 }}
 
       - name: Enforce strict release preflight, 7-gate validator, and H5/H6 evidence gates
         env:
@@ -308,6 +320,7 @@ jobs:
         with:
           context: ${{ matrix.service.context }}
           file: ${{ matrix.service.dockerfile }}
+          build-contexts: migrations=./db/migrations
           push: ${{ needs.release-readiness-gate.outputs.skip_cloud_apply != 'true' }}
           tags: ${{ steps.image_meta.outputs.image_tag }}
           sbom: true
@@ -357,7 +370,7 @@ jobs:
     needs: [release-readiness-gate, build-and-attest-images]
     if: needs.release-readiness-gate.outputs.skip_build != 'true'
     environment: staging
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, pm-staging-deploy]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -408,10 +421,31 @@ jobs:
         with:
           cluster_name: ${{ vars.GKE_CLUSTER_NAME }}
           location: ${{ vars.GCP_REGION }}
+          context_name: pm-staging
+
+      - name: Load independently pinned scorer files
+        uses: ./.github/actions/evaluation-proof
+        with:
+          provider: ${{ vars.GCP_WIF_PROVIDER }}
+          reader: ${{ vars.PM_EVAL_PROOF_READER }}
+          bucket: ${{ vars.PM_EVAL_PROOF_BUCKET }}
+          decisions: ${{ vars.PM_EVAL_DECISIONS_SHA256 }}
+          safety: ${{ vars.PM_EVAL_SAFETY_SHA256 }}
+          summary: ${{ vars.PM_EVAL_REPORT_SHA256 }}
 
       - name: Validate Terraform, verify rendered staging images before apply, migrate, rollout, smoke, and emit verified staging manifest
         env:
           APP_ENV: staging
+          PM_SMOKE_WEB: ${{ vars.PM_SMOKE_WEB }}
+          PM_SMOKE_CORE: ${{ vars.PM_SMOKE_CORE }}
+          PM_SMOKE_ISSUER: ${{ vars.PM_SMOKE_ISSUER }}
+          PM_SMOKE_PASSWORD: ${{ secrets.PM_SMOKE_PASSWORD }}
+          TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
+          TF_VAR_region: ${{ vars.GCP_REGION }}
+          TF_VAR_zone: ${{ vars.GCP_ZONE }}
+          TF_VAR_admin_cidr: ${{ vars.GKE_ADMIN_CIDR }}
+          TF_VAR_billing_account: ${{ secrets.GCP_BILLING_ACCOUNT }}
+          TF_VAR_monthly_budget_usd: ${{ vars.MONTHLY_BUDGET_USD }}
           SKIP_CLOUD_APPLY: ${{ needs.release-readiness-gate.outputs.skip_cloud_apply }}
           COMMIT_SHA: ${{ github.sha }}
           REGISTRY_REPO: ${{ vars.GCP_ARTIFACT_REGISTRY }}
@@ -480,15 +514,18 @@ jobs:
           python scripts/ci/release_gate.py verify-rendered \
             --image-map artifacts/release/staging-expected-images.json \
             --rendered-yaml artifacts/release/staging-rendered.yaml \
+            --expected-namespace pm-staging \
             --expected-commit "${COMMIT_SHA}" \
             --expected-registry "${REGISTRY_REPO}"
 
-          kubectl apply -k infra/k8s/overlays/staging/migration-job
-          kubectl wait --for=condition=complete job/pharmamatch-migrate --timeout=300s
+          kustomize build infra/k8s/overlays/staging/migration-job | \
+            python scripts/ci/migration_job.py artifacts/release/staging-rendered.yaml pm-staging > artifacts/release/staging-migration.yaml
+          migration=$(kubectl create -n pm-staging -f artifacts/release/staging-migration.yaml -o name)
+          kubectl wait -n pm-staging --for=condition=complete "$migration" --timeout=300s
           kubectl apply -f artifacts/release/staging-rendered.yaml
 
           for deploy_name in web core-api core-dispatcher ai-api worker-scan worker-ocr worker-extract worker-match worker-index worker-general; do
-            kubectl rollout status "deployment/${deploy_name}" --timeout=300s
+            kubectl rollout status -n pm-staging "deployment/${deploy_name}" --timeout=300s
           done
 
           make smoke
@@ -530,7 +567,7 @@ jobs:
       && (github.event_name == 'push' || needs.release-readiness-gate.outputs.target_env == 'production-demo')
       && ((needs.release-readiness-gate.outputs.skip_build == 'true' && needs.deploy-staging.result == 'skipped') || needs.deploy-staging.result == 'success')
     environment: production-demo
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, pm-production-demo-deploy]
     timeout-minutes: 25
     permissions:
       contents: read
@@ -581,11 +618,26 @@ jobs:
         uses: google-github-actions/get-gke-credentials@64bc7249bbcf78056bb92f14d3cedc2da193946c # v2
         with:
           cluster_name: ${{ vars.GKE_CLUSTER_NAME }}
-          location: ${{ vars.GCP_REGION }}
+          location: ${{ vars.GCP_ZONE }}
+          context_name: pm-production-demo
+
+      - name: Load independently pinned scorer files
+        uses: ./.github/actions/evaluation-proof
+        with:
+          provider: ${{ vars.GCP_WIF_PROVIDER }}
+          reader: ${{ vars.PM_EVAL_PROOF_READER }}
+          bucket: ${{ vars.PM_EVAL_PROOF_BUCKET }}
+          decisions: ${{ vars.PM_EVAL_DECISIONS_SHA256 }}
+          safety: ${{ vars.PM_EVAL_SAFETY_SHA256 }}
+          summary: ${{ vars.PM_EVAL_REPORT_SHA256 }}
 
       - name: Verify staging manifest, compare rendered production images service-by-service, migrate and deploy
         env:
           APP_ENV: production
+          PM_SMOKE_WEB: ${{ vars.PM_SMOKE_WEB }}
+          PM_SMOKE_CORE: ${{ vars.PM_SMOKE_CORE }}
+          PM_SMOKE_ISSUER: ${{ vars.PM_SMOKE_ISSUER }}
+          PM_SMOKE_PASSWORD: ${{ secrets.PM_SMOKE_PASSWORD }}
           DEMO_MODE: "true"
           SKIP_BUILD: ${{ needs.release-readiness-gate.outputs.skip_build }}
           SKIP_CLOUD_APPLY: ${{ needs.release-readiness-gate.outputs.skip_cloud_apply }}
@@ -655,16 +707,19 @@ jobs:
           python scripts/ci/release_gate.py verify-rendered \
             --manifest "${MANIFEST_FILE}" \
             --rendered-yaml artifacts/release/production-demo-rendered.yaml \
+            --expected-namespace pm-production-demo \
             --expected-commit "${COMMIT_SHA}" \
             --expected-registry "${REGISTRY_REPO}" \
             --candidate-config "${CANDIDATE_CONFIG}"
 
-          kubectl apply -k infra/k8s/overlays/production-demo/migration-job
-          kubectl wait --for=condition=complete job/pharmamatch-migrate --timeout=300s
+          kustomize build infra/k8s/overlays/production-demo/migration-job | \
+            python scripts/ci/migration_job.py artifacts/release/production-demo-rendered.yaml pm-production-demo > artifacts/release/production-demo-migration.yaml
+          migration=$(kubectl create -n pm-production-demo -f artifacts/release/production-demo-migration.yaml -o name)
+          kubectl wait -n pm-production-demo --for=condition=complete "$migration" --timeout=300s
           kubectl apply -f artifacts/release/production-demo-rendered.yaml
 
           for deploy_name in web core-api core-dispatcher ai-api worker-scan worker-ocr worker-extract worker-match worker-index worker-general; do
-            kubectl rollout status "deployment/${deploy_name}" --timeout=300s
+            kubectl rollout status -n pm-production-demo "deployment/${deploy_name}" --timeout=300s
           done
 
           make smoke

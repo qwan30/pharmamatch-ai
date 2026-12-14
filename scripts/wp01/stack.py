@@ -184,7 +184,7 @@ def recovery():
             "SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity",
             capture_output=True,
         )
-        assert count.stdout.strip() == b"68", count.stdout.strip()
+        assert count.stdout.strip() == b"70", count.stdout.strip()
     finally:
         compose(*cmd, "dropdb", "-U", "postgres", probe)
 
@@ -197,6 +197,7 @@ def foundation():
         "-v",
         "-count=1",
         "./internal/platform/db",
+        "./internal/platform/telemetry",
         cwd=CORE,
         log="rls-pgx-pool-reuse-01010.log",
     )
@@ -324,7 +325,8 @@ def integration():
         "-v",
         "tests/integration/test_wp09_copilot.py",
         "tests/integration/test_wp10_exports.py",
-        log="wp09-wp10-integration.log",
+        "tests/integration/test_wp11_evaluations.py",
+        log="wp09-wp11-integration.log",
     )
 
 
@@ -350,19 +352,19 @@ def security():
         cwd=CORE,
         log="security-db.log",
     )
-    sec_wp03 = ROOT / "tests/security/test_wp03_quarantine_and_isolation.py"
-    if sec_wp03.exists():
-        run(
-            "uv",
-            "run",
-            "--frozen",
-            "--project",
-            "services/ai",
-            "pytest",
-            "-v",
-            str(sec_wp03),
-            log="security-wp03.log",
-        )
+    run(
+        "uv",
+        "run",
+        "--frozen",
+        "--project",
+        "services/ai",
+        "python",
+        "-m",
+        "pytest",
+        "-v",
+        "tests/security",
+        log="security-scenarios.log",
+    )
 
 
 def faults():

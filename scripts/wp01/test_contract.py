@@ -119,12 +119,15 @@ operations = {
     "/dashboard": "get",
     "/reports/procurement": "get",
     "/reports/ai-quality": "get",
-    "/reports/exports": "get post",
-    "/reports/exports/{id}": "get",
-    "/reports/exports/{id}/download-url": "get",
+    "/eval-runs": "get post",
+    "/eval-runs/{id}": "get",
+    "/exports": "get post",
+    "/exports/{id}": "get",
+    "/exports/{id}/download-url": "get",
     "/reports/download/{token}": "get",
 }
 internal_operations = {
+    "/eval-results": "post",
     "/health/ready": "get",
     "/jobs/{jobId}/claim": "post",
     "/jobs/{jobId}/heartbeat": "post",
@@ -154,6 +157,36 @@ ai_operations = {
 
 
 class ContractTests(unittest.TestCase):
+    def test_private_prometheus_scrape_contract(self):
+        spec = json.loads((root / "contracts/openapi/metrics.yaml").read_bytes())
+        validate(spec)
+        self.assertEqual(list(spec["paths"]), ["/metrics"])
+        self.assertEqual(list(spec["paths"]["/metrics"]), ["get"])
+        for service in ("core", "internal", "ai"):
+            public = json.loads((root / f"contracts/openapi/{service}.yaml").read_bytes())
+            self.assertNotIn("/metrics", public["paths"])
+
+    def test_operational_routes_are_assigned_to_their_live_suites(self):
+        packages = {
+            "/copilot/": "WP09",
+            "/internal/v1/copilot/": "WP09",
+            "/dashboard": "WP10",
+            "/reports/": "WP10",
+            "/exports": "WP10",
+            "/eval-": "WP11",
+        }
+        for service in ("core", "internal", "ai"):
+            spec = root / f"contracts/openapi/{service}.yaml"
+            for path, methods in json.loads(spec.read_text(encoding="utf8"))[
+                "paths"
+            ].items():
+                for prefix, expected in packages.items():
+                    if path.startswith(prefix):
+                        for op in methods.values():
+                            self.assertEqual(
+                                op.get("x-work-package"), expected, op["operationId"]
+                            )
+
     def test_shared_problem(self):
         vector = json.loads((root / "contracts/tests/forbidden.json").read_text())
         for service in ("core", "internal", "ai"):
@@ -711,19 +744,38 @@ class ContractTests(unittest.TestCase):
             "get_purchase_status": {"poId": uid},
             "get_invoice_exceptions": {"invoiceId": uid},
             "preview_purchase_draft": {
-                "warehouseId": uid, "supplierId": uid,
-                "lines": [{"skuId": uid, "skuRevisionId": uid, "offerRevisionId": uid, "qtyPacks": 20}],
+                "warehouseId": uid,
+                "supplierId": uid,
+                "lines": [
+                    {
+                        "skuId": uid,
+                        "skuRevisionId": uid,
+                        "offerRevisionId": uid,
+                        "qtyPacks": 20,
+                    }
+                ],
             },
             "propose_purchase_draft": {"previewId": uid},
         }
         directory = root / "contracts/schemas/tools"
-        self.assertEqual({p.name for p in directory.glob("*.json")}, {f"{key}.v1.json" for key in examples})
+        self.assertEqual(
+            {p.name for p in directory.glob("*.json")},
+            {f"{key}.v1.json" for key in examples},
+        )
         for tool, args in examples.items():
             with self.subTest(tool=tool):
-                schema = json.loads((directory / (tool + ".v1.json")).read_text(encoding="utf-8"))
+                schema = json.loads(
+                    (directory / (tool + ".v1.json")).read_text(encoding="utf-8")
+                )
                 Draft202012Validator.check_schema(schema)
-                validator = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
+                validator = Draft202012Validator(
+                    schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+                )
                 validator.validate(args)
+                if tool == "get_purchase_status":
+                    validator.validate({"receiptId": uid})
+                    self.assertFalse(validator.is_valid({"receiptId": uid, "poId": uid}))
+                    self.assertFalse(validator.is_valid({}))
                 for reserved in ("tenantId", "actorId", "operation"):
                     self.assertFalse(validator.is_valid({**args, reserved: uid}))
 

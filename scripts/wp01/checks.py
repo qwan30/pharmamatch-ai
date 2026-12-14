@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -133,8 +134,8 @@ load_workbook("unsafe.xlsx",read_only=True)""",
 def lint_all():
     passed = []
 
-    def check(name, *command, cwd=ROOT):
-        output = run(*command, cwd=cwd)
+    def check(name, *command, cwd=ROOT, env=None):
+        output = run(*command, cwd=cwd, env=env)
         if name == "gofmt" and output.strip():
             raise RuntimeError(output)
         passed.append(name)
@@ -150,8 +151,12 @@ def lint_all():
         check("sqlc-" + c, tool("sqlc"), c, cwd=CORE)
     for c in ["ruff check .", "ruff format --check .", "pyright"]:
         check(c, "uv", "run", "--frozen", *c.split(), cwd=AI)
+    web_env = dict(os.environ)
+    opts = web_env.get("NODE_OPTIONS", "").strip()
+    if "--max-old-space-size=" not in opts:
+        web_env["NODE_OPTIONS"] = (opts + " --max-old-space-size=2048").strip()
     for c in ["lint", "typecheck"]:
-        check(c, *PNPM, *c.split(), cwd=WEB)
+        check(c, *PNPM, *c.split(), cwd=WEB, env=web_env)
     check("foundation-indexing", "node", GUARDS / "web_index_guard.mjs", cwd=WEB)
     check(
         "verification-types",
@@ -175,6 +180,7 @@ def lint_all():
         "scripts/procurement.ts",
         "scripts/receiving.ts",
         "scripts/invoicing.ts",
+        "scripts/copilot.ts",
         cwd=ROOT / SKILL,
     )
     (OUT / "lint-summary.json").write_text(

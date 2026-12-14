@@ -1,0 +1,152 @@
+{
+  "uid": "pm-security",
+  "title": "Security and audit anomalies",
+  "description": "Synthetic installation. Missing series indicate unavailable measurements. Inspect the System health dashboard for scrape failures.",
+  "tags": [
+    "pharmamatch",
+    "synthetic"
+  ],
+  "editable": false,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "timezone": "utc",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Cross-tenant denials over five minutes",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pm-metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No samples",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(cross_tenant_denials_total[5m]))",
+          "legendFormat": "Denied",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pm-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Tool denials over five minutes",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pm-metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No samples",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (reason) (increase(copilot_tool_denials_total[5m]))",
+          "legendFormat": "{{reason}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pm-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Audit failures over five minutes",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pm-metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No samples",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service) (increase(audit_failures_total[5m]))",
+          "legendFormat": "{{service}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pm-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Policy safety regression · 1 means unsafe",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pm-metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No samples",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(calibrated_policy_safety_regression)",
+          "legendFormat": "Regression",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pm-metrics"
+          }
+        }
+      ]
+    }
+  ]
+}

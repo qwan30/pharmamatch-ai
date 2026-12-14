@@ -1,0 +1,58 @@
+name: Load private evaluation evidence
+description: Read the protected scorer output for this checkout into a private runner directory
+inputs:
+  provider:
+    required: true
+    description: Workload Identity provider
+  reader:
+    required: true
+    description: Read-only scorer service account
+  bucket:
+    required: true
+    description: Private proof bucket name
+  decisions:
+    required: true
+    description: Independent decision ledger SHA-256
+  safety:
+    required: true
+    description: Independent safety trace SHA-256
+  summary:
+    required: true
+    description: Approved aggregate report SHA-256
+runs:
+  using: composite
+  steps:
+    - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed
+      with:
+        workload_identity_provider: ${{ inputs.provider }}
+        service_account: ${{ inputs.reader }}
+        export_environment_variables: false
+      id: reader
+    - shell: bash
+      env:
+        CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: ${{ steps.reader.outputs.credentials_file_path }}
+        BUCKET: ${{ inputs.bucket }}
+        DECISIONS: ${{ inputs.decisions }}
+        SAFETY: ${{ inputs.safety }}
+        SUMMARY: ${{ inputs.summary }}
+      run: |
+        set -euo pipefail
+        umask 077
+        [[ "$BUCKET" =~ ^[a-z0-9][a-z0-9.-]+[a-z0-9]$ ]]
+        for pin in "$DECISIONS" "$SAFETY" "$SUMMARY"; do
+          [[ "$pin" =~ ^[0-9a-f]{64}$ ]]
+        done
+        private=$(mktemp -d "$RUNNER_TEMP/scorer.XXXXXXXX")
+        for file in membership.jsonl labels.jsonl documents.jsonl reviews.jsonl decisions.jsonl safety.jsonl parser prompt catalog lockfile release-evidence.json; do
+          gcloud storage cp --quiet "gs://$BUCKET/$GITHUB_SHA/$file" "$private/$file"
+        done
+        (
+          cd "$private"
+          printf '%s  %s\n' "$SUMMARY" release-evidence.json "$DECISIONS" decisions.jsonl "$SAFETY" safety.jsonl | sha256sum --check
+        )
+        {
+          echo "PM_EVAL_PROOF_DIR=$private"
+          echo "PM_EVAL_REPORT_SHA256=$SUMMARY"
+          echo "PM_EVAL_DECISIONS_SHA256=$DECISIONS"
+          echo "PM_EVAL_SAFETY_SHA256=$SAFETY"
+        } >> "$GITHUB_ENV"

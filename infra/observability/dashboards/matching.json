@@ -1,0 +1,218 @@
+{
+  "uid": "pm-matching",
+  "title": "Product matching quality",
+  "description": "Synthetic installation. Missing series indicate unavailable measurements. Inspect the System health dashboard for scrape failures.",
+  "tags": [
+    "pharmamatch",
+    "synthetic"
+  ],
+  "editable": false,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "timezone": "utc",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Current decisions · unlabeled",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pm-metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No samples",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (decision) (match_decisions_current)",
+          "legendFormat": "{{decision}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pm-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Current decision reasons",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pm-metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "No samples",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (reason) (match_decision_reasons_current)",
+          "legendFormat": "{{reason}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pm-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Offline verified IDs · synthetic development",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pm-metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "No samples",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "label_replace(eval_match_precision_ratio{split=\"test\",branch=\"verified_identifier\"}, \"measure\", \"Row precision\", \"split\", \"test\") or label_replace(eval_match_group_success_lower_bound_ratio{split=\"test\"}, \"measure\", \"Group success · 95% lower bound\", \"split\", \"test\")",
+          "legendFormat": "{{measure}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pm-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Offline hybrid recall at 10 · synthetic development",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pm-metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "noValue": "No samples",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "eval_match_recall_at_10_ratio{split=\"test\",branch=\"hybrid_rerank_gates\"}",
+          "legendFormat": "{{split}} · gated rerank",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pm-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Index lag",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pm-metrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No samples",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(index_stale_seconds)",
+          "legendFormat": "Lag",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pm-metrics"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Retrieval p95 duration",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pm-metrics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "No samples",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, branch) (rate(retrieval_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{branch}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pm-metrics"
+          }
+        }
+      ]
+    }
+  ]
+}

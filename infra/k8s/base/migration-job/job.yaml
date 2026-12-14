@@ -1,0 +1,44 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pharmamatch-migrate
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 280
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: migrate
+        image: core-api:unconfigured
+        command:
+        - /migrate
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        env:
+        - name: MIGRATION_URL
+          valueFrom:
+            secretKeyRef:
+              name: pm-migration
+              key: MIGRATION_URL
+        - name: PM_APP_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: pm-migration
+              key: PM_APP_PASSWORD

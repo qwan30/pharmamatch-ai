@@ -1,0 +1,43 @@
+services:
+  postgres:
+    ports: !reset []
+    environment:
+      PM_RESTORE_PASSWORD: ${PM_APP_PASSWORD:?}
+  keycloak:
+    ports: !reset []
+  ai:
+    image: pmwp01-ai:latest
+    ports: !reset []
+  core:
+    image: pmwp01-core:latest
+    volumes: !reset []
+    environment:
+      PM_METRICS_TENANTS: ""
+  dispatcher:
+    image: pmwp01-dispatcher:latest
+    environment:
+      DISPATCHER_POLL_MS: "500"
+      DISPATCHER_RECONCILE_SEC: "5"
+      DISPATCHER_REDRIVE_GRACE_SEC: "8"
+      DISPATCHER_REDRIVE_COOLDOWN_SEC: "8"
+  worker-match:
+    image: pmwp01-worker-match:latest
+  worker-extract:
+    image: pmwp01-worker-extract:latest
+  worker-scan:
+    image: pmwp01-worker-scan:latest
+  web:
+    image: pmwp01-web:latest
+  smoke:
+    image: pmwp01-ai:latest
+    profiles: [probe]
+    network_mode: service:keycloak
+    environment:
+      PM_RESTORE_PROBE: "1"
+      PM_USER_PASSWORD: ${PM_USER_PASSWORD:?}
+    volumes:
+      - ./scripts/smoke/run.py:/probe.py:ro
+    entrypoint: ["python","/probe.py"]
+networks:
+  default:
+    internal: true

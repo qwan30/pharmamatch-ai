@@ -628,7 +628,7 @@ class R6RunProvenanceAndStrictPreflightTests(unittest.TestCase):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(content, encoding="utf-8")
 
-        put("Makefile", "up:\nmigrate:\nseed:\ndown:\neval:\ndataset:\ntest-e2e:\ntest-faults:\ntest-security:\n")
+        put("Makefile", "up:\nmigrate:\nseed:\ndown:\neval:\neval-sealed:\ndataset:\ntest-e2e:\ntest-faults:\ntest-security:\n")
         put("services/core/go.mod", "module pharmamatch\n")
         put("services/core/go.sum", "example.com/mod v1.0.0 h1:abc=\n")
         put("services/ai/pyproject.toml", "[project]\nname='ai'\n")
@@ -641,6 +641,7 @@ class R6RunProvenanceAndStrictPreflightTests(unittest.TestCase):
         put("evaluation/configs/smoke.yaml", "suite: smoke\n")
         put("evaluation/configs/release.yaml", yaml.safe_dump(_make_candidate_config(False)))
         put("evaluation/scripts/run_eval.py", "print('ok')\n")
+        put("evaluation/scripts/run_sealed.py", "print('sealed fixture')\n")
         put("tests/e2e/playwright.config.ts", "export default {};\n")
         put("tests/fault-injection/test_fault.py", "def test_ok(): pass\n")
 

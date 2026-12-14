@@ -1,0 +1,56 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- web.yaml
+- core-api.yaml
+- core-dispatcher.yaml
+- ai-api.yaml
+- worker-scan.yaml
+- worker-ocr.yaml
+- worker-extract.yaml
+- worker-match.yaml
+- worker-index.yaml
+- worker-general.yaml
+- policies.yaml
+patches:
+- target:
+    kind: Deployment
+    name: "worker-.*"
+  patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/readinessProbe
+      value:
+        exec:
+          command:
+          - .venv/bin/python
+          - -c
+          - |
+            from socket import gethostname
+            from pharmamatch.workers.celery_app import celery_app
+            node = "celery@" + gethostname()
+            reply = celery_app.control.inspect(destination=[node], timeout=3).ping()
+            raise SystemExit(0 if reply and reply.get(node) == {"ok": "pong"} else 1)
+        timeoutSeconds: 8
+        periodSeconds: 20
+        failureThreshold: 2
+- target:
+    kind: Deployment
+    name: "ai-api|worker-.*"
+  patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/env/-
+      value:
+        name: BROKER_CA_PEM
+        valueFrom:
+          secretKeyRef:
+            name: pm-queue
+            key: BROKER_CA_PEM
+configMapGenerator:
+- name: pm-runtime
+  literals:
+  - MODEL_MODE=stub
+  - CALIBRATED_AUTO_ENABLED=false
+  - DEMO_MODE=true
+  - AI_DAILY_TOKEN_LIMIT=100000
+  - AI_INTERNAL_URL=http://ai-api:8182
+  - COPILOT_AI_ORIGIN=http://ai-api:8182

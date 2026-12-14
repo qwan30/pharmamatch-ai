@@ -1,0 +1,48 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  scrape_timeout: 6s
+
+rule_files: [alerts/rules.yaml]
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["prometheus:9090"]
+  - job_name: collector
+    static_configs:
+      - targets: ["otel-collector:8888"]
+  - job_name: application
+    static_configs:
+      - targets: ["otel-collector:8889"]
+  - job_name: tempo
+    static_configs:
+      - targets: ["tempo:3200"]
+  - job_name: core-metrics
+    static_configs:
+      - targets: ["keycloak:9191"]
+        labels: {service: core-api}
+  - job_name: readiness
+    metrics_path: /probe
+    params:
+      module: [readiness]
+    static_configs:
+      - targets: ["http://keycloak:8181/health/ready"]
+        labels: {service: core-api}
+      - targets: ["http://dispatcher:8183/health/ready"]
+        labels: {service: core-dispatcher}
+      - targets: ["http://ai:8182/health/ready"]
+        labels: {service: ai-api}
+      - targets: ["http://keycloak:3180/login"]
+        labels: {service: web}
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [service]
+        target_label: instance
+      - target_label: __address__
+        replacement: probe:9115
