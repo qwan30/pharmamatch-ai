@@ -1,0 +1,19 @@
+{
+  "suite": "matching-comparison",
+  "profile": "development",
+  "split": "test",
+  "model_mode": "stub",
+  "calibrated_auto_enabled": false,
+  "release_eligible": false,
+  "top_k": 10,
+  "variants": [
+    "exact_only",
+    "fuzzy_only",
+    "bm25_only",
+    "dense_only",
+    "hybrid_rrf",
+    "hybrid_rerank",
+    "hybrid_rerank_gates",
+    "calibrated_policy"
+  ]
+}

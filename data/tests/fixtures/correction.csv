@@ -1,0 +1,3 @@
+registration_id,revision,status,decision_id,decision_date,effective_date,observed_at,line_id,product_name,manufacturer_id,manufacturer_name
+002-DEMO,1,CORRECTED,EVT-1,2025-04-01,2025-04-01,2025-04-02T00:00:00Z,1,Beta Tổng Hợp,M2,Synthetic Maker Revised
+003-DEMO,1,WITHDRAWN,EVT-2,2025-04-01,,2025-04-02T00:00:00Z,1,Gamma Tổng Hợp,M3,Synthetic Third

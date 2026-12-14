@@ -1,0 +1,19 @@
+version: 2
+exposures:
+  - name: historical_procurement
+    label: Historical awards and analytical coverage
+    type: dashboard
+    maturity: low
+    owner:
+      name: DP05
+    depends_on:
+      - ref('mart_overview')
+      - ref('mart_price_intelligence')
+      - ref('mart_supplier_intelligence')
+      - ref('mart_regional_procurement')
+      - ref('mart_data_quality')
+      - ref('mart_identity_coverage')
+      - ref('mart_ai_performance')
+      - ref('mart_pipeline_operations')
+      - ref('mart_award_lines')
+      - ref('dim_date')

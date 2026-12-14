@@ -1,0 +1,36 @@
+name: pmdata
+services:
+  metadata:
+    image: postgres:16.13-alpine@sha256:4e6e670bb069649261c9c18031f0aded7bb249a5b6664ddec29c013a89310d50
+    environment:
+      POSTGRES_USER: dp_admin
+      POSTGRES_DB: pm_control
+      POSTGRES_PASSWORD: ${DP_ADMIN_PASSWORD:?}
+      DP_PASSWORD: ${DP_PASSWORD:?}
+    ports: ["127.0.0.1:55439:5432"]
+    volumes:
+      - control:/var/lib/postgresql/data
+      - ./data/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U dp_admin -d pm_control"]
+      interval: 3s
+      retries: 30
+    mem_limit: 384m
+    cpus: 1
+  objects:
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r3@sha256:953d489a81cc4de7975f90e07202189c4325da39b0b92470b6a13c7ea99e36cd
+    environment:
+      MINIO_ROOT_USER: dp_local
+      MINIO_ROOT_PASSWORD: ${DP_OBJECT_PASSWORD:?}
+      MINIO_DEFAULT_BUCKETS: dp-bronze,dp-quarantine,dp-silver,dp-gold,dp-evaluation
+    ports: ["127.0.0.1:39099:9000"]
+    volumes: ["lake:/bitnami/minio/data"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      interval: 3s
+      retries: 30
+    mem_limit: 512m
+    cpus: 1
+volumes:
+  control:
+  lake:

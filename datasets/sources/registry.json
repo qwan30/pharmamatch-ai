@@ -1,0 +1,436 @@
+[
+  {
+    "source_id": "synthetic_registration",
+    "registry_version": 1,
+    "authority": "PharmaMatch synthetic registration",
+    "landing_url": "fixture://synthetic_registration",
+    "owner_group": "data_stewardship",
+    "access_mode": "fixture",
+    "status": "approved",
+    "rights": {
+      "fetch": "allowed",
+      "local_process": "allowed",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2030-01-01T00:00:00Z",
+      "evidence_ref": "AGENTS.md#synthetic-only",
+      "terms_url": null
+    },
+    "allowed_hosts": [],
+    "format_allowlist": [
+      "csv"
+    ],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "fixture-csv-v1",
+    "sensitivity": "SYNTHETIC",
+    "retention_policy_id": "local-fixture-v1",
+    "fixture_sha256": "cc4ae1495ebbfdf0480b83cb6e45590b6ace70d45302f5b6d73f76400c34ca5e"
+  },
+  {
+    "source_id": "synthetic_correction",
+    "registry_version": 1,
+    "authority": "PharmaMatch synthetic correction",
+    "landing_url": "fixture://synthetic_correction",
+    "owner_group": "data_stewardship",
+    "access_mode": "fixture",
+    "status": "approved",
+    "rights": {
+      "fetch": "allowed",
+      "local_process": "allowed",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2030-01-01T00:00:00Z",
+      "evidence_ref": "AGENTS.md#synthetic-only",
+      "terms_url": null
+    },
+    "allowed_hosts": [],
+    "format_allowlist": [
+      "csv"
+    ],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "fixture-csv-v1",
+    "sensitivity": "SYNTHETIC",
+    "retention_policy_id": "local-fixture-v1",
+    "fixture_sha256": "ccbae52a7a803724d9d1c87d95d4786d954c3518ac84b61fd079c0f65e1f9f26"
+  },
+  {
+    "source_id": "synthetic_rfq",
+    "registry_version": 1,
+    "authority": "PharmaMatch synthetic rfq",
+    "landing_url": "fixture://synthetic_rfq",
+    "owner_group": "data_stewardship",
+    "access_mode": "fixture",
+    "status": "approved",
+    "rights": {
+      "fetch": "allowed",
+      "local_process": "allowed",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2030-01-01T00:00:00Z",
+      "evidence_ref": "AGENTS.md#synthetic-only",
+      "terms_url": null
+    },
+    "allowed_hosts": [],
+    "format_allowlist": [
+      "csv"
+    ],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "fixture-csv-v1",
+    "sensitivity": "SYNTHETIC",
+    "retention_policy_id": "local-fixture-v1",
+    "fixture_sha256": "48c7c029bf27bee51d899a7e0dd144d30700f9081de548b1ec7414a166398356"
+  },
+  {
+    "source_id": "synthetic_award",
+    "registry_version": 1,
+    "authority": "PharmaMatch synthetic award",
+    "landing_url": "fixture://synthetic_award",
+    "owner_group": "data_stewardship",
+    "access_mode": "fixture",
+    "status": "approved",
+    "rights": {
+      "fetch": "allowed",
+      "local_process": "allowed",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2030-01-01T00:00:00Z",
+      "evidence_ref": "AGENTS.md#synthetic-only",
+      "terms_url": null
+    },
+    "allowed_hosts": [],
+    "format_allowlist": [
+      "csv"
+    ],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "fixture-csv-v1",
+    "sensitivity": "SYNTHETIC",
+    "retention_policy_id": "local-fixture-v1",
+    "fixture_sha256": "80f8956a6fca837f68eedda441879a7f37f70e87a003f45449d19b9277b1aa34"
+  },
+  {
+    "source_id": "vn_dav_registration",
+    "registry_version": 1,
+    "authority": "DAV",
+    "landing_url": "https://dichvucong.dav.gov.vn/congbothuoc/index",
+    "owner_group": "data_stewardship",
+    "access_mode": "manual_export",
+    "status": "pending_rights_review",
+    "rights": {
+      "fetch": "pending",
+      "local_process": "pending",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": null,
+      "expires_at": null,
+      "evidence_ref": null,
+      "terms_url": null
+    },
+    "allowed_hosts": [
+      "dichvucong.dav.gov.vn"
+    ],
+    "format_allowlist": [],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "unimplemented",
+    "sensitivity": "QUARANTINED",
+    "retention_policy_id": "pending",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "vn_dav_tender",
+    "registry_version": 1,
+    "authority": "DAV",
+    "landing_url": "https://dichvucong.dav.gov.vn/congbotrungthauthuoc/",
+    "owner_group": "data_stewardship",
+    "access_mode": "manual_export",
+    "status": "pending_rights_review",
+    "rights": {
+      "fetch": "pending",
+      "local_process": "pending",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": null,
+      "expires_at": null,
+      "evidence_ref": null,
+      "terms_url": null
+    },
+    "allowed_hosts": [
+      "dichvucong.dav.gov.vn"
+    ],
+    "format_allowlist": [],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "unimplemented",
+    "sensitivity": "QUARANTINED",
+    "retention_policy_id": "pending",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "vn_dav_changes",
+    "registry_version": 1,
+    "authority": "DAV",
+    "landing_url": "https://dav.gov.vn/",
+    "owner_group": "data_stewardship",
+    "access_mode": "manual_export",
+    "status": "pending_rights_review",
+    "rights": {
+      "fetch": "pending",
+      "local_process": "pending",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": null,
+      "expires_at": null,
+      "evidence_ref": null,
+      "terms_url": null
+    },
+    "allowed_hosts": [
+      "dav.gov.vn"
+    ],
+    "format_allowlist": [],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "unimplemented",
+    "sensitivity": "QUARANTINED",
+    "retention_policy_id": "pending",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "vn_bhxh_procurement",
+    "registry_version": 1,
+    "authority": "BHXH",
+    "landing_url": "https://baohiemxahoi.gov.vn/vanban/Pages/default.aspx?ItemID=4569",
+    "owner_group": "data_stewardship",
+    "access_mode": "manual_export",
+    "status": "pending_rights_review",
+    "rights": {
+      "fetch": "pending",
+      "local_process": "pending",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": null,
+      "expires_at": null,
+      "evidence_ref": null,
+      "terms_url": null
+    },
+    "allowed_hosts": [
+      "baohiemxahoi.gov.vn"
+    ],
+    "format_allowlist": [],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "unimplemented",
+    "sensitivity": "QUARANTINED",
+    "retention_policy_id": "pending",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "vn_hospital_docs",
+    "registry_version": 1,
+    "authority": "Hospital procurement notices",
+    "landing_url": null,
+    "owner_group": "data_stewardship",
+    "access_mode": "unavailable",
+    "status": "blocked_permission",
+    "rights": {
+      "fetch": "pending",
+      "local_process": "pending",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": null,
+      "expires_at": null,
+      "evidence_ref": null,
+      "terms_url": null
+    },
+    "allowed_hosts": [],
+    "format_allowlist": [],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "unimplemented",
+    "sensitivity": "QUARANTINED",
+    "retention_policy_id": "pending",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "vn_mcocr",
+    "registry_version": 1,
+    "authority": "MC-OCR",
+    "landing_url": "https://www.rivf2021-mc-ocr.vietnlp.com/dataset",
+    "owner_group": "data_stewardship",
+    "access_mode": "manual_export",
+    "status": "pending_rights_review",
+    "rights": {
+      "fetch": "pending",
+      "local_process": "pending",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": null,
+      "expires_at": null,
+      "evidence_ref": null,
+      "terms_url": null
+    },
+    "allowed_hosts": [
+      "www.rivf2021-mc-ocr.vietnlp.com"
+    ],
+    "format_allowlist": [],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "unimplemented",
+    "sensitivity": "QUARANTINED",
+    "retention_policy_id": "pending",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "vn_authorized_private_docs",
+    "registry_version": 1,
+    "authority": "Authorized private documents",
+    "landing_url": null,
+    "owner_group": "data_stewardship",
+    "access_mode": "unavailable",
+    "status": "blocked_permission",
+    "rights": {
+      "fetch": "pending",
+      "local_process": "pending",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": null,
+      "expires_at": null,
+      "evidence_ref": null,
+      "terms_url": null
+    },
+    "allowed_hosts": [],
+    "format_allowlist": [],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "unimplemented",
+    "sensitivity": "QUARANTINED",
+    "retention_policy_id": "pending",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "third_party_reference",
+    "registry_version": 1,
+    "authority": "Unverified third-party sources",
+    "landing_url": null,
+    "owner_group": "data_stewardship",
+    "access_mode": "unavailable",
+    "status": "blocked_permission",
+    "rights": {
+      "fetch": "pending",
+      "local_process": "pending",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": null,
+      "expires_at": null,
+      "evidence_ref": null,
+      "terms_url": null
+    },
+    "allowed_hosts": [],
+    "format_allowlist": [],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "unimplemented",
+    "sensitivity": "QUARANTINED",
+    "retention_policy_id": "pending",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "pm_sim_events",
+    "registry_version": 1,
+    "authority": "Go Core event export",
+    "landing_url": null,
+    "owner_group": "data_stewardship",
+    "access_mode": "unavailable",
+    "status": "blocked_permission",
+    "rights": {
+      "fetch": "pending",
+      "local_process": "pending",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": null,
+      "expires_at": null,
+      "evidence_ref": null,
+      "terms_url": null
+    },
+    "allowed_hosts": [],
+    "format_allowlist": [],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "unimplemented",
+    "sensitivity": "QUARANTINED",
+    "retention_policy_id": "pending",
+    "fixture_sha256": null
+  }
+]

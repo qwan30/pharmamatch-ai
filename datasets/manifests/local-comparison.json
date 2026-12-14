@@ -1,0 +1,14 @@
+{
+  "profile": "development",
+  "model_mode": "stub",
+  "release_eligible": false,
+  "split": "test",
+  "dataset_sha256": "06be8ca73ebc0c28fccdfa4d34ff516d3910f8182801666a3902d536b6307f2e",
+  "files": {
+    "membership.jsonl": "dccd18ba765ebd09f6db319c83e77401f86583ed3e0dad3de88d44e99c9166d0",
+    "catalog.jsonl": "c095d4526cf0cb51bcd7435b19bc6b0563c774429d206b76f98370594eaf9555",
+    "mappings.jsonl": "8258965bbbcaab108e9a34b61903c28c1457830b182172b7385228901e7ede27",
+    "test/inputs.jsonl": "c213007f6207970acb12409c05f158cf317c77e5d54ba8333a11aa8cf6ff4a98",
+    "test/labels.jsonl": "b53120fcdaa55336bf3e8dffd3d672ceb67dead1add42807dd0f668e7e037b4d"
+  }
+}

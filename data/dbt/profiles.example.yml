@@ -1,0 +1,11 @@
+pharma_analytics:
+  target: cloud
+  outputs:
+    cloud:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('PM_ANALYTICS_PROJECT') }}"
+      dataset: "{{ env_var('PM_VERSIONED_DATASET') }}"
+      location: "{{ env_var('PM_DATA_REGION') }}"
+      threads: 1
+      maximum_bytes_billed: "{{ env_var('PM_QUERY_LIMIT') | int }}"

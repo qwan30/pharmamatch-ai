@@ -1,0 +1,14 @@
+pharma_analytics:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('PM_WAREHOUSE_PATH') }}"
+      threads: 2
+      settings:
+        threads: 2
+        memory_limit: 512MB
+        enable_external_access: false
+        allow_unsigned_extensions: false
+        autoinstall_known_extensions: false
+        autoload_known_extensions: false

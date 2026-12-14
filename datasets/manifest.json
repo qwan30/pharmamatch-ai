@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "corpus": "synthetic_regression_v1",
+  "classification": "SYNTHETIC",
+  "seed": "pharmamatch-development-v1",
+  "as_of": "2026-08-15",
+  "release_eligible": false,
+  "source_rights": "synthetic_local_only",
+  "smoke": {
+    "root": "fixtures/smoke",
+    "manifest": "manifests/synthetic-dev.json",
+    "dataset_sha256": "c4cbcff54ac26c06b2c07e506f2513f50e9767a1770b760fd987c9123d64ae09"
+  },
+  "development": {
+    "generator": "datasets.generator",
+    "manifest": "<output>/manifest.json",
+    "minimum_distinct_keys": {
+      "skus": 5000,
+      "families": 500,
+      "suppliers": 20,
+      "offers": 10000,
+      "matching": 12000,
+      "documents": 250,
+      "layouts": 20,
+      "ocr_pages": 300,
+      "copilot": 200,
+      "workflows": 50
+    },
+    "minimum_hard_negatives_fraction": 0.25
+  },
+  "sampling": {
+    "unit": "connected_component",
+    "proportions_percent": {
+      "train": 50,
+      "calibration": 15,
+      "validation": 15,
+      "test": 20
+    },
+    "axes": [
+      "product_family_id",
+      "supplier_id",
+      "supplier_group_id",
+      "layout_template_id",
+      "template_group_id",
+      "document_group_id",
+      "content_sha256",
+      "near_duplicate_id",
+      "derivation_root_id"
+    ]
+  },
+  "provenance": {
+    "label_source": "seeded_latent_records",
+    "license": "synthetic_local_only",
+    "human_edges": 0,
+    "human_documents": 0,
+    "adjudication": "pending_independent_review",
+    "frozen_holdout": false
+  }
+}

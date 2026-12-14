@@ -1,0 +1,16 @@
+version: 2
+sources:
+  - name: silver
+    schema: silver
+    description: Locked inputs copied from a single manifest after digest checks
+    tables:
+      - name: observations
+        columns:
+          - name: business_key
+            data_tests: [not_null]
+          - name: evidence_refs
+            data_tests: [not_null]
+      - name: document_extraction
+      - name: ai_evaluation
+      - name: pipeline_run
+      - name: procurement_sim

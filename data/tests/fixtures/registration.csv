@@ -1,0 +1,4 @@
+registration_id,revision,status,decision_id,decision_date,effective_date,observed_at,line_id,product_name,ingredient,strength,form,route,release_type,manufacturer_id,manufacturer_name,country,registrant,pack_text,pack_size,unit,sku_id
+001-DEMO,1,GRANTED,REG-1,2025-01-01,2025-01-01,2025-01-02T00:00:00Z,1,Alpha Tổng Hợp,Example A,500 mg,tablet,oral,immediate,M1,Synthetic Labs,VN,SYN-REG,10 x 10,100,BOX,SYN-A
+002-DEMO,1,GRANTED,REG-1,2025-01-01,2025-01-01,2025-01-02T00:00:00Z,2,Beta Tổng Hợp,Example B,250 mg,tablet,oral,immediate,M2,Synthetic Maker,VN,SYN-REG,Hộp chưa rõ,,BOX,
+003-DEMO,1,GRANTED,REG-1,2025-01-01,2025-01-01,2025-01-02T00:00:00Z,3,Gamma Tổng Hợp,Example C,1 mg,tablet,oral,immediate,M3,Synthetic Third,VN,SYN-REG,1 x 10,10,BOX,SYN-C

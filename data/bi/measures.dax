@@ -1,0 +1,20 @@
+Award lines = COUNTROWS(mart_award_lines)
+
+Decisions = IF(HASONEVALUE(mart_award_lines[source_id]), DISTINCTCOUNT(mart_award_lines[decision_id]))
+
+Scoped awarded value =
+IF(
+    HASONEVALUE(mart_award_lines[source_id]) &&
+    HASONEVALUE(mart_award_lines[currency]) &&
+    HASONEVALUE(mart_award_lines[tax_basis]) &&
+    HASONEVALUE(mart_award_lines[amount_basis]),
+    SUM(mart_award_lines[award_value])
+)
+
+Supplier share = DIVIDE([Scoped awarded value], CALCULATE([Scoped awarded value], REMOVEFILTERS(mart_award_lines[supplier_id])))
+
+Comparable median = IF(COUNTROWS(mart_price_intelligence) = 1, SELECTEDVALUE(mart_price_intelligence[median_price]))
+
+Comparable sample count = IF(COUNTROWS(mart_price_intelligence) = 1, SELECTEDVALUE(mart_price_intelligence[sample_count]))
+
+Coverage = DIVIDE(CALCULATE(SUM(mart_identity_coverage[lines]), mart_identity_coverage[identity_status] = "VERIFIED"), CALCULATE(SUM(mart_identity_coverage[lines]), REMOVEFILTERS(mart_identity_coverage[identity_status])))

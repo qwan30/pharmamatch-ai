@@ -1,0 +1,91 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "acquisition_id": {
+      "pattern": "^[a-f0-9]{32}$",
+      "title": "Acquisition Id",
+      "type": "string"
+    },
+    "acquisition_method": {
+      "const": "fixture",
+      "default": "fixture",
+      "title": "Acquisition Method",
+      "type": "string"
+    },
+    "content_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Content Sha256",
+      "type": "string"
+    },
+    "data_classification": {
+      "const": "SYNTHETIC",
+      "default": "SYNTHETIC",
+      "title": "Data Classification",
+      "type": "string"
+    },
+    "media_type": {
+      "const": "text/csv",
+      "default": "text/csv",
+      "title": "Media Type",
+      "type": "string"
+    },
+    "observed_at": {
+      "format": "date-time",
+      "title": "Observed At",
+      "type": "string"
+    },
+    "operator": {
+      "const": "synthetic_runner",
+      "default": "synthetic_runner",
+      "title": "Operator",
+      "type": "string"
+    },
+    "raw_object_uri": {
+      "title": "Raw Object Uri",
+      "type": "string"
+    },
+    "registry_version": {
+      "minimum": 1,
+      "title": "Registry Version",
+      "type": "integer"
+    },
+    "scanner_version": {
+      "title": "Scanner Version",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "v1",
+      "default": "v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "size_bytes": {
+      "exclusiveMinimum": 0,
+      "maximum": 26214400,
+      "title": "Size Bytes",
+      "type": "integer"
+    },
+    "source_id": {
+      "pattern": "^[a-z][a-z0-9_]{1,63}$",
+      "title": "Source Id",
+      "type": "string"
+    },
+    "source_url": {
+      "title": "Source Url",
+      "type": "string"
+    }
+  },
+  "required": [
+    "acquisition_id",
+    "source_id",
+    "registry_version",
+    "source_url",
+    "observed_at",
+    "content_sha256",
+    "size_bytes",
+    "raw_object_uri",
+    "scanner_version"
+  ],
+  "title": "Receipt",
+  "type": "object"
+}

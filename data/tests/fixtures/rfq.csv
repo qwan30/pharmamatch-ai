@@ -1,0 +1,2 @@
+registration_id,revision,status,decision_id,decision_date,effective_date,observed_at,line_id,product_name,ingredient,strength,form,route,release_type,manufacturer_id,manufacturer_name,buyer_id,region,pack_text,pack_size,unit,quantity
+001-DEMO,1,REQUESTED,SYN-RFQ-1,2025-02-01,,2025-02-01T12:00:00Z,1,Alpha Tổng Hợp,Example A,500 mg,tablet,oral,immediate,M1,Synthetic Labs,B1,SYN-R1,10 x 10,100,BOX,120

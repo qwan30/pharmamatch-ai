@@ -1,0 +1,278 @@
+{
+  "$defs": {
+    "Freshness": {
+      "additionalProperties": false,
+      "properties": {
+        "max_age_hours": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Age Hours"
+        },
+        "mode": {
+          "const": "manual",
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "max_age_hours"
+      ],
+      "title": "Freshness",
+      "type": "object"
+    },
+    "Rights": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Evidence Ref"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "external_model_transfer": {
+          "enum": [
+            "allowed",
+            "denied",
+            "pending"
+          ],
+          "title": "External Model Transfer",
+          "type": "string"
+        },
+        "fetch": {
+          "enum": [
+            "allowed",
+            "denied",
+            "pending"
+          ],
+          "title": "Fetch",
+          "type": "string"
+        },
+        "local_process": {
+          "enum": [
+            "allowed",
+            "denied",
+            "pending"
+          ],
+          "title": "Local Process",
+          "type": "string"
+        },
+        "public_demo": {
+          "enum": [
+            "allowed",
+            "denied",
+            "pending"
+          ],
+          "title": "Public Demo",
+          "type": "string"
+        },
+        "redistribute_derived": {
+          "enum": [
+            "allowed",
+            "denied",
+            "pending"
+          ],
+          "title": "Redistribute Derived",
+          "type": "string"
+        },
+        "redistribute_raw": {
+          "enum": [
+            "allowed",
+            "denied",
+            "pending"
+          ],
+          "title": "Redistribute Raw",
+          "type": "string"
+        },
+        "reviewed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reviewed At"
+        },
+        "terms_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Terms Url"
+        }
+      },
+      "required": [
+        "fetch",
+        "local_process",
+        "external_model_transfer",
+        "redistribute_raw",
+        "redistribute_derived",
+        "public_demo",
+        "reviewed_at",
+        "expires_at",
+        "evidence_ref",
+        "terms_url"
+      ],
+      "title": "Rights",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "access_mode": {
+          "enum": [
+            "fixture",
+            "manual_export",
+            "unavailable"
+          ],
+          "title": "Access Mode",
+          "type": "string"
+        },
+        "adapter_version": {
+          "title": "Adapter Version",
+          "type": "string"
+        },
+        "allowed_hosts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed Hosts",
+          "type": "array"
+        },
+        "authority": {
+          "minLength": 1,
+          "title": "Authority",
+          "type": "string"
+        },
+        "fixture_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Fixture Sha256"
+        },
+        "format_allowlist": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Format Allowlist",
+          "type": "array"
+        },
+        "freshness_policy": {
+          "$ref": "#/$defs/Freshness"
+        },
+        "landing_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Landing Url"
+        },
+        "owner_group": {
+          "minLength": 1,
+          "title": "Owner Group",
+          "type": "string"
+        },
+        "registry_version": {
+          "minimum": 1,
+          "title": "Registry Version",
+          "type": "integer"
+        },
+        "retention_policy_id": {
+          "title": "Retention Policy Id",
+          "type": "string"
+        },
+        "rights": {
+          "$ref": "#/$defs/Rights"
+        },
+        "schedule": {
+          "title": "Schedule",
+          "type": "null"
+        },
+        "sensitivity": {
+          "title": "Sensitivity",
+          "type": "string"
+        },
+        "source_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,63}$",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "approved",
+            "blocked_permission",
+            "pending_rights_review",
+            "withdrawn"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "registry_version",
+        "authority",
+        "landing_url",
+        "owner_group",
+        "access_mode",
+        "status",
+        "rights",
+        "allowed_hosts",
+        "format_allowlist",
+        "freshness_policy",
+        "schedule",
+        "adapter_version",
+        "sensitivity",
+        "retention_policy_id",
+        "fixture_sha256"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "items": {
+    "$ref": "#/$defs/Source"
+  },
+  "type": "array"
+}

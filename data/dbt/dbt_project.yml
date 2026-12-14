@@ -1,0 +1,18 @@
+name: pharma_analytics
+version: 1.0.0
+profile: pharma_analytics
+config-version: 2
+models:
+  pharma_analytics:
+    +materialized: table
+    +meta:
+      owner: dp04
+      classification: SYNTHETIC
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      +meta:
+        owner: dp05
+        classification: SYNTHETIC

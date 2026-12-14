@@ -1,0 +1,107 @@
+version: 2
+models:
+  - name: stg_observations
+    description: "One immutable Silver row occurrence, excludes raw source text."
+  - name: int_tender_revision_history
+    description: "One authoritative award line revision with history and observation clocks."
+  - name: int_tender_current
+    description: "One currently awarded line including excluded cohorts with reasons."
+  - name: dim_date
+    description: "One observed decision date. Unknown dates remain null in facts."
+    columns:
+      - name: calendar_date
+        data_tests: [not_null, unique]
+  - name: dim_drug
+    description: "One verified observed drug profile keyed by content."
+    columns:
+      - name: product_key
+        data_tests: [not_null, unique]
+  - name: dim_commercial_sku
+    description: "One verified SKU with evidenced ordering unit and pack."
+    columns:
+      - name: sku_id
+        data_tests: [not_null, unique]
+  - name: dim_manufacturer
+    description: "One manufacturer version per known effective interval. Unknown dates remain in Silver."
+    columns:
+      - name: version_key
+        data_tests: [not_null, unique]
+  - name: dim_supplier
+    description: "A distinct known awardee, not the manufacturer or registrant."
+    columns:
+      - name: supplier_id
+        data_tests: [not_null, unique]
+  - name: dim_buyer
+    description: "A distinct known buying organization."
+    columns:
+      - name: buyer_id
+        data_tests: [not_null, unique]
+  - name: dim_region
+    description: "A distinct region as reported, with no retroactive remapping."
+    columns:
+      - name: region
+        data_tests: [not_null, unique]
+  - name: dim_source
+    description: "One source and input schema version with classification."
+    columns:
+      - name: source_id
+        data_tests: [not_null, unique]
+  - name: dim_document_layout
+    description: "One observed parser and layout combination."
+  - name: dim_model_config
+    description: "One observed model and evaluation configuration."
+  - name: fact_tender_award
+    description: "One deduplicated award line revision. Aggregate only the current view."
+    columns:
+      - name: award_key
+        data_tests: [not_null, unique]
+      - name: manufacturer_version
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_manufacturer')
+                field: version_key
+  - name: fact_drug_price
+    description: "One eligible price observation per current line. Original numerator and divisor retained."
+    columns:
+      - name: award_key
+        data_tests: [not_null, unique]
+      - name: sku_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_commercial_sku')
+                field: sku_id
+  - name: fact_procurement_request
+    description: "One request line revision without awarded supplier or price."
+  - name: fact_document_extraction
+    description: "One authorized synthetic extraction attempt."
+  - name: fact_matching_result
+    description: "One synthetic source identity assertion. Not independent ground truth."
+  - name: fact_pipeline_run
+    description: "One operational run summary, never sourced from a future run."
+  - name: fact_procurement_sim
+    description: "One private simulated event per tenant. Never exposed to public marts."
+  - name: fact_ai_evaluation
+    description: "One observed synthetic metric per run, configuration, suite and cohort."
+  - name: mart_price_intelligence
+    description: "Monthly distribution per exact SKU, pack, unit, source, tax and currency."
+  - name: mart_supplier_intelligence
+    description: "Monthly share by source, currency, tax, reported or derived basis and supplier."
+  - name: mart_regional_procurement
+    description: "Observed monthly award values by buyer region and value scope."
+  - name: mart_overview
+    description: "Monthly counts and values by source, currency, tax and amount basis."
+  - name: mart_identity_coverage
+    description: "Count of source assertions by evidence status including unknown cases."
+  - name: mart_data_quality
+    description: "Accepted current award rows by identity status and exclusion reason."
+  - name: mart_ai_performance
+    description: "Measured synthetic evaluation outcomes only. Empty while evidence is pending."
+  - name: mart_pipeline_operations
+    description: "Known observed pipeline runs and timing."
+  - name: mart_award_lines
+    description: "One current historical award line with source and locator for drill-through."
+    columns:
+      - name: award_key
+        data_tests: [not_null, unique]

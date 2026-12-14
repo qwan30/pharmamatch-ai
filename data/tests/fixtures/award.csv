@@ -1,0 +1,8 @@
+registration_id,revision,status,decision_id,decision_date,effective_date,observed_at,line_id,product_name,ingredient,strength,form,route,release_type,manufacturer_id,manufacturer_name,buyer_id,supplier_id,region,pack_text,pack_size,unit,quantity,unit_price,reported_value,currency,tax_basis
+001-DEMO,1,AWARDED,SYN-DEC-1,2025-03-01,2025-03-03,2025-03-03T07:00:00Z,1,Alpha Tổng Hợp,Example A,500 mg,tablet,oral,immediate,M1,Synthetic Labs,B1,S1,SYN-R1,10 x 10,100,BOX,1,95000,95000,VND,NET
+001-DEMO,1,AWARDED,SYN-DEC-1,2025-03-01,2025-03-03,2025-03-03T07:00:00Z,2,Alpha Tổng Hợp,Example A,500 mg,tablet,oral,immediate,M1,Synthetic Labs,B1,S2,SYN-R1,10 x 10,100,BOX,1,98000,98000,VND,NET
+001-DEMO,1,AWARDED,SYN-DEC-1,2025-03-01,2025-03-03,2025-03-03T07:00:00Z,3,Alpha Tổng Hợp,Example A,500 mg,tablet,oral,immediate,M1,Synthetic Labs,B1,S2,SYN-R1,10 x 10,100,BOX,1,90000.5,,VND,UNKNOWN
+001-DEMO,1,AWARDED,SYN-DEC-1,2025-03-01,2025-03-03,2025-03-03T07:00:00Z,4,Alpha Tổng Hợp,Example A,500 mg,tablet,oral,immediate,M1,Synthetic Labs,B1,S1,SYN-R1,Hộp chưa rõ,,BOX,1,90001,,VND,NET
+001-DEMO,1,AWARDED,SYN-DEC-1,2025-03-01,2025-03-03,2025-03-03T07:00:00Z,5,Alpha Tổng Hợp,Example A,650 mg,tablet,oral,immediate,M1,Synthetic Labs,B1,S2,SYN-R1,10 x 10,100,BOX,1,88000,,VND,NET
+001-DEMO,1,AWARDED,SYN-DEC-1,2025-03-01,2025-03-03,2025-03-03T07:00:00Z,6,Alpha Tổng Hợp,Example A,500 mg,tablet,oral,immediate,M1,Synthetic Labs,B1,S2,SYN-R1,10 x 10,100,BOX,1,93000,,VND,NET
+001-DEMO,2,CANCELLED,SYN-DEC-1,2025-03-01,2025-03-04,2025-03-04T07:00:00Z,6,Alpha Tổng Hợp,Example A,500 mg,tablet,oral,immediate,M1,Synthetic Labs,B1,S2,SYN-R1,10 x 10,100,BOX,1,93000,,VND,NET
