@@ -288,7 +288,7 @@ def test_at13_and_inv14_zero_override_hard_gate_and_immutable_row_correction() -
 
     # Misread OCR strength: 650mg instead of 500mg -> hard G04 conflict
     csv_bytes = _csv_quote(
-        [(f"OCR-ERR-{tag}", f"{brand} 650mg tablet oral immediate BOX 100 SYN-MFR-01", "15", "92000")]
+        [(f"OCR-ERR-{tag}", f"{brand} ING-A 650 mg/tablet oral immediate BOX 100 TABLET SYN-MFR-01", "15", "92000")]
     )
     _, _, fin = upload_and_finalize(
         admin,
@@ -338,7 +338,9 @@ def test_at13_and_inv14_zero_override_hard_gate_and_immutable_row_correction() -
         version=detail_before["task"]["version"],
         body={
             "brand": brand,
-            "strengthRaw": ["500 mg"],
+            "rawName": f"{brand} ING-A 500 mg/tablet oral immediate BOX 100 TABLET SYN-MFR-01",
+            "ingredientsRaw": ["ING-A"],
+            "strengthRaw": ["500 mg/tablet"],
             "dosageForm": "TABLET",
             "route": "ORAL",
             "releaseType": "IMMEDIATE",
@@ -362,6 +364,9 @@ def test_at13_and_inv14_zero_override_hard_gate_and_immutable_row_correction() -
     detail_after = _get_task_detail(admin, TENANT_A, task_id)
     rev_nos = [r["revisionNo"] for r in detail_after["revisions"]]
     assert 1 in rev_nos and 2 in rev_nos, f"Original revision 1 must be preserved immutably: {rev_nos}"
+    original = next(row for row in detail_after["revisions"] if row["revisionNo"] == 1)
+    assert "650 mg/tablet" in original["rawName"]
+    assert "500 mg/tablet" in detail_after["row"]["rawName"]
     cur_task = detail_after["task"]
     if cur_task["status"] == "OPEN":
         _, reclaimed = _claim_task(admin, TENANT_A, task_id, cur_task["version"], expected_status=200)
@@ -452,7 +457,7 @@ def test_at14_exclusion_blocks_all_excluded_and_at15_quote_apply_provenance() ->
     supplier = _create_supplier(admin, TENANT_A, tag)
     quote_csv = _csv_quote(
         [
-            (f"Q-MED-{tag}", f"{brand} 500mg tablet oral immediate BOX 100 SYN-MFR-01", "20", "88000"),
+            (f"Q-MED-{tag}", f"{brand} ING-A 500 mg/tablet oral immediate BOX 100 TABLET SYN-MFR-01", "20", "88000"),
             (f"Q-UNK-{tag}", "VIT EXAMPLE C 500", "15", "45000"),
         ]
     )
@@ -501,7 +506,8 @@ def test_at14_exclusion_blocks_all_excluded_and_at15_quote_apply_provenance() ->
                 version=cur_t["version"],
                 body={
                     "brand": brand,
-                    "strengthRaw": ["500 mg"],
+                    "ingredientsRaw": ["ING-A"],
+                    "strengthRaw": ["500 mg/tablet"],
                     "dosageForm": "TABLET",
                     "route": "ORAL",
                     "releaseType": "IMMEDIATE",

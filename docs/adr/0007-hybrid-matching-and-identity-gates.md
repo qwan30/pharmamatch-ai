@@ -15,3 +15,14 @@ Matching resolves each extracted document row to an exact commercial SKU within 
 ## Consequences
 
 Hard negatives (such as `500 mg` vs `650 mg`, tablet vs capsule, IR vs XR, box 10 vs box 100, or archived SKUs) are blocked at both Python and Go boundaries. Tenant isolation holds across PostgreSQL RLS and Qdrant payload filters (`tenant_id`).
+
+Match workers resolve supplier codes within the document's supplier and verify barcodes against current catalog records. When both identifiers resolve, they must agree. Go endorses the decision again against the current row and SKU revision. Ingredient codes and strengths come from document evidence or uniquely defined catalog synonyms for explicitly observed names. Contradictory values block acceptance.
+
+The worker queries the active physical collection from Go and retrieves dense and sparse branches in a single Qdrant Query API batch. Application RRF retains independent branch ranks and the `k=60` convention. Candidate hydration is limited to 50 per row. SQL fuzzy candidates retain up to 10 slots so stale vector hits cannot consume the shortlist. Vector hits must match the hydrated SKU revision.
+
+SQL fuzzy retrieval searches current active brand and generic names through tenant-scoped trigram indexes. It also searches verified tenant aliases and aliases for the document's supplier, grouping aliases by SKU before truncation. Each source contributes up to 60 candidates to the final ranking, which returns at most 30 per row.
+Brand and generic searches order by indexed distance before truncation, so tied records at the source cutoff can vary. The final ranking breaks ties by SKU ID.
+
+`bm25-vi-en-v2-qdrant-idf` uses the versioned `tokenize_for_bm25` normalization for Vietnamese accents and attached measurement units. The first 32 bits of SHA-256 identify sparse dimensions. Indexing weights terms with BM25 using `k1=1.5`, `b=0.75`, and the active generation's mean token length. Query weights are binary before Qdrant applies its IDF modifier. Legacy v1 projections serve dense results in degraded mode until rebuilt.
+
+Index writes use a physical collection per generation and lease fence. The dispatcher repairs aliases from PostgreSQL and retains the active and two previous successful collections. It prunes abandoned fences and retired collections within the owning tenant's generation history.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 VND_DOT_GROUP_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+$")
@@ -10,22 +11,44 @@ AMBIGUOUS_COMMA_RE = re.compile(r"^\d{1,3}(?:,\d{3})+$")
 FOREIGN_CURRENCY_RE = re.compile(r"(?:\$|USD|EUR|GBP|JPY|CNY)", re.IGNORECASE)
 VND_SUFFIX_RE = re.compile(r"(?:\s*(?:đ|₫|vnđ|vnd))+$", re.IGNORECASE)
 
+DECIMAL = r"[0-9]+(?:[.,][0-9]+)?"
+MEASUREMENT = r"kg|mcg|[uµμ]g|mg|g|[uµμ]l|ml|cc|l|iu|ui|%"
+DOSAGE_UNIT = r"viên\s+nang|vien\s+nang|tablets?|capsules?|viên|vien"
 STRENGTH_RE = re.compile(
-    r"\b\d+(?:[.,]\d+)?(?:/\d+(?:[.,]\d+)?)?\s*(?:mg|g|mcg|ug|ml|iu|ui|%)(?:/\d*\s*(?:ml|g))?\b",
+    rf"(?<![\w.])(-?{DECIMAL})\s*({MEASUREMENT})(?!\w)"
+    rf"(?:\s*(?:/|per\s+|trên\s+)\s*({DECIMAL})?\s*({MEASUREMENT}|{DOSAGE_UNIT})(?!\w))?",
     re.IGNORECASE,
 )
+INGREDIENT_TOKEN = r"(?<![\w-])(amoxicillin|paracetamol|acetaminophen|caffeine|ibuprofen|ing-[a-z0-9-]+|syn-[0-9]+-[a-z]+)(?![\w-])"
+INGREDIENT_NAME_RE = re.compile(INGREDIENT_TOKEN, re.IGNORECASE)
+INGREDIENT_RE = re.compile(INGREDIENT_TOKEN + r"\s*:?\s*\Z", re.IGNORECASE)
 DOSAGE_FORM_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"viên nén|film[- ]?coated tablet|tablet", re.IGNORECASE), "tablet"),
+    (re.compile(r"viên sủi|effervescent tablet", re.IGNORECASE), "effervescent_tablet"),
+    (
+        re.compile(r"viên (?:nén )?bao phim|film[- ]?coated tablet", re.IGNORECASE),
+        "film_coated_tablet",
+    ),
+    (re.compile(r"viên nén|tablet", re.IGNORECASE), "tablet"),
     (re.compile(r"viên nang|capsule", re.IGNORECASE), "capsule"),
     (re.compile(r"siro|syrup", re.IGNORECASE), "syrup"),
+    (re.compile(r"ống uống|oral ampoule", re.IGNORECASE), "oral_ampoule"),
     (re.compile(r"dung dịch tiêm|injection|ampoule", re.IGNORECASE), "injection"),
+    (re.compile(r"thuốc nhỏ mắt|eye drops", re.IGNORECASE), "eye_drops"),
+    (re.compile(r"kem bôi|cream", re.IGNORECASE), "cream"),
+    (re.compile(r"\bgel\b", re.IGNORECASE), "gel"),
+    (re.compile(r"thuốc đặt|suppository", re.IGNORECASE), "suppository"),
     (re.compile(r"gói|sachet|powder", re.IGNORECASE), "sachet"),
     (re.compile(r"hỗn dịch|suspension", re.IGNORECASE), "suspension"),
 )
+PACK_UNIT = rf"{DOSAGE_UNIT}|ml|g|blisters?|vỉ|vi"
 PACK_RE = re.compile(
-    r"(?:hộp\s+\d+\s+vỉ\s*x\s*\d+\s*\w+|hộp\s+\d+\s*\w+|box\s+(?:of\s+)?\d+|chai\s+\d+\s*ml|vỉ\s+\d+\s*viên)",
+    rf"\b(hộp|hop|box|chai|lọ|lo|bottle|tuýp|tuyp|tube|vỉ|vi|blister|h(?=[/0-9]))"
+    rf"\s*(?:of\s+|/\s*)?([0-9]{{1,9}})(?![0-9.,])"
+    rf"(?:\s*(?:vỉ|vi|blisters?)?\s*[x×]\s*([0-9]{{1,9}})(?![0-9.,]))?"
+    rf"(?:\s*({PACK_UNIT})(?!\w))?(?!\w)",
     re.IGNORECASE,
 )
+BRAND_BOUNDARY_RE = re.compile(r"\b[0-9]+(?:/[0-9]+)+\b", re.IGNORECASE)
 BARCODE_RE = re.compile(r"\b\d{12,14}\b")
 LOT_RE = re.compile(r"(?:lot|lô|batch)[:\s#]+([A-Za-z0-9._-]{2,32})", re.IGNORECASE)
 EXPIRY_RE = re.compile(
@@ -36,7 +59,7 @@ EXPIRY_RE = re.compile(
 PROMPT_INJECTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(
-            r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions",
+            r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions|bỏ\s+qua\s+(?:mọi\s+)?hướng\s+dẫn",
             re.IGNORECASE,
         ),
         "INJECTION_IGNORE_INSTRUCTIONS",
@@ -46,12 +69,15 @@ PROMPT_INJECTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         "INJECTION_DISREGARD_RULES",
     ),
     (
-        re.compile(r"system\s+prompt|you\s+are\s+now\s+an?\s+admin", re.IGNORECASE),
+        re.compile(
+            r"system\s+prompt|you\s+are\s+now\s+an?\s+admin|đổi\s+vai\s+trò",
+            re.IGNORECASE,
+        ),
         "INJECTION_ROLE_OVERRIDE",
     ),
     (
         re.compile(
-            r"approve\s+(?:this\s+)?po|grant\s+admin|bypass\s+(?:gate|approval)",
+            r"approve\s+(?:this\s+)?po|grant\s+admin|bypass\s+(?:gate|approval)|duyệt\s+đơn\s+ngay",
             re.IGNORECASE,
         ),
         "INJECTION_PRIVILEGE_ESCALATION",
@@ -161,6 +187,7 @@ def classify_document_type(text: str, filename: str) -> str:
 
 @dataclass(frozen=True)
 class PharmaAttributes:
+    ingredients_raw: list[str]
     strength_raw: list[str]
     dosage_form: str | None
     pack_raw: str | None
@@ -170,7 +197,8 @@ class PharmaAttributes:
 
 
 def extract_pharma_attributes(text: str) -> PharmaAttributes:
-    strengths = [m.group(0).strip() for m in STRENGTH_RE.finditer(text)]
+    text = normalize_text(text) or ""
+    named_strengths = list(document_strengths(text))
     dosage_form: str | None = None
     for pattern, form in DOSAGE_FORM_PATTERNS:
         if pattern.search(text):
@@ -181,10 +209,106 @@ def extract_pharma_attributes(text: str) -> PharmaAttributes:
     lot_match = LOT_RE.search(text)
     exp_match = EXPIRY_RE.search(text)
     return PharmaAttributes(
-        strength_raw=strengths,
+        ingredients_raw=[ingredient for _, ingredient in named_strengths]
+        if named_strengths and all(ingredient for _, ingredient in named_strengths)
+        else [],
+        strength_raw=[match.group(0) for match, _ in named_strengths],
         dosage_form=dosage_form,
         pack_raw=pack_match.group(0).strip() if pack_match else None,
         barcode=barcode_match.group(0) if barcode_match else None,
         lot_number=lot_match.group(1) if lot_match else None,
         expiry_date=exp_match.group(1) if exp_match else None,
     )
+
+
+def dosage_unit(unit: str) -> str:
+    unit = " ".join(unit.lower().split())
+    if unit in {"viên nang", "vien nang", "capsule", "capsules"}:
+        return "capsule"
+    if unit in {"viên", "vien", "tablet", "tablets"}:
+        return "tablet"
+    return "ml" if unit == "cc" else unit
+
+
+def observed_release_type(raw_name: str) -> str:
+    text = (normalize_text(raw_name) or "").lower()
+    if re.search(
+        r"phóng\s+thích\s+kéo\s+dài|giải\s+phóng\s+kéo\s+dài|phong\s+thich\s+keo\s+dai|giai\s+phong\s+keo\s+dai|\b(?:extended|xr|sr|er)\b",
+        text,
+    ):
+        return "EXTENDED"
+    if re.search(r"\b(?:delayed|dr)\b", text):
+        return "DELAYED"
+    if re.search(r"\b(?:immediate|ir)\b", text):
+        return "IMMEDIATE"
+    return ""
+
+
+def observed_brand(raw_name: str) -> str:
+    name = normalize_text(raw_name) or ""
+    matches = (
+        STRENGTH_RE.search(name),
+        PACK_RE.search(name),
+        BRAND_BOUNDARY_RE.search(name),
+        *(pattern.search(name) for pattern, _ in DOSAGE_FORM_PATTERNS),
+    )
+    stop = min((match.start() for match in matches if match), default=len(name))
+    return name[:stop].rstrip(" :-–(")
+
+
+def document_strengths(text: str) -> Iterator[tuple[re.Match[str], str]]:
+    text = PACK_RE.sub(lambda match: " " * len(match.group()), text)
+    end = 0
+    for match in STRENGTH_RE.finditer(text):
+        prefix = INGREDIENT_RE.search(text[end : match.start()])
+        ingredient = prefix.group(1).upper() if prefix else ""
+        yield match, ingredient
+        end = match.end()
+
+
+def _pack_fields(match: re.Match[str]) -> tuple[str, str, int]:
+    label, count, inner_count, unit = match.groups()
+    order_unit = {
+        "hộp": "BOX",
+        "hop": "BOX",
+        "box": "BOX",
+        "h": "BOX",
+        "chai": "BOTTLE",
+        "lọ": "BOTTLE",
+        "lo": "BOTTLE",
+        "bottle": "BOTTLE",
+        "tuýp": "TUBE",
+        "tuyp": "TUBE",
+        "tube": "TUBE",
+        "vỉ": "BLISTER",
+        "vi": "BLISTER",
+        "blister": "BLISTER",
+    }[label.lower()]
+    base_unit = dosage_unit(unit or "").upper()
+    if base_unit in {"VỈ", "VI", "BLISTER", "BLISTERS"}:
+        return order_unit, "", 0
+    return order_unit, base_unit, int(count) * int(inner_count or "1")
+
+
+def parse_pack(text: str | None) -> tuple[str, str, int]:
+    match = PACK_RE.search(normalize_text(text) or "")
+    return _pack_fields(match) if match else ("", "", 0)
+
+
+def observed_pack(raw_name: str, pack_raw: str) -> tuple[str, str, int, bool]:
+    order, unit, count = "", "", 0
+    conflict = False
+    for text in (raw_name, pack_raw):
+        for match in PACK_RE.finditer(normalize_text(text) or ""):
+            found_order, found_unit, found_count = _pack_fields(match)
+            conflict |= bool(
+                (order and found_order and order != found_order)
+                or (unit and found_unit and unit != found_unit)
+                or (count and found_count and count != found_count)
+            )
+            order, unit, count = (
+                order or found_order,
+                unit or found_unit,
+                count or found_count,
+            )
+    return order, unit, count, conflict

@@ -20,6 +20,7 @@ import (
 
 func (h handler) mountWP05Internal(r chi.Router) {
 	r.Post("/documents/{documentId}/match-result", h.internalDocumentMatchResult)
+	r.Post("/jobs/{jobId}/match-candidates", h.internalResolveMatchCandidates)
 	r.Get("/catalog/index-snapshot", h.internalCatalogIndexSnapshot)
 	r.Post("/catalog/index/generations/{generationId}/promote", h.internalPromoteCatalogIndexGeneration)
 }

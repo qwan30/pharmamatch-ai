@@ -187,7 +187,7 @@ def test_at15_purchase_list_apply_and_zero_dup_replay() -> None:
     )
 
     csv_bytes = _csv_purchase_list(
-        [(f"PL-ROW-{tag}", f"{brand} 500mg tablet oral immediate BOX 100 SYN-MFR-01", "25", "80000")]
+        [(f"PL-ROW-{tag}", f"{brand} ING-A 500 mg/tablet oral immediate BOX 100 TABLET SYN-MFR-01", "25", "80000")]
     )
     _, _, fin = upload_and_finalize(
         admin,
@@ -222,7 +222,8 @@ def test_at15_purchase_list_apply_and_zero_dup_replay() -> None:
         version=cl["data"]["version"],
         body={
             "brand": brand,
-            "strengthRaw": ["500 mg"],
+            "ingredientsRaw": ["ING-A"],
+            "strengthRaw": ["500 mg/tablet"],
             "dosageForm": "TABLET",
             "route": "ORAL",
             "releaseType": "IMMEDIATE",

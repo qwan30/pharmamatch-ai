@@ -133,6 +133,7 @@ internal_operations = {
     "/jobs/{jobId}/heartbeat": "post",
     "/jobs/{jobId}/complete": "post",
     "/jobs/{jobId}/fail": "post",
+    "/jobs/{jobId}/match-candidates": "post",
     "/documents/{documentId}/scan-result": "post",
     "/documents/{documentId}/quarantine-content": "get",
     "/documents/{documentId}/extraction-result": "post",
@@ -163,7 +164,9 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(list(spec["paths"]), ["/metrics"])
         self.assertEqual(list(spec["paths"]["/metrics"]), ["get"])
         for service in ("core", "internal", "ai"):
-            public = json.loads((root / f"contracts/openapi/{service}.yaml").read_bytes())
+            public = json.loads(
+                (root / f"contracts/openapi/{service}.yaml").read_bytes()
+            )
             self.assertNotIn("/metrics", public["paths"])
 
     def test_operational_routes_are_assigned_to_their_live_suites(self):
@@ -774,7 +777,9 @@ class ContractTests(unittest.TestCase):
                 validator.validate(args)
                 if tool == "get_purchase_status":
                     validator.validate({"receiptId": uid})
-                    self.assertFalse(validator.is_valid({"receiptId": uid, "poId": uid}))
+                    self.assertFalse(
+                        validator.is_valid({"receiptId": uid, "poId": uid})
+                    )
                     self.assertFalse(validator.is_valid({}))
                 for reserved in ("tenantId", "actorId", "operation"):
                     self.assertFalse(validator.is_valid({**args, reserved: uid}))

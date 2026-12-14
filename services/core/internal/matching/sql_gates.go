@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -16,12 +15,32 @@ import (
 )
 
 var (
-	strengthPairRe = regexp.MustCompile(`(?i)(\d+(?:[.,]\d+)?)\s*(kg|mg|g|mcg|ug|ml|l|iu|ui|%)`)
-	packCountRe    = regexp.MustCompile(`(?i)\b(?:box|hộp|hop)\s*(?:of\s*)?(\d+)\b`)
-	mfrCodeRe      = regexp.MustCompile(`(?i)\b(SYN-MFR-[A-Z0-9-]+|MFR-[A-Z0-9-]+)\b`)
+	mfrCodeRe          = regexp.MustCompile(`(?i)\b(SYN-MFR-[A-Z0-9-]+|MFR-[A-Z0-9-]+)\b`)
+	releaseExtendedRe  = regexp.MustCompile(`(?i)phóng\s+thích\s+kéo\s+dài|giải\s+phóng\s+kéo\s+dài|phong\s+thich\s+keo\s+dai|giai\s+phong\s+keo\s+dai|\b(?:extended|xr|sr|er)\b`)
+	releaseDelayedRe   = regexp.MustCompile(`(?i)\b(?:delayed|dr)\b`)
+	releaseImmediateRe = regexp.MustCompile(`(?i)\b(?:immediate|ir)\b`)
+	dosageFormPatterns = []struct {
+		pattern *regexp.Regexp
+		form    string
+	}{
+		{regexp.MustCompile(`(?i)viên\s+sủi|effervescent\s+tablet`), "EFFERVESCENT_TABLET"},
+		{regexp.MustCompile(`(?i)viên\s+(?:nén\s+)?bao\s+phim|film[- ]?coated\s+tablet`), "FILM_COATED_TABLET"},
+		{regexp.MustCompile(`(?i)viên\s+nén|vien\s+nen|tablet`), "TABLET"},
+		{regexp.MustCompile(`(?i)viên\s+nang|vien\s+nang|capsule`), "CAPSULE"},
+		{regexp.MustCompile(`(?i)siro|syrup`), "SYRUP"},
+		{regexp.MustCompile(`(?i)ống\s+uống|ong\s+uong|oral\s+ampoule`), "ORAL_AMPOULE"},
+		{regexp.MustCompile(`(?i)dung\s+dịch\s+tiêm|dung\s+dich\s+tiem|injection|ampoule`), "INJECTION"},
+		{regexp.MustCompile(`(?i)thuốc\s+nhỏ\s+mắt|thuoc\s+nho\s+mat|eye\s+drops`), "EYE_DROPS"},
+		{regexp.MustCompile(`(?i)kem\s+bôi|kem\s+boi|cream`), "CREAM"},
+		{regexp.MustCompile(`(?i)\bgel\b`), "GEL"},
+		{regexp.MustCompile(`(?i)thuốc\s+đặt|thuoc\s+dat|suppository`), "SUPPOSITORY"},
+		{regexp.MustCompile(`(?i)gói|goi|sachet|powder`), "SACHET"},
+		{regexp.MustCompile(`(?i)hỗn\s+dịch|hon\s+dich|suspension`), "SUSPENSION"},
+	}
 )
 
 type SQLRowIdentity struct {
+	SupplierID           string
 	RawName              string
 	SupplierSku          string
 	Barcode              string
@@ -39,58 +58,15 @@ type SQLRowIdentity struct {
 	PromptInjectionFlags []string
 }
 
-func parsePackText(src string) (string, string, int64) {
-	norm := strings.ToLower(strings.TrimSpace(src))
-	if norm == "" {
-		return "", "", 0
-	}
-	var count int64
-	if m := packCountRe.FindStringSubmatch(norm); len(m) == 2 {
-		if n, err := strconv.ParseInt(m[1], 10, 64); err == nil && n > 0 {
-			count = n
-		}
-	}
-	orderUnit := ""
-	if strings.Contains(norm, "box") || strings.Contains(norm, "hộp") || strings.Contains(norm, "hop") {
-		orderUnit = "BOX"
-	}
-	baseUnit := ""
-	switch {
-	case strings.Contains(norm, "tablet") || strings.Contains(norm, "viên") || strings.Contains(norm, "vien"):
-		baseUnit = "TABLET"
-	case strings.Contains(norm, "capsule") || strings.Contains(norm, "nang"):
-		baseUnit = "CAPSULE"
-	case count > 0:
-		baseUnit = "TABLET"
-	}
-	return orderUnit, baseUnit, count
-}
-
-func extractObservedPack(packRaw, rawName string) (string, string, int64) {
-	orderUnit, baseUnit, count := parsePackText(packRaw)
-	if orderUnit == "" && baseUnit == "" && count == 0 {
-		return parsePackText(rawName)
-	}
-	return orderUnit, baseUnit, count
-}
-
 func inferFromRawName(rawName, field string) string {
-	lower := strings.ToLower(rawName)
+	normalized := normalizeRowText(rawName)
+	lower := strings.ToLower(normalized)
 	switch field {
 	case "dosageForm":
-		switch {
-		case strings.Contains(lower, "capsule") || strings.Contains(lower, "viên nang") || strings.Contains(lower, "vien nang"):
-			return "CAPSULE"
-		case strings.Contains(lower, "tablet") || strings.Contains(lower, "viên nén") || strings.Contains(lower, "vien nen"):
-			return "TABLET"
-		case strings.Contains(lower, "syrup") || strings.Contains(lower, "siro"):
-			return "SYRUP"
-		case strings.Contains(lower, "injection") || strings.Contains(lower, "ampoule"):
-			return "INJECTION"
-		case strings.Contains(lower, "sachet") || strings.Contains(lower, "powder"):
-			return "SACHET"
-		case strings.Contains(lower, "suspension"):
-			return "SUSPENSION"
+		for _, entry := range dosageFormPatterns {
+			if entry.pattern.MatchString(normalized) {
+				return entry.form
+			}
 		}
 	case "route":
 		switch {
@@ -105,15 +81,15 @@ func inferFromRawName(rawName, field string) string {
 		}
 	case "releaseType":
 		switch {
-		case strings.Contains(lower, "extended") || strings.Contains(lower, " xr") || strings.Contains(lower, " sr") || strings.Contains(lower, " er"):
+		case releaseExtendedRe.MatchString(normalized):
 			return "EXTENDED"
-		case strings.Contains(lower, "delayed") || strings.Contains(lower, " dr"):
+		case releaseDelayedRe.MatchString(normalized):
 			return "DELAYED"
-		case strings.Contains(lower, "immediate") || strings.Contains(lower, " ir"):
+		case releaseImmediateRe.MatchString(normalized):
 			return "IMMEDIATE"
 		}
 	case "manufacturer":
-		if m := mfrCodeRe.FindStringSubmatch(rawName); len(m) == 2 {
+		if m := mfrCodeRe.FindStringSubmatch(normalized); len(m) == 2 {
 			return strings.ToUpper(m[1])
 		}
 	}
@@ -140,7 +116,11 @@ func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRow
 		return GateSummary{}, sku, err
 	}
 	candComps := make([]identity.Component, 0, len(compRows))
+	ingredientCodes := make(map[string]string)
 	for _, c := range compRows {
+		for _, name := range c.IngredientNames {
+			ingredientCodes[identity.Canonical(name)] = c.IngredientCode
+		}
 		candComps = append(candComps, identity.Component{
 			IngredientCode:    c.IngredientCode,
 			Amount:            c.Amount,
@@ -148,17 +128,6 @@ func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRow
 			DenominatorAmount: c.DenominatorAmount,
 			DenominatorUnit:   c.DenominatorUnit,
 		})
-	}
-	idRows, err := tx.Queries().ListVerifiedIdentifiersForSkus(ctx, []string{sku.SkuID})
-	if err != nil {
-		return GateSummary{}, sku, err
-	}
-	verifiedIDs := map[string]struct{}{}
-	if sku.SkuCode != "" {
-		verifiedIDs[identity.Canonical(sku.SkuCode)] = struct{}{}
-	}
-	for _, r := range idRows {
-		verifiedIDs[identity.Canonical(r.Value)] = struct{}{}
 	}
 	aliasRows, err := tx.Queries().ListVerifiedAliasesForSkus(ctx, []string{sku.SkuID})
 	if err != nil {
@@ -169,71 +138,37 @@ func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRow
 		aliases = append(aliases, a.RawAlias)
 	}
 
-	idVal := strings.TrimSpace(row.SupplierSku)
-	idKind := "SUPPLIER_SKU"
-	if idVal == "" {
-		idVal = strings.TrimSpace(row.Barcode)
-		idKind = "BARCODE"
-	}
-	idVerified := false
-	idMatches := false
-	idConflict := false
-	if idVal != "" {
-		if _, ok := verifiedIDs[identity.Canonical(idVal)]; ok {
-			idVerified = true
-			idMatches = true
-		} else {
-			conflictCount, cerr := tx.Queries().CountVerifiedIdentifierConflict(ctx, q.CountVerifiedIdentifierConflictParams{
-				IDValue: idVal,
-				SkuID:   sku.SkuID,
-			})
-			if cerr != nil {
-				return GateSummary{}, sku, cerr
-			}
-			if conflictCount > 0 {
-				idConflict = true
-			} else if allowUnverifiedID {
-				// Human confirmation of a row with an unmapped quote code that has zero conflict
-				// with any other SKU leaves G01 NOT_APPLICABLE while enforcing G02-G11 strictly.
-				idVal = ""
-			}
+	keys := (matchLookupRow{SupplierSku: row.SupplierSku, Barcode: row.Barcode}).identifiers()
+	idVal, idKind := "", "SUPPLIER_SKU"
+	idMatches, idConflict := false, false
+	if len(keys) != 0 {
+		lookup := make([]string, len(keys))
+		for i, key := range keys {
+			lookup[i] = key.lookupKey()
 		}
-	}
-
-	type strPair struct{ amt, unit string }
-	var strengthPairs []strPair
-	for _, s := range row.StrengthRaw {
-		for _, m := range strengthPairRe.FindAllStringSubmatch(s, -1) {
-			strengthPairs = append(strengthPairs, strPair{amt: strings.ReplaceAll(m[1], ",", "."), unit: m[2]})
+		hits, err := tx.Queries().LookupMatchExact(ctx, q.LookupMatchExactParams{
+			TenantID: tx.ID(), SupplierID: row.SupplierID, Keys: lookup,
+		})
+		if err != nil {
+			return GateSummary{}, sku, err
 		}
-	}
-	if len(strengthPairs) == 0 && row.RawName != "" {
-		for _, m := range strengthPairRe.FindAllStringSubmatch(row.RawName, -1) {
-			strengthPairs = append(strengthPairs, strPair{amt: strings.ReplaceAll(m[1], ",", "."), unit: m[2]})
+		byKey := make(map[exactKey][]string, len(keys))
+		for _, hit := range hits {
+			key := exactKey{hit.Code, hit.Kind}
+			byKey[key] = append(byKey[key], hit.SkuID)
 		}
-	}
-	obsComps := make([]identity.Component, 0, len(strengthPairs))
-	for i, sp := range strengthPairs {
-		if i < len(candComps) {
-			ing := candComps[i].IngredientCode
-			if i < len(row.IngredientsRaw) && strings.TrimSpace(row.IngredientsRaw[i]) != "" {
-				ing = strings.TrimSpace(row.IngredientsRaw[i])
+		target, conflict := uniqueMatchTarget(keys, byKey)
+		idMatches = target == sku.SkuID
+		idConflict = conflict || target != "" && !idMatches
+		if !allowUnverifiedID || idMatches || idConflict {
+			key := keys[0]
+			if len(byKey[key]) == 0 && len(keys) == 2 {
+				key = keys[1]
 			}
-			obsComps = append(obsComps, identity.Component{
-				IngredientCode:    ing,
-				Amount:            sp.amt,
-				Unit:              sp.unit,
-				DenominatorAmount: candComps[i].DenominatorAmount,
-				DenominatorUnit:   candComps[i].DenominatorUnit,
-			})
-		} else {
-			obsComps = append(obsComps, identity.Component{
-				IngredientCode:    "EXTRA",
-				Amount:            sp.amt,
-				Unit:              sp.unit,
-				DenominatorAmount: "1",
-				DenominatorUnit:   "tablet",
-			})
+			idVal = key.code
+			if key.kind == "B" {
+				idKind = "BARCODE"
+			}
 		}
 	}
 
@@ -245,28 +180,21 @@ func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRow
 	if route == "" {
 		route = inferFromRawName(row.RawName, "route")
 	}
-	releaseType := strings.TrimSpace(row.ReleaseType)
-	if releaseType == "" {
-		releaseType = inferFromRawName(row.RawName, "releaseType")
+	releaseType := identity.Canonical(row.ReleaseType)
+	rawReleaseType := inferFromRawName(row.RawName, "releaseType")
+	releaseConflict := identity.Known(releaseType) && rawReleaseType != "" && rawReleaseType != releaseType
+	if !identity.Known(releaseType) {
+		releaseType = rawReleaseType
 	}
 	mfr := strings.TrimSpace(row.Manufacturer)
 	if mfr == "" {
 		mfr = inferFromRawName(row.RawName, "manufacturer")
 	}
-	if mfr == "" && sku.ManufacturerCode != "" && strings.Contains(strings.ToUpper(row.RawName), strings.ToUpper(sku.ManufacturerCode)) {
-		mfr = sku.ManufacturerCode
-	}
-	packOrder, packBase, packCount := extractObservedPack(row.PackRaw, row.RawName)
+	packOrder, packBase, packCount, packConflict := extractObservedPack(row.PackRaw, row.RawName)
 
 	brandVal := strings.TrimSpace(row.Brand)
-	if brandVal == "" && strings.TrimSpace(row.RawName) != "" {
-		rawCanon := identity.Canonical(row.RawName)
-		candCanon := identity.Canonical(sku.Brand)
-		if candCanon != "" && strings.Contains(rawCanon, candCanon) {
-			brandVal = sku.Brand
-		} else {
-			brandVal = strings.TrimSpace(row.RawName)
-		}
+	if brandVal == "" {
+		brandVal = observedBrand(row.RawName)
 	}
 
 	hasCritical := len(row.PromptInjectionFlags) > 0
@@ -277,14 +205,18 @@ func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRow
 		}
 	}
 
+	components, componentConflict := observedComponents(row, ingredientCodes)
 	obs := ObservedIdentity{
+		ComponentEvidenceConflict: componentConflict,
+		PackEvidenceConflict:      packConflict,
+		ReleaseEvidenceConflict:   releaseConflict,
 		IdentifierKind:            idKind,
 		IdentifierValue:           idVal,
-		IdentifierVerified:        idVerified,
+		IdentifierVerified:        idMatches,
 		IdentifierMatchesSku:      idMatches,
 		IdentifierConflict:        idConflict,
 		Brand:                     brandVal,
-		Components:                obsComps,
+		Components:                components,
 		DosageForm:                dosageForm,
 		Route:                     route,
 		ReleaseType:               releaseType,
@@ -300,7 +232,7 @@ func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRow
 		Status:                    sku.Status,
 		CompleteIdentity:          sku.IdentitySignature != "" && sku.IdentitySignature != "UNKNOWN",
 		IndexCurrent:              sku.RevisionActive,
-		MappingVerified:           idVerified,
+		MappingVerified:           idMatches,
 		Brand:                     sku.Brand,
 		VerifiedAliases:           aliases,
 		Components:                candComps,

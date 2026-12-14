@@ -365,7 +365,7 @@ def _parse_tabular_rows(
                     supplier_sku=sku_val,
                     barcode=attrs.barcode,
                     brand=None,
-                    ingredients_raw=[],
+                    ingredients_raw=attrs.ingredients_raw,
                     strength_raw=list(attrs.strength_raw),
                     dosage_form=attrs.dosage_form,
                     route=None,

@@ -364,10 +364,29 @@ export type DocumentMatchRecorded = {
 }
 export type CatalogIndexComponent = {
   ingredientCode: string
+  ingredientNames?: Array<string>
   amount: string
   unit: string
   denominatorAmount: string
   denominatorUnit: string
+}
+export type MatchCandidateLookupInput = {
+  workerId: string
+  fenceToken: number
+  rowOffset?: number
+  skuIds?: Array<string>
+}
+export type MatchCandidateLookupRow = {
+  rowId: string
+  exactSkuId: string | null
+  exactConflict: boolean
+  fuzzySkuIds: Array<string>
+}
+export type MatchCandidateLookup = {
+  activeGenerationId: string | null
+  collectionName: string | null
+  rows: Array<MatchCandidateLookupRow>
+  items: Array<CatalogIndexSkuItem>
 }
 export type CatalogIndexSkuItem = {
   skuId: string
@@ -531,6 +550,13 @@ export class Client {
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  resolveMatchCandidates(jobId:string, body:MatchCandidateLookupInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/internal/v1/jobs/${encodeURIComponent(jobId)}/match-candidates`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
   }
   promoteCatalogIndexGeneration(generationId:string, body:IndexGenerationPromoteInput, options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/internal/v1/catalog/index/generations/${encodeURIComponent(generationId)}/promote`)

@@ -399,8 +399,9 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 			return DocumentMatchRecordedView{}, 0, nil, command.Problem("INVALID", 422)
 		}
 		rowRev, rerr := tx.Queries().GetCurrentExtractedRowRevision(ctx, q.GetCurrentExtractedRowRevisionParams{
-			ID:   r.RowID,
-			ID_2: r.RowRevisionID,
+			DocumentID: docID,
+			ID:         r.RowID,
+			ID_2:       r.RowRevisionID,
 		})
 		if rerr != nil {
 			if errors.Is(rerr, pgx.ErrNoRows) {
@@ -447,6 +448,7 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 				return DocumentMatchRecordedView{}, 0, nil, command.Problem("MATCH_POLICY_MISMATCH", 422)
 			}
 			sqlGateSum, _, sqlErr := VerifyRowAgainstSKUFromSQL(ctx, tx, SQLRowIdentity{
+				SupplierID:     doc.SupplierID.String(),
 				RawName:        textVal(rowRev.RawName),
 				SupplierSku:    textVal(rowRev.SupplierSku),
 				Barcode:        textVal(rowRev.Barcode),

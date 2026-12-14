@@ -1,0 +1,278 @@
+package matching
+
+import (
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
+
+	"pharmamatch/core/internal/platform/identity"
+)
+
+const rowDecimal = `[0-9]+(?:[.,][0-9]+)?`
+const measurement = `kg|mcg|[uµμ]g|mg|g|[uµμ]l|ml|cc|l|iu|ui|%`
+const dosageUnits = `viên\s+nang|vien\s+nang|tablets?|capsules?|viên|vien`
+
+var (
+	strengthPattern   = regexp.MustCompile(`(?i)(-?` + rowDecimal + `)\s*(` + measurement + `)(?:\s*(?:/|per\s+|trên\s+)\s*(` + rowDecimal + `)?\s*(` + measurement + `|` + dosageUnits + `))?`)
+	ingredientToken   = regexp.MustCompile(`(?i)\b(amoxicillin|paracetamol|acetaminophen|caffeine|ibuprofen|ing-[a-z0-9-]+|syn-[0-9]+-[a-z]+)\b`)
+	ingredientPattern = regexp.MustCompile(`(?i)(?:^|[^\pL\pN_-])(amoxicillin|paracetamol|acetaminophen|caffeine|ibuprofen|ing-[a-z0-9-]+|syn-[0-9]+-[a-z]+)\s*:?\s*$`)
+	packPattern       = regexp.MustCompile(`(?i)\b(hộp|hop|box|chai|lọ|lo|bottle|tuýp|tuyp|tube|vỉ|vi|blister|h)\s*(?:of\s+|/\s*)?([0-9]{1,9})(?:\s*(?:vỉ|vi|blisters?)?\s*[x×]\s*([0-9]{1,9}))?(?:\s*(` + dosageUnits + `|ml|g|blisters?|vỉ|vi))?`)
+)
+
+var incompleteDenominator = regexp.MustCompile(`(?i)^\s*(?:/|per\b|trên\b)`)
+
+var brandBoundary = regexp.MustCompile(`(?i)\b(?:[0-9]+(?:/[0-9]+)+\b|viên(?: nén| nang| sủi| bao phim)|tablets?\b|film[- ]?coated tablets?\b|capsules?\b|siro\b|syrup\b|dung dịch tiêm|injection\b|ampoule\b|ống uống|oral ampoule|thuốc nhỏ mắt|eye drops|kem bôi|cream\b|gel\b|thuốc đặt|suppository|gói|sachet\b|powder\b|hỗn dịch|suspension\b)`)
+
+func observedBrand(rawName string) string {
+	name := normalizeRowText(rawName)
+	stop := len(name)
+	for _, pattern := range []*regexp.Regexp{strengthPattern, brandBoundary} {
+		if match := pattern.FindStringIndex(name); match != nil {
+			stop = min(stop, match[0])
+		}
+	}
+	if matches := packMatches(name); len(matches) > 0 {
+		stop = min(stop, matches[0][0])
+	}
+	return strings.TrimRight(name[:stop], " :-–(")
+}
+
+func normalizeRowText(raw string) string {
+	return strings.Join(strings.Fields(norm.NFKC.String(raw)), " ")
+}
+
+func wordCharacter(ch rune) bool {
+	return unicode.IsLetter(ch) || unicode.IsNumber(ch) || ch == '_'
+}
+
+func packMatches(text string) [][]int {
+	var valid [][]int
+	for _, m := range packPattern.FindAllStringSubmatchIndex(text, -1) {
+		before, _ := utf8.DecodeLastRuneInString(text[:m[0]])
+		after, _ := utf8.DecodeRuneInString(text[m[1]:])
+		if wordCharacter(before) || wordCharacter(after) || after == '.' || after == ',' {
+			continue
+		}
+		if strings.ToLower(text[m[2]:m[3]]) == "h" {
+			if m[3] >= len(text) || (text[m[3]] != '/' && (text[m[3]] < '0' || text[m[3]] > '9')) {
+				continue
+			}
+		}
+		valid = append(valid, m)
+	}
+	return valid
+}
+
+func dosageUnit(unit string) string {
+	switch unit = strings.ToLower(normalizeRowText(unit)); unit {
+	case "viên nang", "vien nang", "capsule", "capsules":
+		return "capsule"
+	case "viên", "vien", "tablet", "tablets":
+		return "tablet"
+	case "ui":
+		return "iu"
+	case "cc":
+		return "ml"
+	default:
+		return unit
+	}
+}
+
+func packFields(text string, m []int) (string, string, int64) {
+	order := "BOX"
+	switch strings.ToLower(text[m[2]:m[3]]) {
+	case "chai", "lọ", "lo", "bottle":
+		order = "BOTTLE"
+	case "tuýp", "tuyp", "tube":
+		order = "TUBE"
+	case "vỉ", "vi", "blister":
+		order = "BLISTER"
+	}
+	count, _ := strconv.ParseInt(text[m[4]:m[5]], 10, 64)
+	if m[6] >= 0 {
+		inner, _ := strconv.ParseInt(text[m[6]:m[7]], 10, 64)
+		count *= inner
+	}
+	unit := strings.ToUpper(dosageUnit(capture(text, m, 4)))
+	switch unit {
+	case "VỈ", "VI", "BLISTER", "BLISTERS":
+		return order, "", 0
+	}
+	return order, unit, count
+}
+
+func extractObservedPack(packRaw, rawName string) (string, string, int64, bool) {
+	var order, unit string
+	var count int64
+	conflict := false
+	for _, source := range []string{rawName, packRaw} {
+		text := normalizeRowText(source)
+		for _, match := range packMatches(text) {
+			newOrder, newUnit, newCount := packFields(text, match)
+			conflict = conflict ||
+				order != "" && newOrder != "" && order != newOrder ||
+				unit != "" && newUnit != "" && unit != newUnit ||
+				count != 0 && newCount != 0 && count != newCount
+			if order == "" {
+				order = newOrder
+			}
+			if unit == "" {
+				unit = newUnit
+			}
+			if count == 0 {
+				count = newCount
+			}
+		}
+	}
+	return order, unit, count, conflict
+}
+
+func capture(text string, match []int, group int) string {
+	start, end := match[group*2], match[group*2+1]
+	if start < 0 {
+		return ""
+	}
+	return text[start:end]
+}
+
+func readStrengths(text string, readNames bool) ([]identity.Component, bool) {
+	text = normalizeRowText(text)
+	if readNames {
+		for _, match := range slices.Backward(packMatches(text)) {
+			text = text[:match[0]] + strings.Repeat(" ", match[1]-match[0]) + text[match[1]:]
+		}
+	}
+	var components []identity.Component
+	conflict := false
+	end := 0
+	for _, match := range strengthPattern.FindAllStringSubmatchIndex(text, -1) {
+		before, _ := utf8.DecodeLastRuneInString(text[:match[0]])
+		after, _ := utf8.DecodeRuneInString(text[match[1]:])
+		if wordCharacter(before) || wordCharacter(after) {
+			continue
+		}
+		var name string
+		if readNames {
+			if m := ingredientPattern.FindStringSubmatch(text[end:match[0]]); m != nil {
+				name = strings.ToUpper(m[1])
+			}
+		}
+		denomUnit := dosageUnit(capture(text, match, 4))
+		denomAmount := strings.ReplaceAll(capture(text, match, 3), ",", ".")
+		if denomUnit != "" && denomAmount == "" {
+			denomAmount = "1"
+		}
+		amount := strings.ReplaceAll(capture(text, match, 1), ",", ".")
+		_, _, positive := normalizeMeasurement(amount, capture(text, match, 2))
+		_, _, positiveDenominator := normalizeMeasurement(denomAmount, denomUnit)
+		conflict = conflict || !positive || denomUnit != "" && !positiveDenominator ||
+			incompleteDenominator.MatchString(text[match[1]:])
+		components = append(components, identity.Component{
+			IngredientCode: name, Amount: amount,
+			Unit: dosageUnit(capture(text, match, 2)), DenominatorAmount: denomAmount, DenominatorUnit: denomUnit,
+		})
+		end = match[1]
+	}
+	return components, conflict
+}
+
+func observedComponents(row SQLRowIdentity, ingredientCodes map[string]string) ([]identity.Component, bool) {
+	canonicalIngredient := func(name string) string {
+		name = identity.Canonical(normalizeRowText(name))
+		if code, ok := ingredientCodes[name]; ok {
+			return identity.Canonical(code)
+		}
+		return name
+	}
+	var explicit []identity.Component
+	conflict := false
+	for _, raw := range row.StrengthRaw {
+		components, invalid := readStrengths(raw, false)
+		explicit = append(explicit, components...)
+		conflict = conflict || invalid
+	}
+	inline, invalid := readStrengths(row.RawName, true)
+	conflict = conflict || invalid || len(explicit) > 0 && len(inline) > 0 && len(explicit) != len(inline)
+	for i := range inline {
+		inline[i].IngredientCode = canonicalIngredient(inline[i].IngredientCode)
+	}
+	components := inline
+	if len(inline) == 0 {
+		components = explicit
+	}
+	if len(explicit) > 0 && len(inline) > 0 && !conflict {
+		for i, parsed := range explicit {
+			observed := &components[i]
+			conflict = mergeMeasurement(&observed.Amount, &observed.Unit, parsed.Amount, parsed.Unit) || conflict
+			conflict = mergeMeasurement(&observed.DenominatorAmount, &observed.DenominatorUnit, parsed.DenominatorAmount, parsed.DenominatorUnit) || conflict
+		}
+	}
+	sourceNames := map[string]bool{}
+	rawName := normalizeRowText(row.RawName)
+	for _, match := range ingredientToken.FindAllStringSubmatchIndex(rawName, -1) {
+		before, _ := utf8.DecodeLastRuneInString(rawName[:match[0]])
+		after, _ := utf8.DecodeRuneInString(rawName[match[1]:])
+		if !wordCharacter(before) && !wordCharacter(after) && before != '-' && after != '-' {
+			sourceNames[canonicalIngredient(capture(rawName, match, 1))] = true
+		}
+	}
+	if len(components) == 0 && len(sourceNames) > 0 {
+		ordered := make([]string, 0, len(sourceNames))
+		for name := range sourceNames {
+			ordered = append(ordered, name)
+		}
+		slices.Sort(ordered)
+		for _, name := range ordered {
+			components = append(components, identity.Component{IngredientCode: name})
+		}
+	} else if len(components) == 1 && len(sourceNames) == 1 && components[0].IngredientCode == "" {
+		for name := range sourceNames {
+			components[0].IngredientCode = name
+		}
+	}
+	for i := range components {
+		delete(sourceNames, components[i].IngredientCode)
+	}
+	conflict = conflict || len(sourceNames) > 0
+	if len(row.IngredientsRaw) == 0 {
+		return components, conflict
+	}
+	if len(row.IngredientsRaw) == len(components) {
+		for i, raw := range row.IngredientsRaw {
+			name := canonicalIngredient(raw)
+			field := components[i].IngredientCode
+			if field != "" && name != "" && identity.Canonical(field) != identity.Canonical(name) {
+				conflict = true
+			}
+			if field == "" {
+				components[i].IngredientCode = name
+			}
+		}
+		return components, conflict
+	}
+	for _, component := range components {
+		conflict = conflict || component.IngredientCode != ""
+	}
+	for _, name := range row.IngredientsRaw {
+		components = append(components, identity.Component{IngredientCode: canonicalIngredient(name)})
+	}
+	return components, conflict
+}
+
+func mergeMeasurement(amount, unit *string, parsedAmount, parsedUnit string) bool {
+	_, _, sourceKnown := normalizeMeasurement(*amount, *unit)
+	_, _, parsedKnown := normalizeMeasurement(parsedAmount, parsedUnit)
+	if !parsedKnown {
+		return false
+	}
+	if !sourceKnown {
+		*amount, *unit = parsedAmount, parsedUnit
+		return false
+	}
+	return compareMeasurement(*amount, *unit, parsedAmount, parsedUnit) == VerdictConflict
+}

@@ -5,6 +5,7 @@ import math
 import os
 import re
 from collections import Counter
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any, cast
 
@@ -13,16 +14,18 @@ from pharmamatch.matching.gates import (
     fold_vietnamese_for_retrieval,
     normalize_identity_text,
 )
+from pharmamatch.matching.observations import component_evidence
+from pharmamatch.parsers.money_and_fields import (
+    observed_brand,
+    observed_pack,
+    observed_release_type,
+)
 
 MATCH_MODEL_VERSION = "stub-hybrid-bge-m3-reranker-v1"
 DENSE_DIM = 128
 RRF_K = 60
 
 TOKEN_RE = re.compile(r"[a-z0-9]+")
-STRENGTH_PAIR_RE = re.compile(
-    r"(\d+(?:[.,]\d+)?)\s*(kg|mg|g|mcg|ug|ml|l|iu|ui|%)", re.IGNORECASE
-)
-PACK_COUNT_RE = re.compile(r"(?:box|hộp|hop)\s*(?:of\s*)?(\d+)", re.IGNORECASE)
 
 
 def tokenize_for_bm25(text: str) -> list[str]:
@@ -61,19 +64,21 @@ def _dense_tokens(
     return vec
 
 
-def build_sparse_vector(text: str) -> tuple[list[int], list[float]]:
-    counts = Counter(tokenize_for_bm25(text))
-    if not counts:
-        return [], []
-    index_weights: dict[int, float] = {}
-    for tok, tf in counts.items():
-        idx = (
-            int.from_bytes(hashlib.sha256(tok.encode("utf-8")).digest()[:4], "big")
-            % 65536
-        )
-        index_weights[idx] = index_weights.get(idx, 0.0) + float(tf)
-    sorted_items = sorted(index_weights.items())
-    return [k for k, _ in sorted_items], [v for _, v in sorted_items]
+def build_sparse_vector(
+    text: str, *, corpus_mean_length: float | None = None
+) -> tuple[list[int], list[float]]:
+    tokens = tokenize_for_bm25(text)
+    counts = Counter(
+        int.from_bytes(hashlib.sha256(token.encode()).digest()[:4], "big")
+        for token in tokens
+    )
+    indices = sorted(counts)
+    if corpus_mean_length is None:
+        return indices, [1.0] * len(indices)
+    length_factor = 1.5 * (0.25 + 0.75 * len(tokens) / corpus_mean_length)
+    return indices, [
+        counts[idx] * 2.5 / (counts[idx] + length_factor) for idx in indices
+    ]
 
 
 def _as_dict_list(value: Any) -> list[dict[str, Any]]:
@@ -169,76 +174,30 @@ def _score_targets(q: str, item: dict[str, Any], ratios: dict[str, float]) -> fl
     return best
 
 
-def _extract_observed_pack(pack_raw: str | None) -> tuple[str, str, int]:
-    if not pack_raw:
-        return "", "", 0
-    norm = normalize_identity_text(pack_raw)
-    m = PACK_COUNT_RE.search(norm)
-    count = int(m.group(1)) if m else 0
-    order_unit = "BOX" if ("box" in norm or "hộp" in norm or "hop" in norm) else ""
-    base_unit = (
-        "TABLET"
-        if ("tablet" in norm or "viên" in norm or "vien" in norm)
-        else ("CAPSULE" if "capsule" in norm else ("TABLET" if count > 0 else ""))
-    )
-    return order_unit, base_unit, count
-
-
-def _build_observed_for_candidate(
-    row: dict[str, Any], candidate: dict[str, Any], *, exact_id_match: bool
+def build_observed_for_candidate(
+    row: dict[str, Any],
+    candidate: dict[str, Any],
+    *,
+    exact_id_match: bool,
+    identifier_conflict: bool = False,
 ) -> dict[str, Any]:
     supplier_sku = normalize_identity_text(str(row.get("supplierSku") or ""))
     barcode = normalize_identity_text(str(row.get("barcode") or ""))
-    id_val = supplier_sku or barcode
-    verified_ids = {
-        normalize_identity_text(v)
-        for v in _as_str_list(candidate.get("verifiedIdentifiers"))
-    }
-    sku_code_norm = normalize_identity_text(str(candidate.get("skuCode") or ""))
-    if sku_code_norm:
-        verified_ids.add(sku_code_norm)
+    verified_ids = _verified_identifier_values(candidate)
+    if exact_id_match and supplier_sku not in verified_ids and barcode in verified_ids:
+        id_val, id_kind = barcode, "BARCODE"
+    elif supplier_sku:
+        id_val, id_kind = supplier_sku, "SUPPLIER_SKU"
+    else:
+        id_val, id_kind = barcode, "BARCODE"
     id_matches = bool(id_val and id_val in verified_ids)
 
-    strength_pairs: list[tuple[str, str]] = []
-    for s in _as_str_list(row.get("strengthRaw")):
-        for m in STRENGTH_PAIR_RE.finditer(s):
-            strength_pairs.append((m.group(1), m.group(2)))
-    if not strength_pairs and row.get("rawName"):
-        for m in STRENGTH_PAIR_RE.finditer(str(row["rawName"])):
-            strength_pairs.append((m.group(1), m.group(2)))
-
-    cand_comps = _as_dict_list(candidate.get("components"))
-    obs_comps: list[dict[str, Any]] = []
-    if strength_pairs and cand_comps:
-        for idx, (amt, unit) in enumerate(strength_pairs):
-            if idx < len(cand_comps):
-                cc = cand_comps[idx]
-                obs_comps.append(
-                    {
-                        "ingredientCode": cc.get("ingredientCode", ""),
-                        "amount": amt,
-                        "unit": unit,
-                        "denominatorAmount": cc.get("denominatorAmount", "1"),
-                        "denominatorUnit": cc.get("denominatorUnit", "tablet"),
-                    }
-                )
-            else:
-                obs_comps.append(
-                    {
-                        "ingredientCode": f"EXTRA-{idx + 1}",
-                        "amount": amt,
-                        "unit": unit,
-                        "denominatorAmount": "1",
-                        "denominatorUnit": "tablet",
-                    }
-                )
-
-    pack_order, pack_base, pack_count = _extract_observed_pack(
-        str(row["packRaw"]) if row.get("packRaw") else None
+    pack_order, pack_base, pack_count, pack_conflict = observed_pack(
+        str(row.get("rawName") or ""), str(row.get("packRaw") or "")
     )
     brand_val = str(row.get("brand") or "").strip()
     if not brand_val and row.get("rawName"):
-        brand_val = str(row["rawName"]).strip()
+        brand_val = observed_brand(str(row["rawName"]))
 
     evidence_ids = _as_str_list(row.get("evidenceIds"))
     row_issues = _as_str_list(row.get("issues"))
@@ -252,24 +211,40 @@ def _build_observed_for_candidate(
         }
         for code in row_issues
     )
+    ingredient_codes = {
+        normalize_identity_text(name): str(component["ingredientCode"])
+        for component in _as_dict_list(candidate.get("components"))
+        if component.get("ingredientCode")
+        for name in _as_str_list(component.get("ingredientNames"))
+    }
+    components, component_conflict = component_evidence(row, ingredient_codes)
+    raw_release = observed_release_type(str(row.get("rawName") or ""))
+    extracted_release = str(row.get("releaseType") or "").strip().upper()
+    if extracted_release == "UNKNOWN":
+        extracted_release = ""
     return {
-        "identifierKind": "SUPPLIER_SKU" if supplier_sku else "BARCODE",
+        "identifierKind": id_kind,
         "identifierValue": id_val,
         "identifierVerified": exact_id_match,
         "identifierMatchesSku": id_matches,
-        "identifierConflict": False,
+        "identifierConflict": identifier_conflict,
         "brand": brand_val,
         "genericOnly": bool(row.get("genericOnly", False)),
-        "components": obs_comps,
+        "components": components,
+        "componentEvidenceConflict": component_conflict,
         "dosageForm": row.get("dosageForm") or "",
         "route": row.get("route") or "",
-        "releaseType": row.get("releaseType") or "",
+        "releaseType": extracted_release or raw_release,
+        "releaseEvidenceConflict": bool(
+            raw_release and extracted_release and raw_release != extracted_release
+        ),
         "manufacturerCode": row.get("manufacturer") or "",
         "packOrderUnit": pack_order,
+        "packEvidenceConflict": pack_conflict,
         "packBaseUnit": pack_base,
         "packBaseUnitsPerOrderPack": pack_count,
         "evidenceSupported": len(evidence_ids) > 0,
-        "hasCriticalIssue": has_critical,
+        "hasCriticalIssue": has_critical or bool(row.get("promptInjectionFlags")),
     }
 
 
@@ -305,37 +280,65 @@ def _candidate_dict(
     }
 
 
+def _verified_identifier_values(item: dict[str, Any]) -> set[str]:
+    values = {
+        normalize_identity_text(value)
+        for value in _as_str_list(item.get("verifiedIdentifiers"))
+    }
+    values.add(normalize_identity_text(str(item.get("skuCode") or "")))
+    values.discard("")
+    return values
+
+
 def verified_match(
     row: dict[str, Any], items: list[dict[str, Any]]
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    supplier_sku = normalize_identity_text(str(row.get("supplierSku") or ""))
-    barcode = normalize_identity_text(str(row.get("barcode") or ""))
-    id_val = supplier_sku or barcode
+    identifiers = {
+        normalize_identity_text(str(row.get(field) or ""))
+        for field in ("supplierSku", "barcode")
+    } - {""}
+    if not identifiers:
+        return None
+    exact_items = [
+        item for item in items if identifiers & _verified_identifier_values(item)
+    ]
+    if len(exact_items) != 1:
+        return None
+    return evaluate_verified_candidate(row, exact_items[0])
 
-    exact_items: list[dict[str, Any]] = []
-    if id_val:
-        for item in items:
-            v_ids = {
-                normalize_identity_text(v)
-                for v in _as_str_list(item.get("verifiedIdentifiers"))
-            }
-            v_ids.add(normalize_identity_text(str(item.get("skuCode") or "")))
-            if id_val in v_ids:
-                exact_items.append(item)
 
-    if len(exact_items) == 1:
-        exact_item = exact_items[0]
-        obs = _build_observed_for_candidate(row, exact_item, exact_id_match=True)
-        cand_eval_input = {
-            **exact_item,
-            "completeIdentity": True,
-            "indexCurrent": True,
-            "mappingVerified": True,
-        }
-        gate_eval = evaluate_gates_from_dict(obs, cand_eval_input)
-        if gate_eval["eligibleForAuto"] or gate_eval["hasConflict"]:
-            return exact_item, gate_eval
+def evaluate_verified_candidate(
+    row: dict[str, Any], item: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    obs = build_observed_for_candidate(row, item, exact_id_match=True)
+    candidate = {
+        **item,
+        "completeIdentity": item.get("identitySignature") not in (None, "", "UNKNOWN"),
+        "indexCurrent": True,
+        "mappingVerified": True,
+    }
+    gate_eval = evaluate_gates_from_dict(obs, candidate)
+    if gate_eval["eligibleForAuto"] or gate_eval["hasConflict"]:
+        return item, gate_eval
     return None
+
+
+@dataclass(frozen=True)
+class RetrievedRow:
+    verified: tuple[dict[str, Any], dict[str, Any]] | None
+    items: list[dict[str, Any]]
+    sparse_ranks: dict[str, int]
+    dense_ranks: dict[str, int]
+    fuzzy_ranks: dict[str, int]
+    exact_conflict: bool = False
+
+
+def match_query_text(row: dict[str, Any]) -> str:
+    return " ".join(
+        str(row[key])
+        for key in ("supplierSku", "brand", "rawName", "packRaw", "manufacturer")
+        if row.get(key)
+    )
 
 
 def match_document_rows(
@@ -350,9 +353,10 @@ def match_document_rows(
     index_generation: str | None = None,
     simulate_qdrant_outage: bool = False,
     qdrant_dense_ranks: dict[str, dict[str, int]] | None = None,
+    retrieved_rows: dict[str, RetrievedRow] | None = None,
 ) -> dict[str, Any]:
     _ = tenant_id
-    items: list[dict[str, Any]] = list(snapshot.get("items") or [])
+    catalog_items: list[dict[str, Any]] = list(snapshot.get("items") or [])
     env_calibrated = os.getenv("CALIBRATED_AUTO_ENABLED", "false").lower() == "true"
     effective_calibrated = bool(calibrated_auto_enabled and env_calibrated)
     retrieval_degraded = bool(simulate_qdrant_outage)
@@ -370,7 +374,11 @@ def match_document_rows(
         row_id = str(row["rowId"])
         row_rev_id = str(row["rowRevisionId"])
         source_key = str(row["sourceRowKey"])
-        verified = verified_match(row, items)
+        retrieved = retrieved_rows[row_id] if retrieved_rows is not None else None
+        items = retrieved.items if retrieved is not None else catalog_items
+        verified = (
+            retrieved.verified if retrieved is not None else verified_match(row, items)
+        )
         if verified is not None:
             exact_item, gate_eval = verified
             cand = _candidate_dict(
@@ -422,82 +430,95 @@ def match_document_rows(
                 )
                 continue
 
-        query_text = " ".join(
-            str(x)
-            for x in (
-                row.get("supplierSku") or "",
-                row.get("brand") or "",
-                row.get("rawName") or "",
-                row.get("packRaw") or "",
-                row.get("manufacturer") or "",
-            )
-            if x
-        )
-        q_tokens = tokenize_for_bm25(query_text)
-
-        if sku_tokens is None:
-            sku_tokens = [tokenize_for_bm25(sku_search_text(item)) for item in items]
-        bm25_raw = _bm25_scores(q_tokens, sku_tokens)
-        bm25_ranked = [
-            idx
-            for idx, score in sorted(
-                enumerate(bm25_raw), key=lambda p: (-p[1], str(items[p[0]]["skuId"]))
-            )
-            if score > 0
-        ]
-        bm25_rank_map = {
-            idx: rank for rank, idx in enumerate(bm25_ranked[:50], start=1)
-        }
-
-        dense_rank_map: dict[int, int] = {}
-        if not retrieval_degraded:
-            external_ranks = (qdrant_dense_ranks or {}).get(row_id)
-            if external_ranks is not None:
-                for idx, item in enumerate(items):
-                    r = external_ranks.get(str(item["skuId"]))
-                    if r is not None:
-                        dense_rank_map[idx] = r
-            else:
-                if sku_vecs is None:
-                    projections: dict[str, tuple[int, float]] = {}
-                    sku_vecs = [
-                        _dense_tokens(t, DENSE_DIM, projections) for t in sku_tokens
-                    ]
-                q_vec = _dense_tokens(q_tokens, DENSE_DIM, {})
-                active = [(i, weight) for i, weight in enumerate(q_vec) if weight]
-                dense_scores = [
-                    sum(weight * v[i] for i, weight in active) for v in sku_vecs
-                ]
-                dense_ranked = [
-                    idx
-                    for idx, score in sorted(
-                        enumerate(dense_scores),
-                        key=lambda p: (-p[1], str(items[p[0]]["skuId"])),
-                    )
-                    if score > 0.1
-                ]
-                dense_rank_map = {
-                    idx: rank for rank, idx in enumerate(dense_ranked[:50], start=1)
+        query_text = match_query_text(row)
+        if retrieved is not None:
+            bm25_rank_map, dense_rank_map, fuzzy_rank_map = (
+                {
+                    i: ranks[item["skuId"]]
+                    for i, item in enumerate(items)
+                    if item["skuId"] in ranks
                 }
-
-        folded = fold_vietnamese_for_retrieval(query_text)
-        ratios: dict[str, float] = {}
-        fuzzy_scores = [_score_targets(folded, item, ratios) for item in items]
-        fuzzy_ranked = [
-            idx
-            for idx, score in sorted(
-                enumerate(fuzzy_scores),
-                key=lambda p: (-p[1], str(items[p[0]]["skuId"])),
+                for ranks in (
+                    retrieved.sparse_ranks,
+                    retrieved.dense_ranks,
+                    retrieved.fuzzy_ranks,
+                )
             )
-            if score >= 0.35
-        ]
-        fuzzy_rank_map = {
-            idx: rank for rank, idx in enumerate(fuzzy_ranked[:30], start=1)
-        }
+            folded = fold_vietnamese_for_retrieval(query_text)
+            ratios: dict[str, float] = {}
+            fuzzy_scores = [_score_targets(folded, item, ratios) for item in items]
+            candidate_indices = range(len(items))
+        else:
+            q_tokens = tokenize_for_bm25(query_text)
 
-        candidate_indices = (
-            set(bm25_rank_map) | set(dense_rank_map) | set(fuzzy_rank_map)
-        )
+            if sku_tokens is None:
+                sku_tokens = [
+                    tokenize_for_bm25(sku_search_text(item)) for item in items
+                ]
+            doc_tokens: list[list[str]] = sku_tokens
+            bm25_raw = _bm25_scores(q_tokens, doc_tokens)
+            bm25_ranked = [
+                idx
+                for idx, score in sorted(
+                    enumerate(bm25_raw),
+                    key=lambda p: (-p[1], str(items[p[0]]["skuId"])),
+                )
+                if score > 0
+            ]
+            bm25_rank_map = {
+                idx: rank for rank, idx in enumerate(bm25_ranked[:50], start=1)
+            }
+
+            dense_rank_map: dict[int, int] = {}
+            if not retrieval_degraded:
+                external_ranks = (qdrant_dense_ranks or {}).get(row_id)
+                if external_ranks is not None:
+                    for idx, item in enumerate(items):
+                        r = external_ranks.get(str(item["skuId"]))
+                        if r is not None:
+                            dense_rank_map[idx] = r
+                else:
+                    if sku_vecs is None:
+                        projections: dict[str, tuple[int, float]] = {}
+                        sku_vecs = [
+                            _dense_tokens(t, DENSE_DIM, projections) for t in doc_tokens
+                        ]
+                    doc_vecs: list[list[float]] = sku_vecs
+                    q_vec = _dense_tokens(q_tokens, DENSE_DIM, {})
+                    active = [(i, weight) for i, weight in enumerate(q_vec) if weight]
+                    dense_scores = [
+                        sum(weight * v[i] for i, weight in active) for v in doc_vecs
+                    ]
+                    dense_ranked = [
+                        idx
+                        for idx, score in sorted(
+                            enumerate(dense_scores),
+                            key=lambda p: (-p[1], str(items[p[0]]["skuId"])),
+                        )
+                        if score > 0.1
+                    ]
+                    dense_rank_map = {
+                        idx: rank for rank, idx in enumerate(dense_ranked[:50], start=1)
+                    }
+
+            folded = fold_vietnamese_for_retrieval(query_text)
+            ratios: dict[str, float] = {}
+            fuzzy_scores = [_score_targets(folded, item, ratios) for item in items]
+            fuzzy_ranked = [
+                idx
+                for idx, score in sorted(
+                    enumerate(fuzzy_scores),
+                    key=lambda p: (-p[1], str(items[p[0]]["skuId"])),
+                )
+                if score >= 0.35
+            ]
+            fuzzy_rank_map = {
+                idx: rank for rank, idx in enumerate(fuzzy_ranked[:30], start=1)
+            }
+
+            candidate_indices = (
+                set(bm25_rank_map) | set(dense_rank_map) | set(fuzzy_rank_map)
+            )
         scored_candidates: list[tuple[float, str, dict[str, Any], dict[str, Any]]] = []
         max_rrf = 3.0 / (RRF_K + 1)
 
@@ -519,10 +540,18 @@ def match_document_rows(
                 10000,
             )
 
-            obs = _build_observed_for_candidate(row, item, exact_id_match=False)
+            obs = build_observed_for_candidate(
+                row,
+                item,
+                exact_id_match=False,
+                identifier_conflict=retrieved.exact_conflict
+                if retrieved is not None
+                else False,
+            )
             cand_eval_input = {
                 **item,
-                "completeIdentity": True,
+                "completeIdentity": item.get("identitySignature")
+                not in (None, "", "UNKNOWN"),
                 "indexCurrent": not retrieval_degraded,
                 "mappingVerified": False,
             }

@@ -1632,11 +1632,135 @@
         "x-work-package": "WP05"
       }
     },
+    "/jobs/{jobId}/match-candidates": {
+      "post": {
+        "operationId": "resolveMatchCandidates",
+        "summary": "Resolve candidates for a leased match job",
+        "description": "Read-only candidate lookup. The live match job determines the tenant and authoritative document rows. Send rowOffset to retrieve up to 100 rows of exact and fuzzy results, or a bounded set of skuIds to hydrate active current SKU revisions.",
+        "parameters": [
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,80}$"
+            }
+          },
+          {
+            "name": "traceparent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^00-[a-f0-9]{32}-[a-f0-9]{16}-[a-f0-9]{2}$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          },
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "traceparent": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MatchCandidateLookup"
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Problem details. Missing resources and foreign IDs share a 404 response.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "example": {
+                  "type": "urn:pharmamatch:error:forbidden",
+                  "code": "FORBIDDEN",
+                  "status": 403,
+                  "title": "Forbidden",
+                  "request_id": "example"
+                }
+              }
+            }
+          }
+        },
+        "x-work-package": "WP05",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchCandidateLookupInput"
+              }
+            }
+          }
+        }
+      }
+    },
     "/catalog/index/generations/{generationId}/promote": {
       "post": {
         "operationId": "promoteCatalogIndexGeneration",
         "summary": "promote Catalog Index Generation",
-        "description": "Scoped workload credential (catalog.index). Fenced atomic generation promotion verifying expectedActiveCount and checksum; preserves previous active generation on mismatch (AT-34).",
+        "description": "Scoped workload credential (catalog.index). Fenced atomic promotion of its physical collection verifies expectedActiveCount and checksum. The dispatcher reconciles the Qdrant alias from the active Core record (AT-34).",
         "parameters": [
           {
             "name": "X-Request-Id",
@@ -1895,7 +2019,7 @@
       "post": {
         "operationId": "recordEvalResult",
         "summary": "Record the pinned evaluation manifest",
-        "description": "Worker scope evaluation.record. Idempotent by tenant, run and SHA-256 of exact UTF-8 manifest bytes.",
+        "description": "Worker scope evaluation.record. Idempotent by tenant, run and SHA-256 of exact UTF-8 manifest bytes. New development comparisons declare input_mode text-only-csv. Historical manifests may omit input_mode.",
         "parameters": [
           {
             "name": "X-Request-Id",
@@ -4261,6 +4385,13 @@
             "type": "string",
             "maxLength": 80
           },
+          "ingredientNames": {
+            "type": "array",
+            "description": "Unambiguous names and aliases for this ingredient in the tenant catalog.",
+            "items": {
+              "type": "string"
+            }
+          },
           "amount": {
             "type": "string",
             "maxLength": 40
@@ -4284,6 +4415,110 @@
           "unit",
           "denominatorAmount",
           "denominatorUnit"
+        ]
+      },
+      "MatchCandidateLookupInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "fenceToken": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "rowOffset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "skuIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 5000
+          }
+        },
+        "required": [
+          "workerId",
+          "fenceToken"
+        ]
+      },
+      "MatchCandidateLookupRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "rowId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "exactSkuId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "exactConflict": {
+            "type": "boolean"
+          },
+          "fuzzySkuIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 30
+          }
+        },
+        "required": [
+          "rowId",
+          "exactSkuId",
+          "exactConflict",
+          "fuzzySkuIds"
+        ]
+      },
+      "MatchCandidateLookup": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "activeGenerationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "collectionName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchCandidateLookupRow"
+            },
+            "maxItems": 100
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogIndexSkuItem"
+            },
+            "maxItems": 5000
+          }
+        },
+        "required": [
+          "activeGenerationId",
+          "collectionName",
+          "rows",
+          "items"
         ]
       },
       "CatalogIndexSkuItem": {
@@ -4458,6 +4693,7 @@
             "minimum": 1
           },
           "collectionName": {
+            "description": "Physical projection name scoped to the generation UUID and lease fence token.",
             "type": "string",
             "minLength": 1,
             "maxLength": 160

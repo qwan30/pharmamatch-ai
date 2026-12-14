@@ -796,7 +796,7 @@ def test_at15_invoice_apply_at25_at26_reconcile_at27_po_close_and_at01_63_rls() 
     # AT-15 (WP08 closeout): Upload SUPPLIER_INVOICE CSV -> confirm review -> apply -> createdInvoiceId + zero-dup replay
     inv_csv = (
         "supplier_sku_code,description,qty_packs,unit_price_vnd\n"
-        f'INV-ROW-{tag},"{brand} 500mg tablet oral immediate BOX 100 SYN-MFR-01",9,50000\n'
+        f'INV-ROW-{tag},"{brand} ING-A 500 mg/tablet oral immediate BOX 100 TABLET SYN-MFR-01",9,50000\n'
     ).encode()
     _, _, fin_inv = upload_and_finalize(
         admin,
@@ -832,7 +832,8 @@ def test_at15_invoice_apply_at25_at26_reconcile_at27_po_close_and_at01_63_rls() 
         version=cl["data"]["version"],
         body={
             "brand": brand,
-            "strengthRaw": ["500 mg"],
+            "ingredientsRaw": ["ING-A"],
+            "strengthRaw": ["500 mg/tablet"],
             "dosageForm": "TABLET",
             "route": "ORAL",
             "releaseType": "IMMEDIATE",

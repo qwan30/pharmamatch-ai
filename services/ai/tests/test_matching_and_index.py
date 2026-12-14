@@ -132,7 +132,7 @@ def _sample_rows() -> list[dict[str, Any]]:
             "rowId": ROW1_ID,
             "rowRevisionId": RREV1_ID,
             "sourceRowKey": "BaoGia!R3",
-            "rawName": "Pana Example Extra 500mg/65mg tablet Box 100",
+            "rawName": "Pana Example Extra 500mg + 65mg tablet Box 100",
             "supplierSku": "SUP-0101",
             "brand": "Pana Example Extra",
             "dosageForm": "TABLET",
@@ -322,6 +322,37 @@ class StubCoreForMatch:
     ) -> dict[str, Any]:
         return _sample_snapshot()
 
+    def resolve_match_candidates(
+        self,
+        *,
+        row_offset: int | None = None,
+        sku_ids: list[str] | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        items = [
+            item for item in _sample_snapshot()["items"] if item["status"] == "ACTIVE"
+        ]
+        rows: list[dict[str, Any]] = []
+        if row_offset is not None:
+            for row in _sample_rows()[row_offset : row_offset + 100]:
+                exact = SKU1_ID if row["supplierSku"] == "SUP-0101" else None
+                rows.append(
+                    {
+                        "rowId": row["rowId"],
+                        "exactSkuId": exact,
+                        "exactConflict": False,
+                        "fuzzySkuIds": [SKU1_ID],
+                    }
+                )
+        return {
+            "activeGenerationId": GEN_ID,
+            "collectionName": "test_collection",
+            "rows": rows,
+            "items": [
+                item for item in items if sku_ids is None or item["skuId"] in sku_ids
+            ],
+        }
+
     def record_match_result(
         self,
         *,
@@ -388,13 +419,13 @@ class StubCoreForMatch:
         return {"jobId": job_id, "state": "RETRY_WAIT"}
 
 
-def test_all_221_gate_test_vectors_exact_parity() -> None:
+def test_all_gate_test_vectors_exact_parity() -> None:
     lines = [
         line.strip()
         for line in VECTORS_PATH.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    assert len(lines) >= 200
+    assert len(lines) >= 260
     for line in lines:
         vec = json.loads(line)
         result = evaluate_gates_from_dict(vec["observed"], vec["candidate"])

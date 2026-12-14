@@ -1,9 +1,10 @@
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
 
-from pharmamatch.workers.match_worker import query_qdrant_ranks
+from pharmamatch.matching.retrieval import query_qdrant_ranks
 
 
 @pytest.mark.parametrize("partial", [True, False])
@@ -14,24 +15,39 @@ def test_dense_batches_preserve_row_order_and_scope(
     sizes: list[int] = []
 
     def post(self: httpx.Client, url: str, *, json: Any) -> httpx.Response:
-        assert url.endswith(
-            "/collections/pm_catalog_v1_active_synthetic/points/search/batch"
-        )
+        assert url.endswith("/collections/current_collection/points/query/batch")
         queries = json["searches"]
         start = sum(sizes)
         sizes.append(len(queries))
-        results: list[list[dict[str, dict[str, str]]]] = []
+        results: list[dict[str, Any]] = []
         for index, query in enumerate(queries, start):
             assert query["filter"]["must"] == [
                 {"key": "tenant_id", "match": {"value": "synthetic"}},
                 {"key": "status", "match": {"value": "ACTIVE"}},
+                {"key": "generation_id", "match": {"value": "g1"}},
             ]
             assert query["limit"] == 50
             results.append(
-                [
-                    {"payload": {"tenant_id": "other", "sku_id": "hidden"}},
-                    {"payload": {"tenant_id": "synthetic", "sku_id": f"s{index}"}},
-                ]
+                {
+                    "points": [
+                        {
+                            "payload": {
+                                "tenant_id": "other",
+                                "generation_id": "g1",
+                                "sku_id": "hidden",
+                                "sku_revision_id": "hidden",
+                            }
+                        },
+                        {
+                            "payload": {
+                                "tenant_id": "synthetic",
+                                "generation_id": "g1",
+                                "sku_id": str(UUID(int=index + 1)),
+                                "sku_revision_id": str(UUID(int=index + 1000)),
+                            }
+                        },
+                    ]
+                }
             )
         if partial and start:
             results.pop()
@@ -43,11 +59,25 @@ def test_dense_batches_preserve_row_order_and_scope(
     rows = [{"rowId": str(i), "rawName": f"Demo {i}"} for i in range(65)]
     rows.insert(1, {"rowId": "blank"})
     result, degraded = query_qdrant_ranks(
-        tenant_id="synthetic", rows=rows, simulate_outage=False
+        tenant_id="synthetic",
+        generation_id="g1",
+        collection_name="current_collection",
+        rows=rows,
+        simulate_outage=False,
     )
     assert degraded is partial
-    assert result == ({} if partial else {str(i): {f"s{i}": 2} for i in range(65)})
-    assert sizes == ([32, 32] if partial else [32, 32, 1])
+    assert result == (
+        {}
+        if partial
+        else {
+            str(i): tuple(
+                {str(UUID(int=2 * i + b + 1)): (1, str(UUID(int=2 * i + b + 1000)))}
+                for b in range(2)
+            )
+            for i in range(65)
+        }
+    )
+    assert sizes == ([64, 64] if partial else [64, 64, 2])
 
 
 @pytest.mark.parametrize(
@@ -68,12 +98,16 @@ def test_missing_alias_or_invalid_payload_degrades(
 
     def post(self: httpx.Client, url: str, *, json: Any) -> httpx.Response:
         return httpx.Response(
-            status, json={"result": [[hit]]}, request=httpx.Request("POST", url)
+            status,
+            json={"result": [{"points": [hit]}, {"points": []}]},
+            request=httpx.Request("POST", url),
         )
 
     monkeypatch.setattr(httpx.Client, "post", post)
     assert query_qdrant_ranks(
         tenant_id="synthetic",
+        generation_id="g1",
+        collection_name="current_collection",
         rows=[{"rowId": "row", "rawName": "Demo"}],
         simulate_outage=False,
     ) == ({}, True)

@@ -21,7 +21,8 @@ from datasets.generator import encode
 from datasets.generator.groups import components, independent_counts
 from evaluation.scripts.ablation_report import METHODS as VARIANTS
 from evaluation.scripts.ablation_report import write_report
-from evaluation.scripts.run_eval import ROOT, exact_predictions
+from evaluation.scripts.comparison_inputs import parse_text_row, verified_code_index
+from evaluation.scripts.run_eval import ROOT
 from scripts.ci.component_proof import bootstrap_lower
 from scripts.ci.release_gate import clopper_pearson_one_sided_lcb
 
@@ -31,6 +32,10 @@ PINS = ROOT / "datasets/manifests/local-comparison.json"
 
 def sha(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
+
+
+def source_fingerprint(root: Path, files: tuple[str, ...]) -> str:
+    return sha(encode({file: sha((root / file).read_bytes()) for file in files}))
 
 
 def load_corpus(root: Path) -> tuple[dict, dict]:
@@ -77,11 +82,22 @@ def sku_fields(row: dict) -> dict:
 class RetrievalIndex:
     def __init__(self, rows: list[dict], engine):
         self.engine = engine
-        self.skus = {row["sku_id"]: sku_fields(row) for row in rows if row["active"]}
+        self.skus = {
+            row["sku_id"]: sku_fields(row)
+            for row in sorted(rows, key=lambda row: row["sku_id"])
+            if row["active"]
+        }
         self.text = {key: engine.sku_search_text(row) for key, row in self.skus.items()}
-        self.folded_text = {
-            key: engine.fold_vietnamese_for_retrieval(description)
-            for key, description in self.text.items()
+        self.fuzzy_targets = {
+            key: " ".join(
+                engine.tokenize_for_bm25(
+                    " ".join(
+                        [row["brand"] or ""]
+                        + [f"{c['amount']}{c['unit']}" for c in row["components"] or []]
+                    )
+                )
+            )
+            for key, row in self.skus.items()
         }
         self.terms = defaultdict(list)
         self.dimensions = defaultdict(list)
@@ -116,11 +132,10 @@ class RetrievalIndex:
             if query_weight:
                 for key, document_weight in self.dimensions.get(index, ()):
                     dense[key] += query_weight * document_weight
-        folded = self.engine.fold_vietnamese_for_retrieval
         fuzzy_hits = process.extract(
-            folded(description),
-            self.folded_text,
-            scorer=fuzz.WRatio,
+            " ".join(terms),
+            self.fuzzy_targets,
+            scorer=fuzz.token_sort_ratio,
             limit=30,
             score_cutoff=35,
         )
@@ -142,13 +157,11 @@ class RetrievalIndex:
             ],
         )
 
-    def compare(self, row: dict, exact: str | None, top_k: int, evaluate_gates) -> dict:
-        query = " ".join(
-            str(row[field])
-            for field in ("description", "brand", "manufacturer")
-            if row.get(field)
-        )
-        fuzzy, bm25, dense = self.rank(query)
+    def compare(
+        self, parsed: dict, exact: str | None, top_k: int, evaluate_gates
+    ) -> tuple[dict, list[str]]:
+        query = parsed.get("rawName") or ""
+        fuzzy, bm25, dense = self.rank(query) if query else ([], [], [])
         fused = defaultdict(float)
         for variant in (fuzzy, bm25, dense):
             for rank, key in enumerate(variant, start=1):
@@ -161,13 +174,19 @@ class RetrievalIndex:
             for key in fused
         }
         rerank = sorted(scores, key=lambda key: (-scores[key], key))
-        observed = {**sku_fields(row), "evidenceSupported": True}
+        verified = (
+            [exact]
+            if exact is not None
+            and exact in self.skus
+            and self.passes_gates(parsed, exact, True, evaluate_gates)
+            else []
+        )
         gated = [
             key
             for key in rerank
-            if evaluate_gates(observed, self.skus[key])["allPassed"]
+            if key in verified
+            or (key != exact and self.passes_gates(parsed, key, False, evaluate_gates))
         ]
-        verified = [exact] if exact is not None else []
         return {
             "exact_only": verified,
             "fuzzy_only": fuzzy[:top_k],
@@ -179,7 +198,22 @@ class RetrievalIndex:
             "calibrated_policy": (verified + [key for key in gated if key != exact])[
                 :top_k
             ],
-        }
+        }, rerank
+
+    def passes_gates(
+        self, parsed: dict, key: str, verified: bool, evaluate_gates
+    ) -> bool:
+        candidate = self.skus[key]
+        if verified:
+            candidate = {
+                **candidate,
+                "verifiedIdentifiers": [parsed["supplierSku"]],
+                "mappingVerified": True,
+            }
+        observed = self.engine.build_observed_for_candidate(
+            parsed, candidate, exact_id_match=verified
+        )
+        return evaluate_gates(observed, candidate)["allPassed"]
 
 
 def metrics(records: list[dict]) -> dict:
@@ -202,6 +236,17 @@ def metrics(records: list[dict]) -> dict:
     }
 
 
+def sliced_metrics(rows: list[dict]) -> dict:
+    slices = defaultdict(list)
+    for row in rows:
+        for axis in ("case_type", "language", "noise"):
+            slices[f"{axis}:{row[axis]}"].append(row)
+    return {
+        "overall": metrics(rows),
+        "slices": {name: metrics(items) for name, items in sorted(slices.items())},
+    }
+
+
 def run(corpus: Path, output: Path) -> dict:
     if (
         os.getenv("MODEL_MODE", "stub") != "stub"
@@ -215,11 +260,13 @@ def run(corpus: Path, output: Path) -> dict:
     from pharmamatch.matching import engine
     from pharmamatch.matching.gates import evaluate_gates_from_dict
 
-    config = json.loads(CONFIG.read_bytes())
+    config_raw = CONFIG.read_bytes()
+    config = json.loads(config_raw)
     expected = {
         "suite": "matching-comparison",
         "profile": "development",
         "split": "test",
+        "input_mode": "text-only-csv",
         "model_mode": "stub",
         "calibrated_auto_enabled": False,
         "release_eligible": False,
@@ -228,6 +275,21 @@ def run(corpus: Path, output: Path) -> dict:
     }
     if config != expected or type(config["top_k"]) is not int:
         raise ValueError("unexpected comparison configuration")
+    runtime_sha256 = source_fingerprint(
+        sources,
+        (
+            "pharmamatch/contracts/document_ir.py",
+            "pharmamatch/matching/engine.py",
+            "pharmamatch/matching/observations.py",
+            "pharmamatch/parsers/money_and_fields.py",
+            "pharmamatch/parsers/spreadsheet.py",
+        ),
+    )
+    gates_sha256 = sha((sources / "pharmamatch/matching/gates.py").read_bytes())
+    runner_sha256 = source_fingerprint(
+        Path(__file__).parent,
+        ("ablation_report.py", "comparison.py", "comparison_inputs.py"),
+    )
     pins, tables = load_corpus(corpus)
     membership = tables["membership.jsonl"]
     groups = components(membership)
@@ -241,19 +303,52 @@ def run(corpus: Path, output: Path) -> dict:
         or len(by_row) != len(labels)
     ):
         raise ValueError("inconsistent test population")
-    exact = exact_predictions(inputs, tables["catalog.jsonl"], tables["mappings.jsonl"])
+    codes = verified_code_index(
+        tables["mappings.jsonl"], engine.normalize_identity_text
+    )
     index = RetrievalIndex(tables["catalog.jsonl"], engine)
     all_rows = defaultdict(list)
+    oracle_rows = []
+    exact = {}
     timings = []
     for item in inputs:
         row_id = item["row_id"]
         label = by_row[row_id]
         expected = label["expected_sku_id"]
         start = time.perf_counter_ns()
-        predictions = index.compare(
-            item, exact[row_id], config["top_k"], evaluate_gates_from_dict
+        parsed = parse_text_row(item["description"], item["supplier_code"])
+        code = engine.normalize_identity_text(parsed.get("supplierSku"))
+        predictions, reranked = index.compare(
+            parsed,
+            codes.get((item["supplier_id"], code)),
+            config["top_k"],
+            evaluate_gates_from_dict,
         )
         timings.append(time.perf_counter_ns() - start)
+        exact[row_id] = next(iter(predictions["exact_only"]), None)
+        observed = {**sku_fields(item), "evidenceSupported": True}
+        oracle = [
+            key
+            for key in reranked
+            if evaluate_gates_from_dict(observed, index.skus[key])["allPassed"]
+        ][: config["top_k"]]
+        case = {
+            "row_id": row_id,
+            "component_id": groups[row_id],
+            "expected": expected,
+            "auto_eligible": label["auto_eligible"],
+            "case_type": label["case_type"],
+            "language": label["language"],
+            "noise": label["noise"],
+        }
+        oracle_rows.append(
+            {
+                **case,
+                "candidates": oracle,
+                "rank": oracle.index(expected) + 1 if expected in oracle else None,
+                "decision_path": "ABSTAIN",
+            }
+        )
         for variant, candidates in predictions.items():
             auto = (
                 exact[row_id]
@@ -263,14 +358,8 @@ def run(corpus: Path, output: Path) -> dict:
             rank = candidates.index(expected) + 1 if expected in candidates else None
             all_rows[variant].append(
                 {
-                    "row_id": row_id,
-                    "component_id": groups[row_id],
-                    "expected": expected,
-                    "auto_eligible": label["auto_eligible"],
+                    **case,
                     "rank": rank,
-                    "case_type": label["case_type"],
-                    "language": label["language"],
-                    "noise": label["noise"],
                     "candidates": candidates,
                     "auto_sku": auto,
                     "decision_path": "VERIFIED_IDENTIFIER"
@@ -294,14 +383,7 @@ def run(corpus: Path, output: Path) -> dict:
     output.mkdir(parents=True, exist_ok=False)
     reports = {}
     for variant, rows in all_rows.items():
-        slices = defaultdict(list)
-        for row in rows:
-            for axis in ("case_type", "language", "noise"):
-                slices[f"{axis}:{row[axis]}"].append(row)
-        reports[variant] = {
-            "overall": metrics(rows),
-            "slices": {name: metrics(items) for name, items in sorted(slices.items())},
-        }
+        reports[variant] = sliced_metrics(rows)
         (output / (variant + ".jsonl")).write_bytes(
             b"".join(encode(row) for row in rows)
         )
@@ -311,15 +393,13 @@ def run(corpus: Path, output: Path) -> dict:
         **config,
         "dataset_sha256": pins["dataset_sha256"],
         "test_files": pins["files"],
-        "config_sha256": sha(CONFIG.read_bytes()),
-        "runner_sha256": sha(Path(__file__).read_bytes()),
+        "config_sha256": sha(config_raw),
+        "runner_sha256": runner_sha256,
         "commit_sha": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
         ).strip(),
-        "runtime_sha256": sha(
-            (sources / "pharmamatch/matching/engine.py").read_bytes()
-        ),
-        "gates_sha256": sha((sources / "pharmamatch/matching/gates.py").read_bytes()),
+        "runtime_sha256": runtime_sha256,
+        "gates_sha256": gates_sha256,
         "data_lock_sha256": sha((ROOT / "data/uv.lock").read_bytes()),
         "model": engine.MATCH_MODEL_VERSION,
         "host": platform.system(),
@@ -353,7 +433,7 @@ def run(corpus: Path, output: Path) -> dict:
         "safety_verdict": "PASS" if verified and not errors and not missed else "FAIL",
     }
     (output / "manifest.json").write_bytes(encode(result))
-    write_report(output, result, all_rows)
+    write_report(output, result, all_rows, oracle=sliced_metrics(oracle_rows))
     return result
 
 

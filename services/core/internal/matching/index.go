@@ -27,7 +27,7 @@ const (
 	StageCatalogIndexRebuild = "CATALOG_INDEX_REBUILD"
 	QueueIndex               = "index"
 	DefaultEmbeddingModel    = "BAAI/bge-m3"
-	DefaultSparseModel       = "bm25-vi-en-v1"
+	DefaultSparseModel       = "bm25-vi-en-v2-qdrant-idf"
 	DefaultRerankerModel     = "BAAI/bge-reranker-v2-m3"
 )
 
@@ -50,25 +50,30 @@ type IndexRebuildInput struct {
 	Reason string `json:"reason"`
 }
 
+type CatalogIndexComponent struct {
+	identity.Component
+	IngredientNames []string `json:"ingredientNames,omitempty"`
+}
+
 type CatalogIndexSkuItem struct {
-	SkuID                     string               `json:"skuId"`
-	SkuRevisionID             string               `json:"skuRevisionId"`
-	SkuRevisionNo             int64                `json:"skuRevisionNo"`
-	SkuCode                   string               `json:"skuCode"`
-	Brand                     string               `json:"brand"`
-	GenericName               string               `json:"genericName"`
-	DosageForm                string               `json:"dosageForm"`
-	Route                     string               `json:"route"`
-	ReleaseType               string               `json:"releaseType"`
-	ManufacturerCode          string               `json:"manufacturerCode"`
-	PackOrderUnit             string               `json:"packOrderUnit"`
-	PackBaseUnit              string               `json:"packBaseUnit"`
-	PackBaseUnitsPerOrderPack int64                `json:"packBaseUnitsPerOrderPack"`
-	Status                    string               `json:"status"`
-	IdentitySignature         string               `json:"identitySignature"`
-	Components                []identity.Component `json:"components"`
-	VerifiedIdentifiers       []string             `json:"verifiedIdentifiers"`
-	VerifiedAliases           []string             `json:"verifiedAliases"`
+	SkuID                     string                  `json:"skuId"`
+	SkuRevisionID             string                  `json:"skuRevisionId"`
+	SkuRevisionNo             int64                   `json:"skuRevisionNo"`
+	SkuCode                   string                  `json:"skuCode"`
+	Brand                     string                  `json:"brand"`
+	GenericName               string                  `json:"genericName"`
+	DosageForm                string                  `json:"dosageForm"`
+	Route                     string                  `json:"route"`
+	ReleaseType               string                  `json:"releaseType"`
+	ManufacturerCode          string                  `json:"manufacturerCode"`
+	PackOrderUnit             string                  `json:"packOrderUnit"`
+	PackBaseUnit              string                  `json:"packBaseUnit"`
+	PackBaseUnitsPerOrderPack int64                   `json:"packBaseUnitsPerOrderPack"`
+	Status                    string                  `json:"status"`
+	IdentitySignature         string                  `json:"identitySignature"`
+	Components                []CatalogIndexComponent `json:"components"`
+	VerifiedIdentifiers       []string                `json:"verifiedIdentifiers"`
+	VerifiedAliases           []string                `json:"verifiedAliases"`
 }
 
 type CatalogIndexSnapshotView struct {
@@ -183,11 +188,7 @@ func rebuildCatalogIndex(ctx context.Context, tx *db.TenantTx, req command.Reque
 		return command.Result{}, err
 	}
 	genID := uuid.NewString()
-	shortTenant := strings.ReplaceAll(tx.ID(), "-", "")
-	if len(shortTenant) > 12 {
-		shortTenant = shortTenant[:12]
-	}
-	collectionName := fmt.Sprintf("pm_catalog_v1_%s_gen_%d", shortTenant, nextGenNo)
+	collectionName := catalogCollectionPrefix(genID) + "pending"
 	_, err = tx.Queries().InsertCatalogIndexGeneration(ctx, q.InsertCatalogIndexGenerationParams{
 		ID:             genID,
 		TenantID:       tx.ID(),
@@ -264,39 +265,54 @@ func GetCatalogIndexSnapshot(ctx context.Context, tx *db.TenantTx, limit int32, 
 	if err != nil {
 		return CatalogIndexSnapshotView{}, err
 	}
+	items, err := hydrateCatalogIndexItems(ctx, tx, skus)
+	if err != nil {
+		return CatalogIndexSnapshotView{}, err
+	}
+	return CatalogIndexSnapshotView{
+		TenantID:         tx.ID(),
+		ActiveSkuCount:   int32(counts.ActiveCount),
+		ArchivedSkuCount: int32(counts.ArchivedCount),
+		Checksum:         counts.Checksum,
+		WatermarkAt:      time.Now().UTC().Format(time.RFC3339),
+		Items:            items,
+	}, nil
+}
+
+func hydrateCatalogIndexItems(ctx context.Context, tx *db.TenantTx, skus []q.ListCatalogSnapshotSkusRow) ([]CatalogIndexSkuItem, error) {
 	revIDs := make([]string, 0, len(skus))
 	skuIDs := make([]string, 0, len(skus))
 	for _, s := range skus {
 		revIDs = append(revIDs, s.SkuRevisionID)
 		skuIDs = append(skuIDs, s.SkuID)
 	}
-	compsByRev := map[string][]identity.Component{}
+	compsByRev := map[string][]CatalogIndexComponent{}
 	idsBySku := map[string][]string{}
 	aliasesBySku := map[string][]string{}
 	if len(revIDs) > 0 {
 		compRows, cerr := tx.Queries().ListSkuComponentsForRevisions(ctx, revIDs)
 		if cerr != nil {
-			return CatalogIndexSnapshotView{}, cerr
+			return nil, cerr
 		}
 		for _, c := range compRows {
-			compsByRev[c.RevisionID] = append(compsByRev[c.RevisionID], identity.Component{
+			compsByRev[c.RevisionID] = append(compsByRev[c.RevisionID], CatalogIndexComponent{IngredientNames: c.IngredientNames, Component: identity.Component{
 				IngredientCode:    c.IngredientCode,
 				Amount:            c.Amount,
 				Unit:              c.Unit,
 				DenominatorAmount: c.DenominatorAmount,
 				DenominatorUnit:   c.DenominatorUnit,
-			})
+			}})
 		}
 		idRows, ierr := tx.Queries().ListVerifiedIdentifiersForSkus(ctx, skuIDs)
 		if ierr != nil {
-			return CatalogIndexSnapshotView{}, ierr
+			return nil, ierr
 		}
 		for _, r := range idRows {
 			idsBySku[r.SkuID] = append(idsBySku[r.SkuID], r.Value)
 		}
 		aliasRows, aerr := tx.Queries().ListVerifiedAliasesForSkus(ctx, skuIDs)
 		if aerr != nil {
-			return CatalogIndexSnapshotView{}, aerr
+			return nil, aerr
 		}
 		for _, a := range aliasRows {
 			aliasesBySku[a.SkuID] = append(aliasesBySku[a.SkuID], a.RawAlias)
@@ -306,7 +322,7 @@ func GetCatalogIndexSnapshot(ctx context.Context, tx *db.TenantTx, limit int32, 
 	for _, s := range skus {
 		comps := compsByRev[s.SkuRevisionID]
 		if comps == nil {
-			comps = []identity.Component{}
+			comps = []CatalogIndexComponent{}
 		}
 		vids := idsBySku[s.SkuID]
 		if vids == nil {
@@ -337,20 +353,16 @@ func GetCatalogIndexSnapshot(ctx context.Context, tx *db.TenantTx, limit int32, 
 			VerifiedAliases:           aliases,
 		})
 	}
-	return CatalogIndexSnapshotView{
-		TenantID:         tx.ID(),
-		ActiveSkuCount:   int32(counts.ActiveCount),
-		ArchivedSkuCount: int32(counts.ArchivedCount),
-		Checksum:         counts.Checksum,
-		WatermarkAt:      time.Now().UTC().Format(time.RFC3339),
-		Items:            items,
-	}, nil
+	return items, nil
 }
 
 func PromoteCatalogIndexGeneration(ctx context.Context, tx *db.TenantTx, genID, requestID, traceparent string, in IndexGenerationPromoteInput) (IndexGenerationPromotedView, int64, []events.Event, *command.Failure) {
 	in.WorkerID = strings.TrimSpace(in.WorkerID)
-	if uuid.Validate(in.TenantID) != nil || in.TenantID != tx.ID() || uuid.Validate(in.JobID) != nil || in.WorkerID == "" || in.FenceToken < 1 || strings.TrimSpace(in.CollectionName) == "" || len(in.Checksum) != 64 {
+	if uuid.Validate(in.TenantID) != nil || in.TenantID != tx.ID() || uuid.Validate(in.JobID) != nil || in.WorkerID == "" || in.FenceToken < 1 || in.CollectionName != catalogCollectionName(genID, in.FenceToken) || len(in.Checksum) != 64 {
 		return IndexGenerationPromotedView{}, 0, nil, command.Problem("INVALID", 422)
+	}
+	if err := lockCatalogProjection(ctx, tx); err != nil {
+		return IndexGenerationPromotedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
 	curJob, err := tx.Queries().LockJobWithClock(ctx, in.JobID)
 	if err != nil {
@@ -372,19 +384,28 @@ func PromoteCatalogIndexGeneration(ctx context.Context, tx *db.TenantTx, genID, 
 		}
 		return IndexGenerationPromotedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
+	if gen.Status == "ACTIVE" || gen.Status == "SUPERSEDED" {
+		return IndexGenerationPromotedView{}, 0, nil, command.Problem("CONFLICT", 409)
+	}
 	var prevActiveCol *string
-	if prev, perr := tx.Queries().GetActiveCatalogIndexGeneration(ctx); perr == nil && prev.ID != genID {
+	prev, prevErr := tx.Queries().GetActiveCatalogIndexGeneration(ctx)
+	if prevErr == nil {
 		col := prev.CollectionName
 		prevActiveCol = &col
+	} else if !errors.Is(prevErr, pgx.ErrNoRows) {
+		return IndexGenerationPromotedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
+	superseded := prevErr == nil && prev.GenerationNo > gen.GenerationNo
 	counts, err := tx.Queries().CatalogSnapshotSummary(ctx)
 	if err != nil {
 		return IndexGenerationPromotedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
 	countMismatch := in.IndexedCount != in.ExpectedActiveCount || int64(in.IndexedCount) != counts.ActiveCount
-	if countMismatch || in.Checksum != counts.Checksum {
+	if superseded || countMismatch || in.Checksum != counts.Checksum {
 		code, reason := "INDEX_CHECKSUM_MISMATCH", "Active catalog changed during indexing"
-		if countMismatch {
+		if superseded {
+			code, reason = "INDEX_GENERATION_SUPERSEDED", "A newer catalog generation is already active"
+		} else if countMismatch {
 			code = "INDEX_COUNT_MISMATCH"
 			reason = fmt.Sprintf("INDEX_COUNT_MISMATCH: indexed=%d expected=%d active=%d", in.IndexedCount, in.ExpectedActiveCount, counts.ActiveCount)
 		}
@@ -443,6 +464,7 @@ func PromoteCatalogIndexGeneration(ctx context.Context, tx *db.TenantTx, genID, 
 		EmbeddingModel: embModel,
 		SparseModel:    sparseModel,
 		RerankerModel:  rerankModel,
+		CollectionName: in.CollectionName,
 		ID:             gen.ID,
 	})
 	if err != nil {

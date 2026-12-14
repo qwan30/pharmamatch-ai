@@ -33,7 +33,7 @@ type gateVector struct {
 	} `json:"expected"`
 }
 
-func TestVerifyAllGatesParity221Vectors(t *testing.T) {
+func TestVerifyAllGatesParity(t *testing.T) {
 	path := filepath.Join("..", "..", "..", "..", "contracts", "identity-rules", "gate-test-vectors.jsonl")
 	f, err := os.Open(path)
 	if err != nil {
@@ -75,8 +75,8 @@ func TestVerifyAllGatesParity221Vectors(t *testing.T) {
 	if err := sc.Err(); err != nil {
 		t.Fatalf("scan error: %v", err)
 	}
-	if count < 200 {
-		t.Fatalf("expected >= 200 vectors, got %d", count)
+	if count < 260 {
+		t.Fatalf("expected >= 260 vectors, got %d", count)
 	}
 	t.Logf("Verified %d/%d cross-language G01-G11 parity vectors", count, count)
 }

@@ -37,8 +37,8 @@
     },
     {
       "role": "sparse_bm25",
-      "name": "bm25-vi-en-v1",
-      "pinned_version": "1.0.0",
+      "name": "bm25-vi-en-v2-qdrant-idf",
+      "pinned_version": "2.0.0",
       "license": "internal-synthetic",
       "mode": "stub",
       "sha256": "stub-no-weights-required"

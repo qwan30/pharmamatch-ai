@@ -402,10 +402,32 @@ class DocumentMatchRecorded(TypedDict):
 
 class CatalogIndexComponent(TypedDict):
     ingredientCode: str
+    ingredientNames: NotRequired[list[str]]
     amount: str
     unit: str
     denominatorAmount: str
     denominatorUnit: str
+
+
+class MatchCandidateLookupInput(TypedDict):
+    workerId: str
+    fenceToken: int
+    rowOffset: NotRequired[int]
+    skuIds: NotRequired[list[str]]
+
+
+class MatchCandidateLookupRow(TypedDict):
+    rowId: str
+    exactSkuId: str | None
+    exactConflict: bool
+    fuzzySkuIds: list[str]
+
+
+class MatchCandidateLookup(TypedDict):
+    activeGenerationId: str | None
+    collectionName: str | None
+    rows: list[MatchCandidateLookupRow]
+    items: list[CatalogIndexSkuItem]
 
 
 class CatalogIndexSkuItem(TypedDict):
@@ -760,6 +782,28 @@ class Client:
         request = Request(
             url,
             method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def resolveMatchCandidates(
+        self,
+        jobId: str,
+        body: MatchCandidateLookupInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/internal/v1/jobs/{jobId}/match-candidates".replace(
+            "{jobId}", quote(jobId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
             data=data,
             headers={"Content-Type": "application/json", **(headers or {})},
         )

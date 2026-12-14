@@ -10,6 +10,8 @@ make eval-report RUN_ID=<directory-name-from-the-comparison>
 
 Set `PM_VERIFY_COMPARISON` to the resulting `artifacts/eval/comparison/<run-id>/manifest.json` before `make test-e2e`. The registrar checks all 16 files in the checksum index before signing in. Those checksums detect changes to a local run. They carry no independent approval. A comparison can have no observed safety failures and still be ineligible because its data has already been used in development. Read the group counts next to the confidence bounds.
 
+The main comparison passes the description and supplier code through the runtime CSV row parser. Supplier scope limits verified code lookup. The report includes a separate **Oracle-Structured Gates** diagnostic that uses the structured input fields on the same reranked candidates. Its results are in `metrics.json` and `per_slice.csv`. The CSV comparison measures row-text extraction and matching on synthetic data. AT-38 remains pending frozen evaluation.
+
 ## Public layout check
 
 `make eval-public-layouts` downloads only pinned synthetic inputs and caches them locally. The source is [Hyperbots, Synthetic Varied Templates](https://huggingface.co/datasets/hyperbots-inc/synthetic-varied-templates/tree/a69449e18a4e6b542c810fa189ddca66885bb612), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The test uses the supplied clean and degraded variants of 30 quote, invoice and purchase order layouts. It checks whether the stub abstains safely on image-only inputs. It cannot establish OCR accuracy, catalog matching accuracy or independent human review. Keep this observed corpus out of the holdout.

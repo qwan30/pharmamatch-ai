@@ -114,30 +114,31 @@ func validateEvaluation(raw string, run q.GetEvalRunRow) error {
 		return mismatch
 	}
 	var manifest struct {
-		Dataset  string                 `json:"dataset_sha256"`
-		Config   string                 `json:"config_sha256"`
-		Commit   string                 `json:"commit_sha"`
-		Profile  string                 `json:"profile"`
-		Suite    string                 `json:"suite"`
-		Split    string                 `json:"split"`
-		Model    string                 `json:"model"`
-		Host     string                 `json:"host"`
-		Runner   string                 `json:"runner_sha256"`
-		Runtime  string                 `json:"runtime_sha256"`
-		Gates    string                 `json:"gates_sha256"`
-		Lock     string                 `json:"data_lock_sha256"`
-		Provider *int                   `json:"provider_calls"`
-		Tokens   *int                   `json:"tokens"`
-		TopK     int                    `json:"top_k"`
-		Latency  metrics                `json:"compute_latency_ms"`
-		Files    map[string]string      `json:"test_files"`
-		Paths    map[string]metrics     `json:"decision_paths"`
-		Mode     string                 `json:"model_mode"`
-		Eligible *bool                  `json:"release_eligible"`
-		Auto     *bool                  `json:"calibrated_auto_enabled"`
-		Gate     string                 `json:"candidate_gate"`
-		Safety   string                 `json:"safety_verdict"`
-		Variants map[string]evalVariant `json:"variants"`
+		Dataset   string                 `json:"dataset_sha256"`
+		Config    string                 `json:"config_sha256"`
+		Commit    string                 `json:"commit_sha"`
+		Profile   string                 `json:"profile"`
+		Suite     string                 `json:"suite"`
+		Split     string                 `json:"split"`
+		Model     string                 `json:"model"`
+		Host      string                 `json:"host"`
+		Runner    string                 `json:"runner_sha256"`
+		Runtime   string                 `json:"runtime_sha256"`
+		Gates     string                 `json:"gates_sha256"`
+		Lock      string                 `json:"data_lock_sha256"`
+		Provider  *int                   `json:"provider_calls"`
+		Tokens    *int                   `json:"tokens"`
+		TopK      int                    `json:"top_k"`
+		Latency   metrics                `json:"compute_latency_ms"`
+		Files     map[string]string      `json:"test_files"`
+		Paths     map[string]metrics     `json:"decision_paths"`
+		Mode      string                 `json:"model_mode"`
+		InputMode json.RawMessage        `json:"input_mode"`
+		Eligible  *bool                  `json:"release_eligible"`
+		Auto      *bool                  `json:"calibrated_auto_enabled"`
+		Gate      string                 `json:"candidate_gate"`
+		Safety    string                 `json:"safety_verdict"`
+		Variants  map[string]evalVariant `json:"variants"`
 	}
 	invalid := command.Problem("INVALID_EVAL_MANIFEST", 422)
 	if jsonstrict.Unmarshal([]byte(raw), &manifest, jsonstrict.RejectUnknownMembers(true)) != nil {
@@ -151,6 +152,12 @@ func validateEvaluation(raw string, run q.GetEvalRunRow) error {
 	}
 	if manifest.Model == "" || len(manifest.Model) > 150 || manifest.TopK != 10 || manifest.Provider == nil || *manifest.Provider != 0 || manifest.Tokens == nil || *manifest.Tokens != 0 {
 		return invalid
+	}
+	if len(manifest.InputMode) > 0 {
+		var inputMode string
+		if json.Unmarshal(manifest.InputMode, &inputMode) != nil || inputMode != "text-only-csv" {
+			return invalid
+		}
 	}
 	for _, pin := range []string{manifest.Runner, manifest.Runtime, manifest.Gates, manifest.Lock} {
 		if !shaPattern.MatchString(pin) {

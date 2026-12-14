@@ -45,11 +45,12 @@ SET status = 'ACTIVE',
     embedding_model = $4,
     sparse_model = $5,
     reranker_model = $6,
+    collection_name = $7,
     failure_reason = NULL,
     activated_at = clock_timestamp(),
     updated_at = clock_timestamp(),
     version = version + 1
-WHERE id = $7
+WHERE id = $8
 RETURNING id, generation_no, collection_name, status, expected_count, indexed_count, checksum, activated_at, version;
 
 -- name: FailCatalogIndexGeneration :one
@@ -105,15 +106,32 @@ ORDER BY p.id ASC
 LIMIT sqlc.arg(page_size)::int;
 
 -- name: ListSkuComponentsForRevisions :many
+WITH labels AS (
+ SELECT i.tenant_id, i.id, upper(btrim(regexp_replace(normalize(label, NFKC), '[[:space:]]+', ' ', 'g'))) AS label
+ FROM ingredients i
+ CROSS JOIN LATERAL unnest(ARRAY[i.code, i.canonical_name] || i.aliases) AS l(label)
+ WHERE btrim(label) <> ''
+), unique_labels AS (
+ SELECT tenant_id, label, min(id::text)::uuid AS ingredient_id
+ FROM labels
+ GROUP BY tenant_id, label
+ HAVING count(DISTINCT id) = 1
+), by_ingredient AS (
+ SELECT tenant_id, ingredient_id, array_agg(label ORDER BY label) AS names
+ FROM unique_labels
+ GROUP BY tenant_id, ingredient_id
+)
 SELECT
  c.revision_id,
  i.code AS ingredient_code,
  c.amount::text AS amount,
  c.unit,
  c.denominator_amount::text AS denominator_amount,
- c.denominator_unit
+ c.denominator_unit,
+ COALESCE(n.names, '{}'::text[])::text[] AS ingredient_names
 FROM sku_components c
 JOIN ingredients i ON i.tenant_id = c.tenant_id AND i.id = c.ingredient_id
+LEFT JOIN by_ingredient n ON n.tenant_id = c.tenant_id AND n.ingredient_id = c.ingredient_id
 WHERE c.revision_id = ANY(sqlc.arg(revision_ids)::uuid[])
 ORDER BY c.revision_id, c.ordinal ASC;
 
@@ -123,9 +141,15 @@ WHERE sku_id = ANY(sqlc.arg(sku_ids)::uuid[])
   AND verified = true
   AND revoked_at IS NULL
 UNION
-SELECT sku_id, supplier_sku_code AS value FROM supplier_sku_mappings
-WHERE sku_id = ANY(sqlc.arg(sku_ids)::uuid[])
-  AND status = 'VERIFIED'
+SELECT sm.sku_id, sm.supplier_sku_code AS value
+FROM supplier_sku_mappings sm
+JOIN product_skus p ON p.tenant_id = sm.tenant_id AND p.id = sm.sku_id
+JOIN sku_revisions r ON r.tenant_id = p.tenant_id AND r.id = p.current_revision_id
+WHERE sm.sku_id = ANY(sqlc.arg(sku_ids)::uuid[])
+  AND sm.status = 'VERIFIED'
+  AND p.status = 'ACTIVE'
+  AND p.current_revision_id = sm.sku_revision_id
+  AND r.identity_signature = sm.identity_signature
 ORDER BY sku_id, value;
 
 -- name: ListVerifiedAliasesForSkus :many
@@ -178,7 +202,7 @@ SELECT
  v.issues
 FROM extracted_rows r
 JOIN row_revisions v ON v.tenant_id = r.tenant_id AND v.row_id = r.id AND v.revision_no = r.current_revision_no
-WHERE r.id = $1 AND v.id = $2;
+WHERE r.id = $1 AND v.id = $2 AND r.document_id = sqlc.arg(document_id)::uuid;
 
 -- name: ClearCurrentMatchRuns :exec
 UPDATE match_runs SET is_current = false WHERE document_id = $1 AND is_current = true;

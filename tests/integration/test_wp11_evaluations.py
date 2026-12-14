@@ -128,6 +128,8 @@ def test_admin_only_pinned_eval_result_is_immutable_and_scoped() -> None:
         {"safety_verdict": "PASS"},
         {"decision_paths": {}},
         {"runner_sha256": "invalid"},
+        {"input_mode": "oracle-structured"},
+        {"input_mode": None},
         {"Release_Eligible": True},
     ):
         malformed = json.dumps({**manifest, **changes})
@@ -183,6 +185,24 @@ def test_admin_only_pinned_eval_result_is_immutable_and_scoped() -> None:
     detail = api_request("GET", path, token=admin, tenant=TENANT_A)[2]["data"]
     assert detail["state"] == "RECORDED" and detail["version"] == 2
     assert detail["manifest"] == manifest
+
+    prior_manifest = dict(manifest)
+    prior_manifest.pop("input_mode")
+    historical = json.dumps(prior_manifest)
+    prior_run = api_request(
+        "POST",
+        RUNS,
+        token=admin,
+        tenant=TENANT_A,
+        body=pins(historical.encode()),
+        expected_status=202,
+    )[2]["data"]
+    api_request(
+        "POST",
+        RESULTS,
+        token=token,
+        body={**body, "runId": prior_run["id"], "manifest": historical},
+    )
     assert all(
         "manifest" not in item
         for item in api_request("GET", RUNS, token=admin, tenant=TENANT_A)[2]["data"]

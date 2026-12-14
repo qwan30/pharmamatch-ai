@@ -8,19 +8,16 @@ import uuid
 from typing import Any, cast
 
 import httpx
+from celery.exceptions import SoftTimeLimitExceeded  # pyright: ignore[reportMissingTypeStubs]
 
 from pharmamatch.clients.core_internal import (
     CoreInternalClient,
     CoreInternalError,
-    CoreInternalProtocol,
+    MatchCoreProtocol,
     StaleFenceError,
 )
-from pharmamatch.indexing.qdrant_indexer import QdrantRestClient
-from pharmamatch.matching.engine import (
-    build_dense_vector,
-    match_document_rows,
-    verified_match,
-)
+from pharmamatch.matching.engine import match_document_rows
+from pharmamatch.matching.retrieval import MatchLookup, retrieve_match_rows
 from pharmamatch.observability import observe
 from pharmamatch.workers.base import LeaseHeartbeater
 from pharmamatch.workers.celery_app import celery_app
@@ -37,36 +34,9 @@ def _default_traceparent() -> str:
     return f"00-{secrets.token_hex(16)}-{secrets.token_hex(8)}-01"
 
 
-def query_qdrant_ranks(
-    *,
-    tenant_id: str,
-    rows: list[dict[str, Any]],
-    simulate_outage: bool,
-) -> tuple[dict[str, dict[str, int]], bool]:
-    if simulate_outage:
-        return {}, True
-    if not os.getenv("QDRANT_URL"):
-        return {}, False
-    qdrant = QdrantRestClient()
-    vectors: dict[str, list[float]] = {}
-    for row in rows:
-        query_text = " ".join(
-            str(x) for x in (row.get("brand") or "", row.get("rawName") or "") if x
-        )
-        if not query_text:
-            continue
-        vectors[str(row["rowId"])] = build_dense_vector(query_text)
-    try:
-        return qdrant.search_dense_for_tenant(
-            tenant_id=tenant_id, vectors=vectors
-        ), False
-    except (httpx.HTTPError, OSError, ValueError):
-        return {}, True
-
-
 def execute_match_job(
     *,
-    core: CoreInternalProtocol,
+    core: MatchCoreProtocol,
     job_id: str,
     worker_id: str | None = None,
     request_id: str | None = None,
@@ -115,11 +85,6 @@ def execute_match_job(
     policy_version = str(claim.payload.get("policyVersion") or "policy-v1")
     calibrated_flag = bool(claim.payload.get("calibratedAutoEnabled", False))
     simulate_outage = bool(claim.payload.get("simulateQdrantOutage", False))
-    index_gen = (
-        str(claim.payload["indexGeneration"])
-        if claim.payload.get("indexGeneration")
-        else None
-    )
     raw_rows = claim.payload.get("rows")
     rows: list[dict[str, Any]] = (
         cast(list[dict[str, Any]], raw_rows) if isinstance(raw_rows, list) else []
@@ -155,30 +120,22 @@ def execute_match_job(
         abort_event: threading.Event = heartbeater.abort_event
         try:
             if abort_event.is_set():
-                raise StaleFenceError("Lease lost before snapshot fetch")
-
-            snapshot = core.get_catalog_index_snapshot(
-                tenant_id=tenant_id,
-                request_id=resolved_req,
-                traceparent=active_trace,
-            )
-            if abort_event.is_set():
-                raise StaleFenceError("Lease lost before matching")
+                raise StaleFenceError("Lease lost before match retrieval")
 
             with observe("match", traceparent or active_trace) as match_trace:
                 with observe("retrieve", match_trace):
-                    items: list[dict[str, Any]] = snapshot.get("items") or []
-                    pending = [
-                        row for row in rows if verified_match(row, items) is None
-                    ]
-                    qdrant_ranks, qdrant_down = (
-                        query_qdrant_ranks(
-                            tenant_id=tenant_id,
-                            rows=pending,
-                            simulate_outage=simulate_outage,
-                        )
-                        if pending
-                        else ({}, False)
+                    retrieved, degraded, index_generation = retrieve_match_rows(
+                        MatchLookup(
+                            core,
+                            job_id,
+                            resolved_worker,
+                            claim.fence_token,
+                            resolved_req,
+                            active_trace,
+                        ),
+                        tenant_id=tenant_id,
+                        rows=rows,
+                        simulate_outage=simulate_outage,
                     )
                 with observe("decision", match_trace):
                     report = match_document_rows(
@@ -188,10 +145,10 @@ def execute_match_job(
                         policy_version=policy_version,
                         calibrated_auto_enabled=calibrated_flag,
                         rows=rows,
-                        snapshot=snapshot,
-                        index_generation=index_gen,
-                        simulate_qdrant_outage=qdrant_down,
-                        qdrant_dense_ranks=qdrant_ranks,
+                        snapshot={},
+                        index_generation=index_generation,
+                        simulate_qdrant_outage=degraded,
+                        retrieved_rows=retrieved,
                     )
 
             if abort_event.is_set():
@@ -224,6 +181,7 @@ def execute_match_job(
         except StaleFenceError:
             return {"status": "ABORTED_STALE_FENCE", "jobId": job_id}
         except (
+            SoftTimeLimitExceeded,
             CoreInternalError,
             httpx.HTTPError,
             OSError,
@@ -254,6 +212,8 @@ def execute_match_job(
     queue="match",
     autoretry_for=(),
     max_retries=0,
+    soft_time_limit=150,
+    time_limit=180,
     acks_late=True,
     reject_on_worker_lost=True,
 )
