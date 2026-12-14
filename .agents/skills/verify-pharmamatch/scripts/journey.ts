@@ -239,12 +239,27 @@ export async function journey(out: string, locale: string, headed: boolean, step
       assert.equal(db().manager, "ACTIVE")
       revoked = false
       await button(admin, t("Audit", "Nhật ký")).click()
-      await admin.locator("summary").filter({ hasText: "revokeMember" }).first().waitFor()
+      const events = admin.getByRole("table", { name: t("Audit events", "Sự kiện kiểm toán") })
+      const revocation = (audit.revoked as typeof before).events.at(-1)
+      assert.equal(revocation.action, "revokeMember")
+      const revokedRow = events.getByRole("row").filter({ hasText: revocation.request_id })
+      await expect(revokedRow).toContainText("revokeMember")
+      await expect(revokedRow).toContainText("10000000-0000-4000-8000-000000000003")
+      const next = button(admin, t("Next", "Tiếp"))
+      if (await next.isVisible()) {
+        await next.click()
+        await expect(admin.getByText(t("Page 2", "Trang 2"), { exact: true })).toBeVisible()
+      }
+      await admin.locator("input[name=q]").fill(revocation.request_id)
+      await admin.locator("input[name=action]").fill("revokeMember")
+      await button(admin, t("Apply filters", "Áp dụng bộ lọc")).click()
+      await expect(events.locator("tbody tr")).toHaveCount(1)
+      await revokedRow.locator("summary").click()
+      await expect(revokedRow.getByText("Trace " + revocation.trace_id)).toBeVisible()
+      const refreshed = admin.waitForResponse(res => new URL(res.url()).pathname === "/api/master/audit-events")
+      await button(admin, t("Refresh", "Làm mới")).click()
+      assert.equal((await refreshed).status(), 200)
       await snap(admin, "audit")
-      await admin.evaluate(() => {
-        const items = Array.from(document.querySelectorAll("details.panel"))
-        for (const el of items.slice(50)) el.remove()
-      })
       await scan(admin, "audit")
     })
     await step("Configure an independent pharmacy, warehouse, member and policy", async () => {

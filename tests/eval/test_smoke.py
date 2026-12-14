@@ -67,6 +67,28 @@ def test_smoke_never_opens_other_labels(tmp_path, monkeypatch):
     run(tmp_path)
 
 
+def test_full_tuple_cannot_run_on_development_evidence(tmp_path):
+    env = dict(
+        os.environ,
+        EVAL_SUITE="all",
+        SPLIT="test",
+        CONFIG="release",
+        MODEL_MODE="stub",
+        CALIBRATED_AUTO_ENABLED="false",
+    )
+    env.pop("PM_EVAL_PROOF_DIR", None)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+    result = subprocess.run(
+        [sys.executable, "-m", "evaluation.scripts.run_eval"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode != 0 and b"protected scorer" in result.stderr
+    assert not (tmp_path / "artifacts").exists()
+
+
 def test_one_mapping_required():
     root = Path("datasets/fixtures/smoke")
 

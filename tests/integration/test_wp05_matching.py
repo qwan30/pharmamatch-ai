@@ -216,6 +216,16 @@ def test_at34_and_at01_catalog_index_rebuild_mismatch_preservation_and_qdrant_is
         f"B(gen={status_b['activeGeneration']}, count={status_b['indexedSkuCount']})"
     )
 
+    page_url = f"/internal/v1/catalog/index-snapshot?tenantId={TENANT_A}&limit=1"
+    idx_token = workload_jwt(env, "catalog.index")
+    _, _, first = api_request("GET", page_url, token=idx_token, expected_status=200)
+    cursor = first["data"]["items"][0]["skuId"]
+    _, _, second = api_request("GET", f"{page_url}&cursor={cursor}", token=idx_token, expected_status=200)
+    assert len(first["data"]["items"]) == len(second["data"]["items"]) == 1
+    assert second["data"]["items"][0]["skuId"] > cursor
+    assert second["data"]["checksum"] == first["data"]["checksum"]
+    logs.append("AT-34 exclusive cursor and full-catalog digest across pages PASS")
+
     # AT-34: Simulate interrupted rebuild & count-mismatch promotion -> preserves previous active generation
     jwt_ai_idx = workload_jwt(env, "catalog.index", aud="pm-ai")
     _, _, rep_int = api_request(
@@ -299,6 +309,33 @@ def test_at34_and_at01_catalog_index_rebuild_mismatch_preservation_and_qdrant_is
             },
             expected_status=(200, 409),
         )
+
+        _, _, rebuild = api_request(
+            "POST", "/api/v1/catalog/index/rebuild", token=admin_a, tenant=TENANT_A,
+            body={"reason": f"AT-34 same-count stale checksum {tag}"}, expected_status=202,
+        )
+        job_id = rebuild["data"]["id"]
+        _, _, claim = api_request(
+            "POST", f"/internal/v1/jobs/{job_id}/claim", token=workload_jwt(env, "jobs.worker"),
+            body={"workerId": "verify-index-probe", "queue": "index", "leaseSeconds": 60}, expected_status=200,
+        )
+        assert claim["data"]["claimed"] is True
+        generation = claim["data"]["entityId"]
+        count = first["data"]["activeSkuCount"]
+        _, _, rejected = api_request(
+            "POST", f"/internal/v1/catalog/index/generations/{generation}/promote",
+            token=workload_jwt(env, "catalog.index"),
+            body={
+                "tenantId": TENANT_A, "jobId": job_id, "workerId": "verify-index-probe",
+                "fenceToken": claim["data"]["fenceToken"], "collectionName": f"stale_{tag}",
+                "expectedActiveCount": count, "indexedCount": count, "checksum": "0" * 64,
+            },
+            expected_status=200,
+        )
+        assert rejected["data"]["status"] == "FAILED" and rejected["data"]["preservedPrevious"]
+        failed = wait_for_job_state(admin_a, TENANT_A, job_id, ("DEAD_LETTER",), timeout_s=5)
+        assert failed["job"]["lastErrorCode"] == "INDEX_CHECKSUM_MISMATCH"
+        logs.append("AT-34 matching counts with stale checksum rejected and prior index preserved PASS")
     finally:
         compose("up", "-d", match_svc, check=False)
 

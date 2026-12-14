@@ -10,9 +10,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tests.integration.test_wp06_review import _find_member
 from tests.wp03_helpers import (
     TENANT_A,
     TENANT_B,
+    USERS,
     api_request,
     load_env,
     oidc_token,
@@ -473,6 +475,20 @@ def test_at23_and_at24_expiry_quarantine_sod_adjustments_returns_and_negative_bl
     assert rel["data"]["disposition"] == "AVAILABLE" and rel["data"]["availableBaseUnits"] == 400, rel["data"]
     logs.append("AT-23 PASS: expired/quarantine available=0, expired release blocked, valid quarantine released (+400)")
 
+    disposition = f"/api/v1/inventory/lots/{lot_q['id']}/disposition"
+    damage = {"disposition": "DAMAGED", "reason": "Packaging damage found during inspection"}
+    api_request(
+        "POST", disposition, token=oidc_token("south", env), tenant=TENANT_B,
+        version=rel["data"]["version"], body=damage, expected_status=404,
+    )
+    _, _, damaged = api_request(
+        "POST", disposition, token=admin, tenant=TENANT_A,
+        version=rel["data"]["version"], body=damage,
+    )
+    assert damaged["data"]["availableBaseUnits"] == 0
+    assert damaged["data"]["physicalBaseUnits"] == 400
+    logs.append("AT-01 and AT-23 PASS: foreign lot write 404, 400 damaged units, 0 available")
+
     # AT-24: Inventory adjustment SoD + negative stock block
     _, _, adj_res = api_request(
         "POST",
@@ -563,16 +579,23 @@ def test_at23_and_at24_expiry_quarantine_sod_adjustments_returns_and_negative_bl
         body={"reason": "Illegal self-approve return"},
         expected_status=403,
     )
-    _, _, ret_app = api_request(
-        "POST",
-        f"/api/v1/inventory/returns/{ret['id']}/approve",
-        token=admin,
-        tenant=TENANT_A,
-        version=ret["version"],
-        body={"reason": "Approve supplier return"},
-        expected_status=200,
+    def approve_return(_):
+        return api_request(
+            "POST", f"/api/v1/inventory/returns/{ret['id']}/approve",
+            token=admin, tenant=TENANT_A, version=ret["version"],
+            body={"reason": "Approve supplier return"}, expected_status=(200, 409),
+        )
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        approvals = list(pool.map(approve_return, range(2)))
+    assert sorted(code for code, _, _ in approvals) == [200, 409]
+    assert next(row for code, _, row in approvals if code == 200)["data"]["status"] == "APPROVED"
+    _, _, after = api_request(
+        "GET", f"/api/v1/inventory/lots?warehouseId={wh_id}&skuId={sku['id']}",
+        token=admin, tenant=TENANT_A,
     )
-    assert ret_app["data"]["status"] == "APPROVED", ret_app["data"]
+    assert next(lot for lot in after["data"] if lot["id"] == lot_ok["id"])["physicalBaseUnits"] == 150
+    logs.append("AT-24 PASS: concurrent approvals 200 and 409, balance 300 - 50 - 100 = 150")
     assert r_exp["receipt"]["status"] == "POSTED" and r_quar["receipt"]["status"] == "POSTED"
     logs.append("AT-24 PASS: adjustment/return SoD 403, negative stock blocked 409, valid -50 adj & 100-unit return approved")
     write_wp08_log("at23-at24-inventory-lots-and-sod.log", logs)
@@ -692,6 +715,39 @@ def test_at15_invoice_apply_at25_at26_reconcile_at27_po_close_and_at01_63_rls() 
         expected_status=200,
     )
     logs.append("AT-26 over-bill & non-waivable issue guard PASS: QTY_OVER_RECEIPT waivable=False, WAIVE->422")
+
+    other = _create_sku(
+        admin, TENANT_A, sku_code=f"OTHER-{tag}", brand=f"Different {tag}", identifier_value=f"GTIN-OTHER-{tag}"
+    )
+    for issue, product, price in (
+        ("SKU_MISMATCH", other["id"], "50000"),
+        ("UNIT_PRICE_VARIANCE", sku["id"], "50001"),
+    ):
+        _, _, drafted = api_request(
+            "POST", "/api/v1/invoices", token=admin, tenant=TENANT_A, expected_status=201,
+            body={
+                "supplierId": sup["id"], "purchaseOrderId": po["id"],
+                "invoiceNo": f"{issue}-{tag}", "invoiceDate": "2026-12-10", "shippingVnd": "0",
+                "lines": [{
+                    "skuId": product, "poLineId": po_line["id"], "billedPacks": 1,
+                    "unitPriceVnd": price, "taxBps": 500, "discountVnd": "0",
+                }],
+            },
+        )
+        bad = drafted["data"]["invoice"]
+        path = f"/api/v1/invoices/{bad['id']}"
+        _, _, checked = api_request(
+            "POST", path + "/reconcile", token=admin, tenant=TENANT_A,
+            version=bad["version"], body={"purchaseOrderId": po["id"]},
+        )
+        assert any(i["issueCode"] == issue and not i["waivable"] for i in checked["data"]["issues"])
+        version = checked["data"]["invoice"]["version"]
+        for action, status in (("accept", (409, 422)), ("reject", 200)):
+            api_request(
+                "POST", path + "/" + action, token=admin, tenant=TENANT_A,
+                version=version, body={"reason": "Mismatch against order line"}, expected_status=status,
+            )
+        logs.append(f"AT-26 PASS: {issue} blocked acceptance during partial receipt")
 
     _, _, variance_draft = api_request(
         "POST",
@@ -866,6 +922,14 @@ def test_at15_invoice_apply_at25_at26_reconcile_at27_po_close_and_at01_63_rls() 
         expected_status=201,
     )
     ret = requested_return["data"]
+    _, _, current = api_request("GET", f"/api/v1/purchase-orders/{po['id']}", token=admin, tenant=TENANT_A)
+    _, _, blocked = api_request(
+        "POST", f"/api/v1/purchase-orders/{po['id']}/close", token=admin, tenant=TENANT_A,
+        version=current["data"]["purchaseOrder"]["version"],
+        body={"reason": "Return and invoice still outstanding"}, expected_status=422,
+    )
+    assert blocked["code"] == "PO_CLOSURE_BLOCKED"
+    logs.append("AT-27 PASS: close denied with pending return and outstanding invoice")
     api_request(
         "POST",
         f"/api/v1/invoices/{inv_id}/accept",
@@ -885,18 +949,32 @@ def test_at15_invoice_apply_at25_at26_reconcile_at27_po_close_and_at01_63_rls() 
         expected_status=200,
     )
 
-    _, _, acc_res = api_request(
-        "POST",
-        f"/api/v1/invoices/{inv_id}/accept",
-        token=admin,
-        tenant=TENANT_A,
-        version=rec_ok["data"]["invoice"]["version"],
-        body={"reason": "Exact 3-way match accepted"},
-        expected_status=200,
+    accept_path = f"/api/v1/invoices/{inv_id}/accept"
+    invoice_version = rec_ok["data"]["invoice"]["version"]
+    api_request(
+        "POST", accept_path, token=buyer, tenant=TENANT_A, version=invoice_version,
+        body={"reason": "Buyer cannot accept invoices"}, expected_status=403,
     )
+    member = _find_member(admin, TENANT_A, USERS["manager"])
+    member_path = "/api/v1/members/" + member["id"]
+    _, _, finance = api_request(
+        "PATCH", member_path, token=admin, tenant=TENANT_A, version=member["version"],
+        body={"active": True, "roles": ["Finance"]},
+    )
+    try:
+        assert finance["data"]["roles"] == ["Finance"]
+        _, _, acc_res = api_request(
+            "POST", accept_path, token=manager, tenant=TENANT_A, version=invoice_version,
+            body={"reason": "Exact 3-way match accepted"}, expected_status=200,
+        )
+    finally:
+        api_request(
+            "PATCH", member_path, token=admin, tenant=TENANT_A, version=finance["data"]["version"],
+            body={"active": member["active"], "roles": member["roles"]},
+        )
     assert acc_res["data"]["invoice"]["status"] == "ACCEPTED", acc_res["data"]
     assert acc_res["data"]["invoice"]["paymentInitiated"] is False, acc_res["data"]
-    logs.append(f"AT-25 exact 3-way match & accept PASS: invoice={inv_id} ACCEPTED paymentInitiated=False")
+    logs.append(f"AT-25 exact 3-way match & accept PASS: invoice={inv_id} Buyer=403 Finance=ACCEPTED paymentInitiated=False")
 
     # AT-26: Duplicate invoice number blocked
     st_dup, _, duplicate = api_request(

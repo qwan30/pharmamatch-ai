@@ -26,6 +26,16 @@ def test_document_metadata_and_replay(kind):
         kind, pages, "rotated" if kind == "photo" else "clean"
     )
     assert b"expected_sku_id" not in data
+    if kind in ("mixed", "scan"):
+        import hashlib
+        import re
+        import zlib
+
+        pixels = {
+            hashlib.sha256(zlib.decompress(bytes.fromhex(raw.decode("ascii")))).hexdigest()
+            for raw in re.findall(rb"stream\r?\n([0-9a-f]+)>", data)
+        }
+        assert pixels == {r["pixel_sha256"] for r in refs if r["route"] == "ocr"}
     if kind == "photo":
         img = Image.open(io.BytesIO(data))
         assert not {"Description", "Comment", "ocr_text"}.intersection(img.info)

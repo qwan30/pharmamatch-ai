@@ -6,7 +6,8 @@
     "entity-resolution-review",
     "procurement-sourcing-approvals",
     "receiving-lots-inventory",
-    "three-way-invoice-reconcile"
+    "three-way-invoice-reconcile",
+    "procurement-copilot-and-ai-ops"
   ],
   "scopes": {
     "auth-and-tenant-isolation": "wp01-foundation",
@@ -15,7 +16,8 @@
     "entity-resolution-review": "wp06-review",
     "procurement-sourcing-approvals": "wp07-procurement",
     "receiving-lots-inventory": "wp08-receiving",
-    "three-way-invoice-reconcile": "wp08-invoicing"
+    "three-way-invoice-reconcile": "wp08-invoicing",
+    "procurement-copilot-and-ai-ops": "wp10-copilot-reports"
   },
   "full_ready": false
 }

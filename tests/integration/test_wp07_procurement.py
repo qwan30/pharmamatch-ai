@@ -402,6 +402,24 @@ def test_at16_offer_compare_and_split_sourcing_plan() -> None:
     assert len(comm["purchaseOrders"]) == 2, comm["purchaseOrders"]
     assert {po["supplierId"] for po in comm["purchaseOrders"]} == {sup_a["id"], sup_b["id"]}
     logs.append(f"AT-16 split commit PASS: 2 DRAFT POs created {[po['poNo'] for po in comm['purchaseOrders']]}")
+    expected = ((30, "PARTIALLY_ALLOCATED"), (0, "OPEN"))
+    previous_version = comm["purchaseRequest"]["version"]
+    for order, (packs, status) in zip(comm["purchaseOrders"], expected, strict=True):
+        cancel_path = f"/api/v1/purchase-orders/{order['id']}/cancel"
+        api_request(
+            "POST", cancel_path, token=admin, tenant=TENANT_A,
+            version=order["version"], body={"reason": "Synthetic cancellation"},
+            expected_status=200,
+        )
+        _, _, restored = api_request(
+            "GET", f"/api/v1/purchase-requests/{pr['id']}",
+            token=admin, tenant=TENANT_A, expected_status=200,
+        )
+        request = restored["data"]["purchaseRequest"]
+        assert restored["data"]["lines"][0]["allocatedPacks"] == packs
+        assert request["status"] == status and request["version"] > previous_version
+        previous_version = request["version"]
+        logs.append(f"AT-16 cancel PASS: {packs} reserved, status {status}")
     write_wp07_log("at16-split-sourcing.log", logs)
 
 
@@ -524,28 +542,29 @@ def test_at18_po_revisions_sod_self_approval_and_two_step_20m_threshold() -> Non
     )
 
     # Buyer creates DRAFT PO >= 20,000,000 VND (250 * 100,000 = 25,000,000 + 5% tax = 26,250,000 VND)
+    draft = {
+        "supplierId": sup["id"],
+        "warehouseId": wh_id,
+        "shippingVnd": "0",
+        "notes": f"AT-18 high value PO {tag}",
+        "lines": [
+            {
+                "skuId": sku["id"],
+                "offerId": off["id"],
+                "offerRevisionId": off["revisionId"],
+                "qtyPacks": 250,
+                "unitPriceVnd": "100000",
+                "taxBps": 500,
+                "discountVnd": "0",
+            }
+        ],
+    }
     _, _, po_res = api_request(
         "POST",
         "/api/v1/purchase-orders",
         token=buyer,
         tenant=TENANT_A,
-        body={
-            "supplierId": sup["id"],
-            "warehouseId": wh_id,
-            "shippingVnd": "0",
-            "notes": f"AT-18 high value PO {tag}",
-            "lines": [
-                {
-                    "skuId": sku["id"],
-                    "offerId": off["id"],
-                    "offerRevisionId": off["revisionId"],
-                    "qtyPacks": 250,
-                    "unitPriceVnd": "100000",
-                    "taxBps": 500,
-                    "discountVnd": "0",
-                }
-            ],
-        },
+        body=draft,
         expected_status=201,
     )
     po = po_res["data"]["purchaseOrder"]
@@ -622,6 +641,25 @@ def test_at18_po_revisions_sod_self_approval_and_two_step_20m_threshold() -> Non
     )
     assert len(revs["data"]) >= 1 and any(r["snapshotHash"] == snap_hash for r in revs["data"]), revs["data"]
     logs.append(f"AT-18 2-step approval PASS: po={po['poNo']} totalVnd={po['totalVnd']} hash={snap_hash[:12]}...")
+    api_request(
+        "POST", f"/api/v1/catalog/skus/{sku['id']}/archive", token=admin,
+        tenant=TENANT_A, version=sku["version"], body={}, expected_status=200,
+    )
+    _, _, blocked = api_request(
+        "POST", "/api/v1/purchase-orders", token=buyer, tenant=TENANT_A,
+        body=draft, expected_status=409,
+    )
+    assert blocked["code"] == "SKU_INACTIVE"
+    _, _, historical = api_request(
+        "GET", f"/api/v1/purchase-orders/{po['id']}", token=buyer, tenant=TENANT_A,
+        expected_status=200,
+    )
+    after = historical["data"]
+    assert after["purchaseOrder"]["snapshotHash"] == snap_hash
+    assert after["purchaseOrder"]["totalVnd"] == po["totalVnd"]
+    assert after["lines"][0]["skuRevisionId"] == sku["revisionId"]
+    assert after["lines"][0]["skuName"] == f"HighValue Med {tag}"
+    logs.append("AT-02 historical PO PASS: archived SKU blocked, original revision, brand, amount and hash retained")
     write_wp07_log("at18-sod-and-two-step-approvals.log", logs)
 
 

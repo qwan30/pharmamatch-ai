@@ -1,6 +1,6 @@
 # PharmaMatch AI: Master Planning & CI/CD Suite (`docs/plan/`)
 
-> **WP02 local catalog, 13 December 2026** | [Run and verify the connected catalog, suppliers and offers](./14-wp02-handoff.md). See the [WP01 foundation](./13-wp01-handoff.md) for setup or the [standalone frontend](./12-frontend-handoff.md) for the walkthrough. Hosted checks, merge and release verification remain pending.
+> **WP01-WP12 local implementation verified, 14 December 2026** | Handoffs [13-wp01](./13-wp01-handoff.md) through [24-wp12](./24-wp12-handoff.md). All 8 local browser journeys (`vi` + Copilot `en`) and same-revision post-pagination test suites pass (`MODEL_MODE=stub`, `CALIBRATED_AUTO_ENABLED=false`). External gates remain open: `AT-38` (human-labeled dataset + `MODEL_MODE=real`), external Langfuse, manual WCAG 2.2 AA audit, hosted CI, and cloud deployment.
 > **Target Role Alignment:** Buymed (`thuocsi.vn`) Applied AI Engineer (Ho Chi Minh City).
 > **Engineering Standard:** Lauren Tan (`@poteto`) Poteto 5-Layer Pyramid + OpenClaw-inspired Smart Preflight CI/CD + `spec (5).md` Full-Release Specification + `design (2).md` BuyOps Visual Baseline.
 
@@ -16,6 +16,8 @@
 ---
 
 ## 2. Plan Suite Navigation Index
+
+For the proposed data track alongside WP04, start with the [integration plan](./data-pipeline-plan.md), [Golden Dataset protocol](./golden-dataset-plan.md) and [acceptance matrix](./data-pipeline-acceptance.md). The current scope remains synthetic.
 
 Read in numerical order for a complete architecture-to-interview briefing, or jump directly to the module you need:
 
@@ -36,6 +38,16 @@ Read in numerical order for a complete architecture-to-interview briefing, or ju
 | 12 | [12-frontend-handoff.md](./12-frontend-handoff.md) | Frontend and integration teams | Local UI walkthrough, verification results and next steps |
 | 13 | [13-wp01-handoff.md](./13-wp01-handoff.md) | Engineering and verification | WP01 startup, access, local evidence and merge gates |
 | 14 | [14-wp02-handoff.md](./14-wp02-handoff.md) | Engineering and verification | Connected catalog, import recovery, offers, evidence and WP03 instructions |
+| 15 | [15-wp03-handoff.md](./15-wp03-handoff.md) | Engineering and verification | Durable async jobs, outbox dispatcher, lease fencing and quarantine sandbox |
+| 16 | [16-wp04-handoff.md](./16-wp04-handoff.md) | Engineering and verification | Document ingestion, Docling/OCR routing, DocumentIR and AI token budgets |
+| 17 | [17-wp05-handoff.md](./17-wp05-handoff.md) | Engineering and verification | Pharmaceutical normalization, hybrid matching, G01-G11 parity and Qdrant indexes |
+| 18 | [18-wp06-handoff.md](./18-wp06-handoff.md) | Engineering and verification | HITL Review Center concurrency, zero-override guard and quote apply |
+| 19 | [19-wp07-handoff.md](./19-wp07-handoff.md) | Engineering and verification | Purchase requests, split sourcing, SoD approvals and simulated dispatch |
+| 20 | [20-wp08-handoff.md](./20-wp08-handoff.md) | Engineering and verification | Receiving, FEFO lot ledger, three-way invoice reconciliation and PO close |
+| 21 | [21-wp09-handoff.md](./21-wp09-handoff.md) | Engineering and verification | Bounded LangGraph Copilot, 10 typed tools and confirmed draft proposals |
+| 22 | [22-wp10-handoff.md](./22-wp10-handoff.md) | Engineering and verification | Connected dashboards, fenced CSV/XLSX exports, bilingual i18n and SSE reconnect |
+| 23 | [23-wp11-handoff.md](./23-wp11-handoff.md) | Applied AI and verification | Data pipeline, 8-method stub comparison, k6 load benchmark and AT-38 gates |
+| 24 | [24-wp12-handoff.md](./24-wp12-handoff.md) | DevOps and release engineering | Observability, 10 non-root release images, AT-37 restore drills and preflight |
 
 ---
 

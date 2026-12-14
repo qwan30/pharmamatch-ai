@@ -39,6 +39,18 @@ def test_real_job_requires_full_runner():
     assert "needs.eval-preflight.outputs.has_eval_full == 'true'" in gate["if"]
 
 
+def test_release_markers_do_not_activate_smoke_only_runner(monkeypatch):
+    existing = preflight._is_non_empty_file
+    markers = {"frozen-test.sha256", "release.yaml"}
+    monkeypatch.setattr(
+        preflight, "_is_non_empty_file",
+        lambda p: p.name != "run_sealed.py" and (p.name in markers or existing(p)),
+    )
+    flags, _ = preflight._detect_manifests(ROOT)
+    assert flags["has_eval_smoke"]
+    assert not flags["has_eval_full"]
+
+
 def test_missing_runner_fails_closed(tmp_path):
     for f in [
         "datasets/manifests/real-world/x/manifest.json",

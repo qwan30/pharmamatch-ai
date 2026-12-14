@@ -12,6 +12,7 @@ import { reviewJourney } from "./review.ts"
 import { procurementJourney } from "./procurement.ts"
 import { receivingJourney } from "./receiving.ts"
 import { invoicingJourney } from "./invoicing.ts"
+import { copilotJourney } from "./copilot.ts"
 
 const skill = fileURLToPath(new URL("../", import.meta.url))
 const root = resolve(skill, "../../..")
@@ -61,19 +62,24 @@ const pending = read(join(root, "docs/release-checklist.md"))
   })
 if ((values["strict-release"] || target === "all") && pending.length > 0)
   throw new Error("Release blocked by pending scenarios")
-const scopes = resolveScopes(manifest, target, values.scope)
+const scopes = resolveScopes(manifest, target, values.scope, values["strict-release"])
+if (scopes.some(([key, scope]) => key === "procurement-copilot-and-ai-ops" && scope === "full") &&
+    !process.env.PM_VERIFY_COMPARISON) throw new Error("Full verification requires a pinned evaluation comparison")
 for (const [name, scope] of scopes) {
   const catalog =
-    name === "catalog-and-indexing" && (scope === "wp02-catalog" || scope === "wp05-index")
+    name === "catalog-and-indexing" && (scope === "wp02-catalog" || scope === "wp05-index" || scope === "full")
   const documents =
     name === "document-ingestion-ocr" &&
     (scope === "wp03-async" || scope === "wp04-extraction" || scope === "full")
-  const review = name === "entity-resolution-review" && scope === "wp06-review"
-  const procurement = name === "procurement-sourcing-approvals" && scope === "wp07-procurement"
-  const receiving = name === "receiving-lots-inventory" && scope === "wp08-receiving"
-  const invoicing = name === "three-way-invoice-reconcile" && scope === "wp08-invoicing"
-  const foundation = name === "auth-and-tenant-isolation" && scope === "wp01-foundation"
-  if (!catalog && !documents && !review && !procurement && !receiving && !invoicing && !foundation)
+  const review = name === "entity-resolution-review" && (scope === "wp06-review" || scope === "full")
+  const procurement =
+    name === "procurement-sourcing-approvals" && (scope === "wp07-procurement" || scope === "full")
+  const receiving = name === "receiving-lots-inventory" && (scope === "wp08-receiving" || scope === "full")
+  const invoicing = name === "three-way-invoice-reconcile" && (scope === "wp08-invoicing" || scope === "full")
+  const copilot =
+    name === "procurement-copilot-and-ai-ops" && (scope === "wp10-copilot-reports" || scope === "full")
+  const foundation = name === "auth-and-tenant-isolation" && (scope === "wp01-foundation" || scope === "full")
+  if (!catalog && !documents && !review && !procurement && !receiving && !invoicing && !copilot && !foundation)
     throw new Error("No implemented checks for requested scope")
   const out = join(root, "artifacts/verify", name)
   mkdirSync(out, { recursive: true })
@@ -107,7 +113,28 @@ for (const [name, scope] of scopes) {
     phase = "api"
     const now = Date.now()
     const win = process.platform === "win32"
-    if (documents) {
+    if (copilot) {
+      execFileSync(
+        "uv",
+        [
+          "run", "--frozen", "--project", "services/ai", "pytest", "-v",
+          "--junitxml=" + join(out, "api-tests.xml"),
+          "tests/integration/test_wp09_copilot.py",
+          "tests/integration/test_wp10_exports.py",
+        ],
+        { windowsHide: true, stdio: "inherit", env: { ...env, PYTEST_ADDOPTS: "" } },
+      )
+      const suite = read(join(out, "api-tests.xml"))
+      assert(!suite.includes("<skipped"), "Verification requires every Copilot and export scenario")
+      assert.match(suite, /name="test_at28/)
+      assert.match(suite, /name="test_at29_and_at39/)
+      assert.match(suite, /name="test_at29_and_at36/)
+      assert.match(suite, /name="test_all_ten_copilot_tools_and_rbac_boundary"/)
+      assert.match(suite, /name="test_at35[^"]+\[CSV\]"/)
+      assert.match(suite, /name="test_at35[^"]+\[XLSX\]"/)
+      // Core replenishes the shared synthetic administrator's 30-request burst at two per second.
+      await new Promise(done => setTimeout(done, 15000))
+    } else if (documents) {
       execFileSync(
         "uv",
         [
@@ -298,7 +325,9 @@ for (const [name, scope] of scopes) {
       }
     }
     steps.push({
-      name: documents
+      name: copilot
+        ? "Copilot ownership, SSE replay, ambiguity, role revocation, proposal confirmation and export safety"
+        : documents
         ? scope === "full"
           ? "AT-01, AT-04..AT-11, AT-30, AT-33, AT-34 quarantine, extraction, hybrid matching, G01-G11 gates and Qdrant index assertions"
           : scope === "wp04-extraction"
@@ -319,7 +348,9 @@ for (const [name, scope] of scopes) {
       ms: Date.now() - now,
     })
     phase = "browser"
-    const runJourney = documents
+    const runJourney = copilot
+      ? copilotJourney
+      : documents
       ? documentsJourney
       : review
         ? reviewJourney

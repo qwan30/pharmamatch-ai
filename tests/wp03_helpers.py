@@ -194,6 +194,7 @@ def api_request(
     expected_status: int | tuple[int, ...] | None = 200,
     trace_id: str | None = None,
     timeout: float = 20.0,
+    last_event_id: str | None = None,
 ) -> tuple[int, dict[str, str], Any]:
     tid, tp = make_traceparent(trace_id)
     req_id = str(uuid.uuid4())
@@ -201,6 +202,8 @@ def api_request(
         "X-Request-Id": req_id,
         "traceparent": tp,
     }
+    if last_event_id is not None:
+        headers["Last-Event-ID"] = last_event_id
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if tenant:

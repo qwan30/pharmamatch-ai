@@ -29,7 +29,7 @@ from tests.wp03_helpers import (
     workload_jwt,
 )
 
-EXPORTS = "/api/v1/reports/exports"
+EXPORTS = "/api/v1/exports"
 
 
 @pytest.mark.parametrize("fmt", ["CSV", "XLSX"])
@@ -133,6 +133,7 @@ def test_at35_export_fencing_isolation_and_formula_safety(fmt: str) -> None:
         "GET", url, token=admin, tenant=TENANT_A, expected_status=None
     )
     assert status == 200
+    assert int(headers["content-length"]) == len(body)
     assert "no-store" in headers["cache-control"]
     assert "procurement-simulation." + fmt.lower() in headers["content-disposition"]
     if fmt == "XLSX":
