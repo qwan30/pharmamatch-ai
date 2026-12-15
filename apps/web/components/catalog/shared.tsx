@@ -6,6 +6,7 @@ import { useApp } from "@/lib/app"
 import type { SKU } from "@/lib/core.generated"
 import { Button, Empty, Modal } from "@/components/ui"
 import { useSave } from "./api"
+import "./catalog.css"
 
 export function Back({ href, children }: { href: string; children: ReactNode }) {
   return (

@@ -10,6 +10,7 @@ import type {
   PurchaseOrderDetail,
 } from "@/lib/core.generated"
 import { useApp } from "@/lib/app"
+import { statuses } from "@/lib/labels"
 import { Badge, Button, Empty, Modal, PageHeader, Status, Tabs } from "@/components/ui"
 import { Results, useDirectory, useList, useResource, useSave } from "@/components/catalog/api"
 import { Back, Confirm, Grid } from "@/components/catalog/shared"
@@ -318,7 +319,10 @@ export function ReceiptDetailView({ id }: { id: string }) {
                 <span>
                   {receipt.warehouseName} · v{receipt.version} <Status value={receipt.status} />{" "}
                   <Badge tone="neutral">
-                    {t("PO", "PO")}: {detail.poStatus}
+                    {t("PO", "Đơn mua")}:{" "}
+                    {statuses[detail.poStatus]
+                      ? t(statuses[detail.poStatus][0], statuses[detail.poStatus][1])
+                      : detail.poStatus}
                   </Badge>
                 </span>
               }

@@ -18,15 +18,25 @@ import {
 } from "lucide-react"
 import { useApp } from "@/lib/app"
 import { allowed } from "@/lib/navigation"
+import { StageProgressBar, bigintPercent, type ProgressTone } from "@/components/charts"
 import { Badge, Button, Empty, PageHeader, Status } from "@/components/ui"
 import { available, today, accepted, totals } from "@/features/purchasing/calculations"
 import { isCommitted, isOpen, within } from "./reports"
+import "@/components/charts/charts.css"
 
-type Measure = { label: string; value: ReactNode; detail?: string; icon?: ReactNode; href?: string }
+type Measure = {
+  label: string
+  value: ReactNode
+  detail?: string
+  icon?: ReactNode
+  href?: string
+  tone?: "warning" | "danger"
+}
 export function Metrics({ items }: { items: Measure[] }) {
   return (
     <div className="ins-metrics">
-      {items.map(({ label, value, detail, icon, href }) => {
+      {items.map(({ label, value, detail, icon, href, tone }) => {
+        const cls = "panel ins-metric" + (tone ? " ins-metric-" + tone : "")
         const content = (
           <>
             <div className="between muted">
@@ -38,11 +48,11 @@ export function Metrics({ items }: { items: Measure[] }) {
           </>
         )
         return href ? (
-          <Link key={label} className="panel ins-metric" href={href}>
+          <Link key={label} className={cls} href={href}>
             {content}
           </Link>
         ) : (
-          <div key={label} className="panel ins-metric">
+          <div key={label} className={cls}>
             {content}
           </div>
         )
@@ -130,6 +140,7 @@ export function Dashboard() {
       detail: t("Lots on hold or expiring in 30 days", "Lô cách ly hoặc hết hạn trong 30 ngày"),
       icon: <ShieldAlert />,
       href: "/inventory/lots",
+      tone: alerts.length > 0 ? "warning" : undefined,
     })
   if (!metrics.length) {
     if (may("/catalog"))
@@ -322,14 +333,39 @@ export function Dashboard() {
             )}
           </div>
           <div className="ins-stages">
-            {[
-              [t("Committed", "Đã cam kết"), gross],
-              [t("Received", "Đã nhận"), received],
-              ...(may("/invoices") ? [[t("Accepted invoices", "Hóa đơn đã chấp nhận"), invoiced]] : []),
-            ].map(([label, value]) => (
-              <div key={label}>
-                <div className="muted">{label}</div>
-                <strong className="numeric">{money(Number(value))}</strong>
+            {(
+              [
+                [
+                  t("Committed", "Đã cam kết"),
+                  gross,
+                  gross > 0 ? 100 : null,
+                  "olive",
+                ],
+                [
+                  t("Received", "Đã nhận"),
+                  received,
+                  bigintPercent(BigInt(received), BigInt(gross)),
+                  "lavender",
+                ],
+                ...(may("/invoices")
+                  ? ([
+                      [
+                        t("Accepted invoices", "Hóa đơn đã chấp nhận"),
+                        invoiced,
+                        bigintPercent(BigInt(invoiced), BigInt(gross)),
+                        "yellow",
+                      ],
+                    ] as [string, number, number | null, ProgressTone][])
+                  : []),
+              ] as [string, number, number | null, ProgressTone][]
+            ).map(([label, value, pct, stageTone]) => (
+              <div className="ins-stage-card" key={label}>
+                <StageProgressBar
+                  label={label}
+                  valueText={money(Number(value))}
+                  percent={pct}
+                  tone={stageTone}
+                />
               </div>
             ))}
           </div>

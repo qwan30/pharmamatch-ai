@@ -588,3 +588,74 @@ it("renders Purchase Requests, Purchase Orders with simulation banner, and Appro
   expect(approvalsHtml).toContain("25,200,000 ₫")
   expect(approvalsHtml).toContain("SELF_APPROVAL_DENIED")
 })
+
+it("deduplicates 2-step pending approvals per PO, keeps step 1 uncompleted when completedApprovals is 0, and localizes Approver role", () => {
+  const twoStepPoId = randomUUID()
+  const twoStepRevId = randomUUID()
+  const basePending: ApprovalQueueItem = {
+    ...sampleApproval,
+    purchaseOrderId: twoStepPoId,
+    poNo: "PO-00D580C61B",
+    revisionId: twoStepRevId,
+    totalVnd: "26250000",
+    requiredApprovals: 2,
+    completedApprovals: 0,
+    canApprove: true,
+    blockReason: null,
+  }
+  const singleStepPoId = randomUUID()
+  const singleStep: ApprovalQueueItem = {
+    ...basePending,
+    stepId: randomUUID(),
+    purchaseOrderId: singleStepPoId,
+    poNo: "PO-99887766",
+    revisionId: randomUUID(),
+    totalVnd: "9975000",
+    stepNo: 1,
+    requiredApprovals: 1,
+    completedApprovals: 0,
+  }
+  const queryClient = new QueryClient()
+  queryClient.setQueryData(tenantQueryKey(org, "master", "approvals?limit=25"), {
+    data: [
+      { ...basePending, stepId: randomUUID(), stepNo: 2 },
+      { ...basePending, stepId: randomUUID(), stepNo: 1 },
+      singleStep,
+    ],
+    meta: { request_id: "dup-1", version: 1 },
+  })
+  const w = seed(org)
+  const actor = { ...w.members[0]!, id: person, name: "Quản trị", roles: ["Approver"] as App["actor"]["roles"] }
+  const app: App = {
+    path: "/approvals",
+    locale: "vi",
+    w: { ...w, permissions: ["po.approve"] },
+    session: { tenant: org, actor, csrf: "csrf", orgs: [], profiles: [], demo: false },
+    actor,
+    t: (_en, vi) => vi,
+    date: (iso) => iso,
+    money: (val) => formatVnd(val, "vi"),
+    can: () => false,
+    pending: false,
+    act: async () => null,
+    go: () => {},
+    notify: () => {},
+    setLocale: () => {},
+    logout: async () => {},
+    switchTenant: async () => {},
+    reload: () => {},
+  }
+  const html = renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(AppContext.Provider, { value: app }, createElement(Procurement)),
+    ),
+  )
+  expect(html.match(/PO-00D580C61B/g)?.length).toBe(1)
+  expect(html).toContain(formatVnd("36225000", "vi"))
+  expect(html).toContain("2 đơn chờ duyệt")
+  expect(html).toContain("Bước 1 / 2 (Phê duyệt)")
+  expect(html).not.toContain("Bước 2 / 2")
+  expect(html).not.toContain("Hoàn tất")
+})

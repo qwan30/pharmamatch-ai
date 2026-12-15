@@ -40,8 +40,15 @@ async function serviceEvents(req: NextRequest) {
       traceparent: "00-" + cfg.traceId + "-" + randomBytes(8).toString("hex") + "-01",
       accept: "text/event-stream",
     })
-    const lastEventId = req.headers.get("last-event-id")
-    if (lastEventId && /^[^\r\n]{1,160}$/.test(lastEventId)) headers.set("last-event-id", lastEventId)
+    const queryLastId = params.get("lastEventId")
+    const headerLastId = req.headers.get("last-event-id")
+    const lastEventId =
+      headerLastId && /^[^\r\n]{1,160}$/.test(headerLastId)
+        ? headerLastId
+        : queryLastId && /^\d{1,6}$/.test(queryLastId)
+          ? queryLastId
+          : null
+    if (lastEventId) headers.set("last-event-id", lastEventId)
 
     const response = await fetch(cfg.api + endpoint, {
       method: "GET",

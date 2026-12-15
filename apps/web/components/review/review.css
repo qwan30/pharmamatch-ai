@@ -47,6 +47,18 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.rev-doc-link {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.rev-action {
+  white-space: nowrap;
+  flex-wrap: nowrap;
+}
+.rev-queue .master-grid th:first-child,
+.rev-queue .master-grid td:first-child {
+  min-width: 190px;
+}
 @container (max-width: 1180px) {
   .rev-workbench {
     grid-template-columns: minmax(0, 1fr);

@@ -16,6 +16,7 @@ import { useApp } from "@/lib/app"
 import { formatVnd } from "@/lib/design/money"
 import { Badge, Button, Empty, Modal, PageHeader, Search, Status, Tabs } from "@/components/ui"
 import { Results, useList, useResource, useSave } from "@/components/catalog/api"
+import { reason } from "@/components/catalog/reasons"
 import { Back, Confirm, Grid } from "@/components/catalog/shared"
 import "../catalog/catalog.css"
 import "./review.css"
@@ -173,25 +174,26 @@ function ReviewTable({
   const hasFilter = Object.values(filters).some(Boolean)
 
   return (
-    <Results query={query}>
-      <Grid
-        name={t("Review tasks", "Tác vụ kiểm duyệt")}
-        rows={query.rows}
-        identify={(task) => task.id}
-        columns={[
-          [
-            t("Document & row", "Chứng từ & dòng"),
-            (task) => (
-              <div>
-                <Link className="link" href={"/review/" + task.id}>
-                  {task.documentFilename}
-                </Link>
-                <div className="small muted rev-mono">
-                  {task.sourceRowKey} · P{task.priority} · v{task.version}
+    <div className="rev-queue">
+      <Results query={query}>
+        <Grid
+          name={t("Review tasks", "Tác vụ kiểm duyệt")}
+          rows={query.rows}
+          identify={(task) => task.id}
+          columns={[
+            [
+              t("Document & row", "Chứng từ & dòng"),
+              (task) => (
+                <div>
+                  <Link className="link rev-doc-link" href={"/review/" + task.id}>
+                    {task.documentFilename}
+                  </Link>
+                  <div className="small muted rev-mono">
+                    {task.sourceRowKey} · P{task.priority} · v{task.version}
+                  </div>
                 </div>
-              </div>
-            ),
-          ],
+              ),
+            ],
           [t("Status", "Trạng thái"), (task) => <Status value={task.status} />],
           [
             t("Claim lease", "Người giữ duyệt"),
@@ -211,9 +213,9 @@ function ReviewTable({
               task.reasonCodes.length ? (
                 <div className="row">
                   {task.reasonCodes.map((code) => (
-                    <Badge key={code} tone="warning">
-                      {code}
-                    </Badge>
+                    <span key={code} title={code}>
+                      <Badge tone="warning">{reason(code, t) ?? code}</Badge>
+                    </span>
                   ))}
                 </div>
               ) : (
@@ -224,7 +226,7 @@ function ReviewTable({
           [
             t("Action", "Thao tác"),
             (task) => (
-              <Link className="link row" href={"/review/" + task.id}>
+              <Link className="link row rev-action" href={"/review/" + task.id}>
                 {t("Review", "Kiểm duyệt")}
                 <ArrowUpRight size={15} />
               </Link>
@@ -248,7 +250,8 @@ function ReviewTable({
         }
       />
       {query.pager}
-    </Results>
+      </Results>
+    </div>
   )
 }
 

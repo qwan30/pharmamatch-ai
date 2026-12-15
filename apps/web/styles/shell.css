@@ -365,6 +365,17 @@
 .auth-box .btn {
   width: 100%;
 }
+.auth-org-list {
+  display: grid;
+  gap: 10px;
+  max-height: min(420px, 55dvh);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.auth-org-list .btn {
+  justify-content: space-between;
+  text-align: left;
+}
 .toast {
   position: fixed;
   bottom: 20px;
