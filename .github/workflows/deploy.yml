@@ -152,7 +152,7 @@ jobs:
 
       - name: Download immutable real-model evaluation evidence artifact
         if: steps.resolve.outputs.skip_build != 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: eval-real-artifacts
           run-id: ${{ steps.resolve.outputs.resolved_eval_run_id }}
@@ -161,7 +161,7 @@ jobs:
 
       - name: Download immutable 10-service staging release manifest artifact
         if: steps.resolve.outputs.skip_build == 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: staging-release-manifest
           run-id: ${{ steps.resolve.outputs.resolved_staging_run_id }}
@@ -389,14 +389,14 @@ jobs:
         run: python -m pip install --no-cache-dir "PyYAML==6.0.2"
 
       - name: Download immutable release digests
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-digest-*
           path: artifacts/release
           merge-multiple: true
 
       - name: Download verified real-model evaluation evidence artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: eval-real-artifacts
           run-id: ${{ needs.release-readiness-gate.outputs.resolved_eval_run_id }}
@@ -587,14 +587,14 @@ jobs:
 
       - name: Download verified staging release manifest from current run
         if: needs.release-readiness-gate.outputs.skip_build != 'true' && needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: staging-release-manifest
           path: artifacts/release
 
       - name: Download verified staging release manifest from prior staging run
         if: needs.release-readiness-gate.outputs.skip_build == 'true' && needs.release-readiness-gate.outputs.skip_cloud_apply != 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: staging-release-manifest
           run-id: ${{ needs.release-readiness-gate.outputs.resolved_staging_run_id }}
