@@ -180,30 +180,6 @@ JOIN sku_revisions r ON r.tenant_id = p.tenant_id AND r.sku_id = p.id
 LEFT JOIN manufacturers m ON m.tenant_id = r.tenant_id AND m.id = r.manufacturer_id
 WHERE p.id = $1 AND r.id = $2;
 
--- name: GetCurrentExtractedRowRevision :one
-SELECT
- r.id AS row_id,
- v.id AS row_revision_id,
- r.source_row_key,
- v.raw_name,
- v.normalized_name,
- v.supplier_sku,
- v.barcode,
- v.brand,
- v.ingredients_raw,
- v.strength_raw,
- v.dosage_form,
- v.route,
- v.release_type,
- v.manufacturer,
- v.pack_raw,
- v.order_unit,
- v.evidence_ids,
- v.issues
-FROM extracted_rows r
-JOIN row_revisions v ON v.tenant_id = r.tenant_id AND v.row_id = r.id AND v.revision_no = r.current_revision_no
-WHERE r.id = $1 AND v.id = $2 AND r.document_id = sqlc.arg(document_id)::uuid;
-
 -- name: ClearCurrentMatchRuns :exec
 UPDATE match_runs SET is_current = false WHERE document_id = $1 AND is_current = true;
 
@@ -273,10 +249,3 @@ SELECT id, row_id, row_revision_id, sku_id, sku_revision_id, sku_code, sku_revis
 FROM match_candidates
 WHERE match_run_id = $1
 ORDER BY row_id, rank_ordinal ASC;
-
--- name: ListExtractedRowsWithRevisionIDByRun :many
-SELECT r.id AS row_id, v.id AS row_revision_id, r.source_row_key, r.ordinal
-FROM extracted_rows r
-JOIN row_revisions v ON v.tenant_id = r.tenant_id AND v.row_id = r.id AND v.revision_no = r.current_revision_no
-WHERE r.run_id = $1
-ORDER BY r.ordinal ASC;

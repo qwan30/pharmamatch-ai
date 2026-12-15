@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 VND_DOT_GROUP_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+$")
@@ -23,22 +23,68 @@ INGREDIENT_TOKEN = r"(?<![\w-])(amoxicillin|paracetamol|acetaminophen|caffeine|i
 INGREDIENT_NAME_RE = re.compile(INGREDIENT_TOKEN, re.IGNORECASE)
 INGREDIENT_RE = re.compile(INGREDIENT_TOKEN + r"\s*:?\s*\Z", re.IGNORECASE)
 DOSAGE_FORM_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"viên sủi|effervescent tablet", re.IGNORECASE), "effervescent_tablet"),
     (
-        re.compile(r"viên (?:nén )?bao phim|film[- ]?coated tablet", re.IGNORECASE),
+        re.compile(r"viên\s+sủi|vien\s+sui|effervescent\s+tablet", re.IGNORECASE),
+        "effervescent_tablet",
+    ),
+    (
+        re.compile(
+            r"viên\s+(?:nén\s+)?bao\s+phim|vien\s+(?:nen\s+)?bao\s+phim|film[- ]?coated\s+tablet",
+            re.IGNORECASE,
+        ),
         "film_coated_tablet",
     ),
-    (re.compile(r"viên nén|tablet", re.IGNORECASE), "tablet"),
-    (re.compile(r"viên nang|capsule", re.IGNORECASE), "capsule"),
+    (re.compile(r"viên\s+nén|vien\s+nen|tablet", re.IGNORECASE), "tablet"),
+    (re.compile(r"viên\s+nang|vien\s+nang|capsule", re.IGNORECASE), "capsule"),
     (re.compile(r"siro|syrup", re.IGNORECASE), "syrup"),
-    (re.compile(r"ống uống|oral ampoule", re.IGNORECASE), "oral_ampoule"),
-    (re.compile(r"dung dịch tiêm|injection|ampoule", re.IGNORECASE), "injection"),
-    (re.compile(r"thuốc nhỏ mắt|eye drops", re.IGNORECASE), "eye_drops"),
-    (re.compile(r"kem bôi|cream", re.IGNORECASE), "cream"),
+    (
+        re.compile(r"ống\s+uống|ong\s+uong|oral\s+ampoule", re.IGNORECASE),
+        "oral_ampoule",
+    ),
+    (
+        re.compile(
+            r"dung\s+dịch\s+tiêm|dung\s+dich\s+tiem|injection|ampoule", re.IGNORECASE
+        ),
+        "injection",
+    ),
+    (
+        re.compile(r"thuốc\s+nhỏ\s+mắt|thuoc\s+nho\s+mat|eye\s+drops", re.IGNORECASE),
+        "eye_drops",
+    ),
+    (re.compile(r"kem\s+bôi|kem\s+boi|cream", re.IGNORECASE), "cream"),
     (re.compile(r"\bgel\b", re.IGNORECASE), "gel"),
-    (re.compile(r"thuốc đặt|suppository", re.IGNORECASE), "suppository"),
-    (re.compile(r"gói|sachet|powder", re.IGNORECASE), "sachet"),
-    (re.compile(r"hỗn dịch|suspension", re.IGNORECASE), "suspension"),
+    (
+        re.compile(r"thuốc\s+đặt|thuoc\s+dat|suppository", re.IGNORECASE),
+        "suppository",
+    ),
+    (re.compile(r"(?<!\w)(?:gói|goi)(?!\w)|sachet|powder", re.IGNORECASE), "sachet"),
+    (re.compile(r"hỗn\s+dịch|hon\s+dich|suspension", re.IGNORECASE), "suspension"),
+)
+MANUFACTURER_CODE_RE = re.compile(
+    r"\b(SYN-MFR-[A-Z0-9-]+|MFR-[A-Z0-9-]+)\b", re.IGNORECASE
+)
+ROUTE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?<!\w)(?:oral|uống|uong)(?!\w)", re.IGNORECASE), "ORAL"),
+    (
+        re.compile(
+            r"(?<!\w)(?:intravenous|tiêm\s+tĩnh\s+mạch|tiem\s+tinh\s+mach|iv)(?!\w)",
+            re.IGNORECASE,
+        ),
+        "IV",
+    ),
+    (
+        re.compile(
+            r"(?<!\w)(?:intramuscular|tiêm\s+bắp|tiem\s+bap|im)(?!\w)", re.IGNORECASE
+        ),
+        "IM",
+    ),
+    (
+        re.compile(
+            r"(?<!\w)(?:topical|dùng\s+ngoài|dung\s+ngoai|bôi\s+ngoài|boi\s+ngoai)(?!\w)",
+            re.IGNORECASE,
+        ),
+        "TOPICAL",
+    ),
 )
 PACK_UNIT = rf"{DOSAGE_UNIT}|ml|g|blisters?|vỉ|vi"
 PACK_RE = re.compile(
@@ -196,14 +242,37 @@ class PharmaAttributes:
     expiry_date: str | None
 
 
+def observed_dosage_form(raw_name: str) -> str:
+    text = normalize_text(raw_name) or ""
+    for pattern, form in DOSAGE_FORM_PATTERNS:
+        if pattern.search(text):
+            return form
+    return ""
+
+
+def observed_route(raw_name: str, structured: str) -> tuple[str, bool]:
+    text = normalize_text(raw_name) or ""
+    value = structured.strip().upper()
+    if value in {"UNKNOWN", "NOT_APPLICABLE"}:
+        value = ""
+    for pattern, route in ROUTE_PATTERNS:
+        if pattern.search(text):
+            if value and value != route:
+                return "", True
+            value = route
+    return value, False
+
+
+def observed_manufacturer_code(raw_name: str) -> str:
+    text = normalize_text(raw_name) or ""
+    match = MANUFACTURER_CODE_RE.search(text)
+    return match.group(1).upper() if match else ""
+
+
 def extract_pharma_attributes(text: str) -> PharmaAttributes:
     text = normalize_text(text) or ""
     named_strengths = list(document_strengths(text))
-    dosage_form: str | None = None
-    for pattern, form in DOSAGE_FORM_PATTERNS:
-        if pattern.search(text):
-            dosage_form = form
-            break
+    dosage_form = observed_dosage_form(text) or None
     pack_match = PACK_RE.search(text)
     barcode_match = BARCODE_RE.search(text)
     lot_match = LOT_RE.search(text)
@@ -256,11 +325,38 @@ def observed_brand(raw_name: str) -> str:
     return name[:stop].rstrip(" :-–(")
 
 
-def document_strengths(text: str) -> Iterator[tuple[re.Match[str], str]]:
+def extra_ingredient_patterns(
+    names: Iterable[str],
+) -> tuple[re.Pattern[str] | None, re.Pattern[str] | None]:
+    unique: dict[str, str] = {}
+    for raw in names:
+        term = normalize_text(raw)
+        if not term or term.upper() in {"UNKNOWN", "NOT_APPLICABLE"}:
+            continue
+        unique.setdefault(term.casefold(), term)
+    if not unique:
+        return None, None
+    terms = sorted(unique.values(), key=lambda item: (-len(item), item))
+    joined = "|".join(re.escape(term) for term in terms)
+    return (
+        re.compile(rf"(?<![\w-])({joined})(?![\w-])", re.IGNORECASE),
+        re.compile(rf"(?<![\w-])({joined})(?![\w-])\s*:?\s*\Z", re.IGNORECASE),
+    )
+
+
+def document_strengths(
+    text: str, *, extra_ingredients: Iterable[str] = ()
+) -> Iterator[tuple[re.Match[str], str]]:
     text = PACK_RE.sub(lambda match: " " * len(match.group()), text)
+    _, extra_suffix_re = extra_ingredient_patterns(extra_ingredients)
     end = 0
     for match in STRENGTH_RE.finditer(text):
-        prefix = INGREDIENT_RE.search(text[end : match.start()])
+        prefix_slice = text[end : match.start()]
+        prefix = (
+            extra_suffix_re.search(prefix_slice)
+            if extra_suffix_re is not None
+            else None
+        ) or INGREDIENT_RE.search(prefix_slice)
         ingredient = prefix.group(1).upper() if prefix else ""
         yield match, ingredient
         end = match.end()

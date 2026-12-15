@@ -117,17 +117,18 @@ func EnqueueMatchJob(ctx context.Context, tx *db.TenantTx, docID, docRunID strin
 	tp := outbox.NormalizeTraceparent(traceparent)
 	h := sha256.Sum256([]byte(fmt.Sprintf("match:v1:%s:%s:%s:%d", docID, docRunID, PolicyVersionV1, generation)))
 	inputHash := hex.EncodeToString(h[:])
-	revRows, _ := tx.Queries().ListExtractedRowsWithRevisionIDByRun(ctx, docRunID)
-	revIDByRow := make(map[string]string, len(revRows))
-	for _, rr := range revRows {
-		revIDByRow[rr.RowID] = rr.RowRevisionID
+	extRows, err := tx.Queries().ListExtractedRowsByRun(ctx, docRunID)
+	if err != nil {
+		return q.InsertJobRow{}, err
 	}
-	extRows, _ := tx.Queries().ListExtractedRowsByRun(ctx, docRunID)
+	if len(extRows) == 0 || extRows[0].DocumentID != docID {
+		return q.InsertJobRow{}, command.Problem("INVALID_STATE", 409)
+	}
 	payloadRows := make([]map[string]any, 0, len(extRows))
 	for _, er := range extRows {
 		payloadRows = append(payloadRows, map[string]any{
 			"rowId":                er.ID,
-			"rowRevisionId":        revIDByRow[er.ID],
+			"rowRevisionId":        er.RowRevisionID,
 			"sourceRowKey":         er.SourceRowKey,
 			"ordinal":              er.Ordinal,
 			"rawName":              textPtr(er.RawName),
@@ -356,6 +357,26 @@ func rematchDocument(ctx context.Context, tx *db.TenantTx, req command.Request, 
 	return command.Item(jobRow.ID, jobRow.Version, jobs.ViewFromInsertRow(jobRow))
 }
 
+func matchBatch(docID string, rows []q.ListExtractedRowsByRunRow, results []RowMatchResultView) []*q.ListExtractedRowsByRunRow {
+	if len(rows) == 0 || len(rows) != len(results) {
+		return nil
+	}
+	remaining := make(map[string]*q.ListExtractedRowsByRunRow, len(rows))
+	for i := range rows {
+		remaining[rows[i].ID] = &rows[i]
+	}
+	ordered := make([]*q.ListExtractedRowsByRunRow, len(results))
+	for i, result := range results {
+		row := remaining[result.RowID]
+		if row == nil || row.DocumentID != docID || row.RowRevisionID != result.RowRevisionID || row.SourceRowKey != result.SourceRowKey {
+			return nil
+		}
+		ordered[i] = row
+		delete(remaining, result.RowID)
+	}
+	return ordered
+}
+
 func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, traceparent string, in DocumentMatchResultInput) (DocumentMatchRecordedView, int64, []events.Event, *command.Failure) {
 	in.WorkerID = strings.TrimSpace(in.WorkerID)
 	if uuid.Validate(in.JobID) != nil || uuid.Validate(in.RunID) != nil || in.WorkerID == "" || in.FenceToken < 1 || in.InputHash == "" || strings.TrimSpace(in.ModelVersion) == "" {
@@ -371,7 +392,7 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 		}
 		return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
-	if curJob.EntityID != docID || curJob.Stage != StageMatchRows {
+	if curJob.EntityID != docID || curJob.RunID != in.RunID || curJob.Stage != StageMatchRows {
 		return DocumentMatchRecordedView{}, 0, nil, command.Problem("CONFLICT", 409)
 	}
 	if fail := jobs.ValidateActiveLease(curJob.State, textVal(curJob.LeaseOwner), in.WorkerID, curJob.FenceToken, in.FenceToken, curJob.LeaseValid); fail != nil {
@@ -388,27 +409,25 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 		return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
 
+	currentRows, err := tx.Queries().ListExtractedRowsByRun(ctx, in.RunID)
+	if err != nil {
+		return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
+	}
+	ordered := matchBatch(docID, currentRows, in.Rows)
+	if ordered == nil {
+		return DocumentMatchRecordedView{}, 0, nil, command.Problem("MATCH_POLICY_MISMATCH", 422)
+	}
 	calibratedEnabled := CalibratedAutoEnabled()
 	var summary MatchSummaryView
 	summary.TotalRows = int32(len(in.Rows))
 	summary.RetrievalDegraded = in.RetrievalDegraded
 
 	// Authoritative Go Core gate & policy validation before any write.
-	for _, r := range in.Rows {
-		if uuid.Validate(r.RowID) != nil || uuid.Validate(r.RowRevisionID) != nil || !validDecision(r.Decision) {
+	for i, r := range in.Rows {
+		if !validDecision(r.Decision) {
 			return DocumentMatchRecordedView{}, 0, nil, command.Problem("INVALID", 422)
 		}
-		rowRev, rerr := tx.Queries().GetCurrentExtractedRowRevision(ctx, q.GetCurrentExtractedRowRevisionParams{
-			DocumentID: docID,
-			ID:         r.RowID,
-			ID_2:       r.RowRevisionID,
-		})
-		if rerr != nil {
-			if errors.Is(rerr, pgx.ErrNoRows) {
-				return DocumentMatchRecordedView{}, 0, nil, command.Problem("NOT_FOUND", 404)
-			}
-			return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
-		}
+		rowRev := ordered[i]
 		var selectedCand *MatchCandidateView
 		for i := range r.Candidates {
 			c := r.Candidates[i]
@@ -419,7 +438,7 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 			if c.EligibleForAuto && !gSum.AllPassed {
 				return DocumentMatchRecordedView{}, 0, nil, command.Problem("MATCH_POLICY_MISMATCH", 422)
 			}
-			if r.SelectedSkuRevisionID != nil && *r.SelectedSkuRevisionID == c.SkuRevisionID {
+			if r.SelectedSkuID != nil && *r.SelectedSkuID == c.SkuID && r.SelectedSkuRevisionID != nil && *r.SelectedSkuRevisionID == c.SkuRevisionID {
 				selectedCand = &r.Candidates[i]
 			}
 		}
@@ -448,21 +467,22 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 				return DocumentMatchRecordedView{}, 0, nil, command.Problem("MATCH_POLICY_MISMATCH", 422)
 			}
 			sqlGateSum, _, sqlErr := VerifyRowAgainstSKUFromSQL(ctx, tx, SQLRowIdentity{
-				SupplierID:     doc.SupplierID.String(),
-				RawName:        textVal(rowRev.RawName),
-				SupplierSku:    textVal(rowRev.SupplierSku),
-				Barcode:        textVal(rowRev.Barcode),
-				Brand:          textVal(rowRev.Brand),
-				IngredientsRaw: rowRev.IngredientsRaw,
-				StrengthRaw:    rowRev.StrengthRaw,
-				DosageForm:     textVal(rowRev.DosageForm),
-				Route:          textVal(rowRev.Route),
-				ReleaseType:    textVal(rowRev.ReleaseType),
-				Manufacturer:   textVal(rowRev.Manufacturer),
-				PackRaw:        textVal(rowRev.PackRaw),
-				OrderUnit:      textVal(rowRev.OrderUnit),
-				EvidenceIds:    rowRev.EvidenceIds,
-				Issues:         rowRev.Issues,
+				SupplierID:           doc.SupplierID.String(),
+				RawName:              textVal(rowRev.RawName),
+				SupplierSku:          textVal(rowRev.SupplierSku),
+				Barcode:              textVal(rowRev.Barcode),
+				Brand:                textVal(rowRev.Brand),
+				IngredientsRaw:       rowRev.IngredientsRaw,
+				StrengthRaw:          rowRev.StrengthRaw,
+				DosageForm:           textVal(rowRev.DosageForm),
+				Route:                textVal(rowRev.Route),
+				ReleaseType:          textVal(rowRev.ReleaseType),
+				Manufacturer:         textVal(rowRev.Manufacturer),
+				PackRaw:              textVal(rowRev.PackRaw),
+				OrderUnit:            textVal(rowRev.OrderUnit),
+				EvidenceIds:          rowRev.EvidenceIds,
+				Issues:               rowRev.Issues,
+				PromptInjectionFlags: rowRev.PromptInjectionFlags,
 			}, *r.SelectedSkuID, *r.SelectedSkuRevisionID, false)
 			if sqlErr != nil || !sqlGateSum.AllPassed {
 				slog.Warn("match result rejected by SQL gate verification", "document_id", docID, "row_id", r.RowID, "sku_id", *r.SelectedSkuID, "err", sqlErr, "failed_gates", sqlGateSum.FailedGates, "gates", sqlGateSum.Gates)
@@ -483,10 +503,6 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 			summary.UnmatchedCount++
 		case "REJECTED_CONFLICT":
 			summary.RejectedConflictCount++
-		case "MANUAL_MATCHED":
-			summary.ManualMatchedCount++
-		case "EXCLUDED":
-			summary.ExcludedCount++
 		}
 	}
 
@@ -575,11 +591,8 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 			return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 		}
 		disp := "NEEDS_REVIEW"
-		switch r.Decision {
-		case "AUTO_MATCHED", "MANUAL_MATCHED":
+		if r.Decision == "AUTO_MATCHED" {
 			disp = "MATCHED"
-		case "EXCLUDED":
-			disp = "EXCLUDED"
 		}
 		if err := tx.Queries().UpdateExtractedRowDisposition(ctx, q.UpdateExtractedRowDispositionParams{
 			Disposition: disp,
@@ -694,7 +707,7 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 
 func validDecision(s string) bool {
 	switch s {
-	case "AUTO_MATCHED", "NEEDS_REVIEW", "UNMATCHED", "REJECTED_CONFLICT", "MANUAL_MATCHED", "EXCLUDED":
+	case "AUTO_MATCHED", "NEEDS_REVIEW", "UNMATCHED", "REJECTED_CONFLICT":
 		return true
 	default:
 		return false

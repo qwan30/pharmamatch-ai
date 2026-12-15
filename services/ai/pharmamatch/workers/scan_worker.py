@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import os
-import secrets
-import socket
 import threading
 import uuid
 from collections.abc import Callable
@@ -22,21 +20,15 @@ from pharmamatch.security.sandbox_scanner import (
     ScanOutcome,
     scan_bytes_isolated,
 )
-from pharmamatch.workers.base import LeaseHeartbeater
+from pharmamatch.workers.base import (
+    LeaseHeartbeater,
+    default_traceparent,
+    default_worker_id,
+    lease_settings,
+)
 from pharmamatch.workers.celery_app import celery_app
 
 ScannerCallable = Callable[..., ScanOutcome]
-
-
-def _default_worker_id() -> str:
-    configured = os.getenv("PM_WORKER_ID", "").strip()
-    if configured:
-        return configured[:160]
-    return f"worker-scan-{socket.gethostname()}-{os.getpid()}"[:160]
-
-
-def _default_traceparent() -> str:
-    return f"00-{secrets.token_hex(16)}-{secrets.token_hex(8)}-01"
 
 
 def execute_scan_job(
@@ -51,18 +43,11 @@ def execute_scan_job(
     scan_timeout_seconds: float | None = None,
     scanner_fn: ScannerCallable = scan_bytes_isolated,
 ) -> dict[str, Any]:
-    resolved_worker = worker_id or _default_worker_id()
+    resolved_worker = worker_id or default_worker_id("scan")
     resolved_req = request_id or str(uuid.uuid4())
-    resolved_trace = traceparent or _default_traceparent()
-    resolved_lease = (
-        lease_seconds
-        if lease_seconds is not None
-        else int(os.getenv("PM_JOB_LEASE_SECONDS", "90"))
-    )
-    resolved_hb = (
-        heartbeat_interval_seconds
-        if heartbeat_interval_seconds is not None
-        else float(os.getenv("PM_HEARTBEAT_INTERVAL_SECONDS", "20"))
+    resolved_trace = traceparent or default_traceparent()
+    resolved_lease, resolved_hb = lease_settings(
+        lease_seconds, heartbeat_interval_seconds
     )
     resolved_timeout = (
         scan_timeout_seconds

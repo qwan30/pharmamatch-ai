@@ -241,84 +241,6 @@ func (q *Queries) GetActiveCatalogIndexGeneration(ctx context.Context) (GetActiv
 	return i, err
 }
 
-const getCurrentExtractedRowRevision = `-- name: GetCurrentExtractedRowRevision :one
-SELECT
- r.id AS row_id,
- v.id AS row_revision_id,
- r.source_row_key,
- v.raw_name,
- v.normalized_name,
- v.supplier_sku,
- v.barcode,
- v.brand,
- v.ingredients_raw,
- v.strength_raw,
- v.dosage_form,
- v.route,
- v.release_type,
- v.manufacturer,
- v.pack_raw,
- v.order_unit,
- v.evidence_ids,
- v.issues
-FROM extracted_rows r
-JOIN row_revisions v ON v.tenant_id = r.tenant_id AND v.row_id = r.id AND v.revision_no = r.current_revision_no
-WHERE r.id = $1 AND v.id = $2 AND r.document_id = $3::uuid
-`
-
-type GetCurrentExtractedRowRevisionParams struct {
-	ID         string
-	ID_2       string
-	DocumentID string
-}
-
-type GetCurrentExtractedRowRevisionRow struct {
-	RowID          string
-	RowRevisionID  string
-	SourceRowKey   string
-	RawName        pgtype.Text
-	NormalizedName pgtype.Text
-	SupplierSku    pgtype.Text
-	Barcode        pgtype.Text
-	Brand          pgtype.Text
-	IngredientsRaw []string
-	StrengthRaw    []string
-	DosageForm     pgtype.Text
-	Route          pgtype.Text
-	ReleaseType    pgtype.Text
-	Manufacturer   pgtype.Text
-	PackRaw        pgtype.Text
-	OrderUnit      pgtype.Text
-	EvidenceIds    []string
-	Issues         []string
-}
-
-func (q *Queries) GetCurrentExtractedRowRevision(ctx context.Context, arg GetCurrentExtractedRowRevisionParams) (GetCurrentExtractedRowRevisionRow, error) {
-	row := q.db.QueryRow(ctx, getCurrentExtractedRowRevision, arg.ID, arg.ID_2, arg.DocumentID)
-	var i GetCurrentExtractedRowRevisionRow
-	err := row.Scan(
-		&i.RowID,
-		&i.RowRevisionID,
-		&i.SourceRowKey,
-		&i.RawName,
-		&i.NormalizedName,
-		&i.SupplierSku,
-		&i.Barcode,
-		&i.Brand,
-		&i.IngredientsRaw,
-		&i.StrengthRaw,
-		&i.DosageForm,
-		&i.Route,
-		&i.ReleaseType,
-		&i.Manufacturer,
-		&i.PackRaw,
-		&i.OrderUnit,
-		&i.EvidenceIds,
-		&i.Issues,
-	)
-	return i, err
-}
-
 const getCurrentMatchRun = `-- name: GetCurrentMatchRun :one
 SELECT id, document_id, document_run_id, policy_version, index_generation, calibrated_auto_enabled,
  retrieval_degraded, total_rows, auto_matched_count, needs_review_count, unmatched_count,
@@ -836,46 +758,6 @@ func (q *Queries) ListCatalogSnapshotSkus(ctx context.Context, arg ListCatalogSn
 			&i.BaseUnitsPerOrderPack,
 			&i.Status,
 			&i.IdentitySignature,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listExtractedRowsWithRevisionIDByRun = `-- name: ListExtractedRowsWithRevisionIDByRun :many
-SELECT r.id AS row_id, v.id AS row_revision_id, r.source_row_key, r.ordinal
-FROM extracted_rows r
-JOIN row_revisions v ON v.tenant_id = r.tenant_id AND v.row_id = r.id AND v.revision_no = r.current_revision_no
-WHERE r.run_id = $1
-ORDER BY r.ordinal ASC
-`
-
-type ListExtractedRowsWithRevisionIDByRunRow struct {
-	RowID         string
-	RowRevisionID string
-	SourceRowKey  string
-	Ordinal       int32
-}
-
-func (q *Queries) ListExtractedRowsWithRevisionIDByRun(ctx context.Context, runID string) ([]ListExtractedRowsWithRevisionIDByRunRow, error) {
-	rows, err := q.db.Query(ctx, listExtractedRowsWithRevisionIDByRun, runID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListExtractedRowsWithRevisionIDByRunRow{}
-	for rows.Next() {
-		var i ListExtractedRowsWithRevisionIDByRunRow
-		if err := rows.Scan(
-			&i.RowID,
-			&i.RowRevisionID,
-			&i.SourceRowKey,
-			&i.Ordinal,
 		); err != nil {
 			return nil, err
 		}

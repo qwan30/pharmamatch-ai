@@ -9,6 +9,7 @@ from pharmamatch.parsers.money_and_fields import (
     STRENGTH_RE,
     document_strengths,
     dosage_unit,
+    extra_ingredient_patterns,
     normalize_text,
 )
 
@@ -33,7 +34,9 @@ def component_evidence(
         return ingredient_codes.get(name, name)
 
     raw_name = normalize_text(str(row.get("rawName") or "")) or ""
-    raw_strengths = list(document_strengths(raw_name))
+    raw_strengths = list(
+        document_strengths(raw_name, extra_ingredients=ingredient_codes.keys())
+    )
     inline = [
         _component(canonical_ingredient(name), match) for match, name in raw_strengths
     ]
@@ -59,6 +62,12 @@ def component_evidence(
         canonical_ingredient(match[1])
         for match in INGREDIENT_NAME_RE.finditer(raw_name)
     }
+    extra_token_re, _ = extra_ingredient_patterns(ingredient_codes.keys())
+    if extra_token_re is not None:
+        source_names.update(
+            canonical_ingredient(match[1])
+            for match in extra_token_re.finditer(raw_name)
+        )
     names = [canonical_ingredient(name) for name in _strings(row.get("ingredientsRaw"))]
     components = inline or explicit
     if explicit and inline and not conflict:

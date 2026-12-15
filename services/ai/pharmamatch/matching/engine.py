@@ -17,8 +17,11 @@ from pharmamatch.matching.gates import (
 from pharmamatch.matching.observations import component_evidence
 from pharmamatch.parsers.money_and_fields import (
     observed_brand,
+    observed_dosage_form,
+    observed_manufacturer_code,
     observed_pack,
     observed_release_type,
+    observed_route,
 )
 
 MATCH_MODEL_VERSION = "stub-hybrid-bge-m3-reranker-v1"
@@ -218,9 +221,20 @@ def build_observed_for_candidate(
         for name in _as_str_list(component.get("ingredientNames"))
     }
     components, component_conflict = component_evidence(row, ingredient_codes)
-    raw_release = observed_release_type(str(row.get("rawName") or ""))
+    raw_name = str(row.get("rawName") or "")
+    dosage_form = str(row.get("dosageForm") or "").strip()
+    if not dosage_form or dosage_form.upper() in {"UNKNOWN", "NOT_APPLICABLE"}:
+        dosage_form = observed_dosage_form(raw_name)
+    route, route_conflict = observed_route(raw_name, str(row.get("route") or ""))
+    manufacturer_code = str(row.get("manufacturer") or "").strip()
+    if not manufacturer_code or manufacturer_code.upper() in {
+        "UNKNOWN",
+        "NOT_APPLICABLE",
+    }:
+        manufacturer_code = observed_manufacturer_code(raw_name)
+    raw_release = observed_release_type(raw_name)
     extracted_release = str(row.get("releaseType") or "").strip().upper()
-    if extracted_release == "UNKNOWN":
+    if extracted_release in {"UNKNOWN", "NOT_APPLICABLE"}:
         extracted_release = ""
     return {
         "identifierKind": id_kind,
@@ -232,13 +246,14 @@ def build_observed_for_candidate(
         "genericOnly": bool(row.get("genericOnly", False)),
         "components": components,
         "componentEvidenceConflict": component_conflict,
-        "dosageForm": row.get("dosageForm") or "",
-        "route": row.get("route") or "",
+        "dosageForm": dosage_form,
+        "route": route,
+        "routeEvidenceConflict": route_conflict,
         "releaseType": extracted_release or raw_release,
         "releaseEvidenceConflict": bool(
             raw_release and extracted_release and raw_release != extracted_release
         ),
-        "manufacturerCode": row.get("manufacturer") or "",
+        "manufacturerCode": manufacturer_code,
         "packOrderUnit": pack_order,
         "packEvidenceConflict": pack_conflict,
         "packBaseUnit": pack_base,
@@ -572,6 +587,28 @@ def match_document_rows(
         top_cands = [t[2] for t in scored_candidates[:20]]
 
         if not scored_candidates:
+            if retrieved is not None and retrieved.exact_conflict:
+                conflict_count += 1
+                reason_codes = ["G01_CONFLICT"]
+                if retrieval_degraded:
+                    reason_codes.append("INDEX_UNAVAILABLE")
+                row_results.append(
+                    {
+                        "rowId": row_id,
+                        "rowRevisionId": row_rev_id,
+                        "sourceRowKey": source_key,
+                        "decision": "REJECTED_CONFLICT",
+                        "decisionReason": "HARD_GATE_CONFLICT",
+                        "selectedSkuId": None,
+                        "selectedSkuRevisionId": None,
+                        "calibratedPBps": None,
+                        "usedExactFastPath": False,
+                        "usedSemanticRetrieval": not retrieval_degraded,
+                        "reasonCodes": reason_codes,
+                        "candidates": [],
+                    }
+                )
+                continue
             unmatched_count += 1
             reason_codes = (
                 ["INDEX_UNAVAILABLE"] if retrieval_degraded else ["NO_CANDIDATES"]

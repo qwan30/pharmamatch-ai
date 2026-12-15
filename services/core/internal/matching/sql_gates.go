@@ -19,12 +19,16 @@ var (
 	releaseExtendedRe  = regexp.MustCompile(`(?i)phóng\s+thích\s+kéo\s+dài|giải\s+phóng\s+kéo\s+dài|phong\s+thich\s+keo\s+dai|giai\s+phong\s+keo\s+dai|\b(?:extended|xr|sr|er)\b`)
 	releaseDelayedRe   = regexp.MustCompile(`(?i)\b(?:delayed|dr)\b`)
 	releaseImmediateRe = regexp.MustCompile(`(?i)\b(?:immediate|ir)\b`)
+	routeOralRe        = regexp.MustCompile(`(?i)(?:^|[^\pL\pN_])(?:oral|uống|uong)(?:$|[^\pL\pN_])`)
+	routeIVRe          = regexp.MustCompile(`(?i)(?:^|[^\pL\pN_])(?:intravenous|tiêm\s+tĩnh\s+mạch|tiem\s+tinh\s+mach|iv)(?:$|[^\pL\pN_])`)
+	routeIMRe          = regexp.MustCompile(`(?i)(?:^|[^\pL\pN_])(?:intramuscular|tiêm\s+bắp|tiem\s+bap|im)(?:$|[^\pL\pN_])`)
+	routeTopicalRe     = regexp.MustCompile(`(?i)(?:^|[^\pL\pN_])(?:topical|dùng\s+ngoài|dung\s+ngoai|bôi\s+ngoài|boi\s+ngoai)(?:$|[^\pL\pN_])`)
 	dosageFormPatterns = []struct {
 		pattern *regexp.Regexp
 		form    string
 	}{
-		{regexp.MustCompile(`(?i)viên\s+sủi|effervescent\s+tablet`), "EFFERVESCENT_TABLET"},
-		{regexp.MustCompile(`(?i)viên\s+(?:nén\s+)?bao\s+phim|film[- ]?coated\s+tablet`), "FILM_COATED_TABLET"},
+		{regexp.MustCompile(`(?i)viên\s+sủi|vien\s+sui|effervescent\s+tablet`), "EFFERVESCENT_TABLET"},
+		{regexp.MustCompile(`(?i)viên\s+(?:nén\s+)?bao\s+phim|vien\s+(?:nen\s+)?bao\s+phim|film[- ]?coated\s+tablet`), "FILM_COATED_TABLET"},
 		{regexp.MustCompile(`(?i)viên\s+nén|vien\s+nen|tablet`), "TABLET"},
 		{regexp.MustCompile(`(?i)viên\s+nang|vien\s+nang|capsule`), "CAPSULE"},
 		{regexp.MustCompile(`(?i)siro|syrup`), "SYRUP"},
@@ -34,7 +38,7 @@ var (
 		{regexp.MustCompile(`(?i)kem\s+bôi|kem\s+boi|cream`), "CREAM"},
 		{regexp.MustCompile(`(?i)\bgel\b`), "GEL"},
 		{regexp.MustCompile(`(?i)thuốc\s+đặt|thuoc\s+dat|suppository`), "SUPPOSITORY"},
-		{regexp.MustCompile(`(?i)gói|goi|sachet|powder`), "SACHET"},
+		{regexp.MustCompile(`(?i)(?:^|[^\pL\pN_])(?:gói|goi)(?:$|[^\pL\pN_])|sachet|powder`), "SACHET"},
 		{regexp.MustCompile(`(?i)hỗn\s+dịch|hon\s+dich|suspension`), "SUSPENSION"},
 	}
 )
@@ -58,26 +62,34 @@ type SQLRowIdentity struct {
 	PromptInjectionFlags []string
 }
 
+func observedRoute(rawName, structured string) (string, bool) {
+	normalized := normalizeRowText(rawName)
+	route := identity.Canonical(structured)
+	if !identity.Known(route) {
+		route = ""
+	}
+	for _, entry := range []struct {
+		pattern *regexp.Regexp
+		value   string
+	}{{routeOralRe, "ORAL"}, {routeIVRe, "IV"}, {routeIMRe, "IM"}, {routeTopicalRe, "TOPICAL"}} {
+		if entry.pattern.MatchString(normalized) {
+			if route != "" && route != entry.value {
+				return "", true
+			}
+			route = entry.value
+		}
+	}
+	return route, false
+}
+
 func inferFromRawName(rawName, field string) string {
 	normalized := normalizeRowText(rawName)
-	lower := strings.ToLower(normalized)
 	switch field {
 	case "dosageForm":
 		for _, entry := range dosageFormPatterns {
 			if entry.pattern.MatchString(normalized) {
 				return entry.form
 			}
-		}
-	case "route":
-		switch {
-		case strings.Contains(lower, "oral") || strings.Contains(lower, "uống") || strings.Contains(lower, "uong"):
-			return "ORAL"
-		case strings.Contains(lower, "intravenous") || strings.Contains(lower, " iv "):
-			return "IV"
-		case strings.Contains(lower, "intramuscular") || strings.Contains(lower, " im "):
-			return "IM"
-		case strings.Contains(lower, "topical"):
-			return "TOPICAL"
 		}
 	case "releaseType":
 		switch {
@@ -119,7 +131,7 @@ func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRow
 	ingredientCodes := make(map[string]string)
 	for _, c := range compRows {
 		for _, name := range c.IngredientNames {
-			ingredientCodes[identity.Canonical(name)] = c.IngredientCode
+			ingredientCodes[identity.Canonical(normalizeRowText(name))] = c.IngredientCode
 		}
 		candComps = append(candComps, identity.Component{
 			IngredientCode:    c.IngredientCode,
@@ -173,13 +185,10 @@ func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRow
 	}
 
 	dosageForm := strings.TrimSpace(row.DosageForm)
-	if dosageForm == "" {
+	if !identity.Known(dosageForm) {
 		dosageForm = inferFromRawName(row.RawName, "dosageForm")
 	}
-	route := strings.TrimSpace(row.Route)
-	if route == "" {
-		route = inferFromRawName(row.RawName, "route")
-	}
+	route, routeConflict := observedRoute(row.RawName, row.Route)
 	releaseType := identity.Canonical(row.ReleaseType)
 	rawReleaseType := inferFromRawName(row.RawName, "releaseType")
 	releaseConflict := identity.Known(releaseType) && rawReleaseType != "" && rawReleaseType != releaseType
@@ -187,7 +196,7 @@ func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRow
 		releaseType = rawReleaseType
 	}
 	mfr := strings.TrimSpace(row.Manufacturer)
-	if mfr == "" {
+	if !identity.Known(mfr) {
 		mfr = inferFromRawName(row.RawName, "manufacturer")
 	}
 	packOrder, packBase, packCount, packConflict := extractObservedPack(row.PackRaw, row.RawName)
@@ -219,6 +228,7 @@ func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRow
 		Components:                components,
 		DosageForm:                dosageForm,
 		Route:                     route,
+		RouteEvidenceConflict:     routeConflict,
 		ReleaseType:               releaseType,
 		ManufacturerCode:          mfr,
 		PackOrderUnit:             packOrder,

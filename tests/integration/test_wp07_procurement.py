@@ -587,6 +587,27 @@ def test_at18_po_revisions_sod_self_approval_and_two_step_20m_threshold() -> Non
     snap_hash = po["snapshotHash"]
     assert po["status"] == "SUBMITTED" and po["requiredApprovals"] == 2 and len(snap_hash) == 64, po
 
+    def pending_step(token: str) -> dict:
+        from urllib.parse import urlencode
+
+        steps = []
+        params = {"limit": "100"}
+        while True:
+            _, _, queue = api_request(
+                "GET", f"/api/v1/approvals?{urlencode(params)}", token=token, tenant=TENANT_A, expected_status=200
+            )
+            steps.extend(item for item in queue["data"] if item["purchaseOrderId"] == po["id"])
+            cursor = queue["meta"].get("next_cursor")
+            if not cursor:
+                break
+            assert cursor != params.get("cursor")
+            params["cursor"] = cursor
+        (step,) = steps
+        return step
+
+    first = pending_step(manager)
+    assert first["stepNo"] == 1 and first["canApprove"], first
+
     # SoD: Buyer (creator/submitter) CANNOT self-approve -> 403
     _, _, sod_err = api_request(
         "POST",
@@ -611,6 +632,11 @@ def test_at18_po_revisions_sod_self_approval_and_two_step_20m_threshold() -> Non
     )
     po = ap1["data"]["purchaseOrder"]
     assert po["status"] == "SUBMITTED" and po["completedApprovals"] == 1, po
+
+    second = pending_step(manager)
+    assert second["stepNo"] == 2 and not second["canApprove"], second
+    assert second["blockReason"] == "DUPLICATE_APPROVER", second
+    assert pending_step(admin)["canApprove"]
 
     # SoD: Manager CANNOT satisfy step 2 as duplicate approver -> 403 or 409
     st_dup, _, dup_err = api_request(

@@ -84,7 +84,7 @@ INSERT INTO row_revisions(
 ) RETURNING id, row_id, revision_no;
 
 -- name: ListExtractedRowsByRun :many
-SELECT r.id, r.source_row_key, r.ordinal, r.current_revision_no,
+SELECT r.id, r.document_id, v.id AS row_revision_id, r.source_row_key, r.ordinal, r.current_revision_no,
  v.raw_name, v.normalized_name, v.supplier_sku, v.barcode, v.brand,
  v.ingredients_raw, v.strength_raw, v.dosage_form, v.route, v.release_type,
  v.manufacturer, v.pack_raw, v.lot_number, v.expiry_date, v.qty_packs,
@@ -92,6 +92,7 @@ SELECT r.id, r.source_row_key, r.ordinal, r.current_revision_no,
  v.notes, v.provenance, v.confidence_bps, v.evidence_ids, v.warnings,
  v.issues, v.prompt_injection_flags
 FROM extracted_rows r
+JOIN document_runs dr ON dr.tenant_id = r.tenant_id AND dr.id = r.run_id AND dr.document_id = r.document_id AND dr.is_current
 JOIN row_revisions v ON v.tenant_id = r.tenant_id AND v.row_id = r.id AND v.revision_no = r.current_revision_no
 WHERE r.run_id = $1
 ORDER BY r.ordinal ASC;

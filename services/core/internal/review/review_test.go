@@ -5,7 +5,30 @@ import (
 
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
+	q "pharmamatch/core/internal/platform/db/queries"
 )
+
+func TestApplyRequiresReviewedRevision(t *testing.T) {
+	const revision = "10000000-0000-4000-8000-000000000001"
+	row := q.ListCurrentDocumentRowsForApplyRow{
+		SelectedSkuRevisionID: pgUUIDFromStr(revision),
+		CurrentSkuRevisionID:  revision,
+		SkuStatus:             "ACTIVE",
+		RevisionActive:        true,
+	}
+	if err := validateApplySKU(row); err != nil {
+		t.Fatal(err)
+	}
+	row.CurrentSkuRevisionID = "10000000-0000-4000-8000-000000000002"
+	if err := validateApplySKU(row); err == nil || err.Status != 409 || err.Code != "STALE_SKU" {
+		t.Fatalf("catalog changed after review, got %v", err)
+	}
+	row.CurrentSkuRevisionID = revision
+	row.RevisionActive = false
+	if err := validateApplySKU(row); err == nil || err.Code != "SKU_INACTIVE" {
+		t.Fatalf("inactive revision, got %v", err)
+	}
+}
 
 func TestReviewPermissionsMatrix(t *testing.T) {
 	cases := []struct {

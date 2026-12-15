@@ -12,3 +12,5 @@ Read the global rules in C:/Users/NITRO/.codex/plugins/marketplaces/ecc/AGENTS.m
 - Start with make bootstrap, make up, make migrate and make seed. Run make lint, make test, make test-contract, make test-integration, make test-security and make test-e2e. Use make down to stop the isolated stack.
 - Record evidence under artifacts/wp01 and artifacts/verify. Keep later scenarios pending in docs/release-checklist.md. Never claim full release on partial results.
 - Require independent review. Leave publishing, destructive database changes, enabling calibrated decisions and deployment to an explicitly authorized step.
+- Search for existing implementations and callers before adding code. Explain why any new dependency, service, abstraction or agent is needed. Remove superseded paths after checking runtime registration, evaluation and test consumers.
+- Keep each change focused. Update existing documentation, leave reproducible logs and build outputs untracked, and inspect the complete diff for duplication and unintended changes. Report which behavior was verified and which checks remain open.

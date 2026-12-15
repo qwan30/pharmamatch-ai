@@ -10,14 +10,8 @@ import { Results, useList, useSave } from "@/components/catalog/api"
 import { reason } from "@/components/catalog/reasons"
 
 export function ApprovalsInbox() {
-  const { t, locale, date, notify } = useApp()
+  const { t } = useApp()
   const [status, setStatus] = useState("")
-  const [selected, setSelected] = useState<{ item: ApprovalQueueItem; mode: "approve" | "reject" } | null>(null)
-  const { save, pending, feedback } = useSave()
-  const query = useList<ApprovalQueueItem>("approvals", { status })
-
-  const pendingItems = query.rows.filter((i) => i.status === "PENDING")
-  const pendingValueVnd = pendingItems.reduce((sum, i) => sum + BigInt(i.totalVnd), BigInt(0)).toString()
 
   return (
     <>
@@ -33,14 +27,28 @@ export function ApprovalsInbox() {
         value={status}
         onChange={setStatus}
         items={[
-          { value: "", label: t("All", "Tất cả") },
-          { value: "PENDING", label: t("Pending", "Chờ duyệt") },
+          { value: "", label: t("Pending", "Chờ duyệt") },
           { value: "APPROVED", label: t("Approved", "Đã duyệt") },
           { value: "REJECTED", label: t("Rejected", "Từ chối") },
           { value: "INVALIDATED", label: t("Invalidated", "Hủy hiệu lực") },
         ]}
       />
 
+      <ApprovalQueue key={status} status={status} />
+    </>
+  )
+}
+
+function ApprovalQueue({ status }: { status: string }) {
+  const { t, locale, date, notify } = useApp()
+  const [selected, setSelected] = useState<{ item: ApprovalQueueItem; mode: "approve" | "reject" } | null>(null)
+  const { save, pending, feedback } = useSave()
+  const query = useList<ApprovalQueueItem>("approvals", { status })
+  const pendingItems = query.rows.filter((i) => i.status === "PENDING")
+  const pendingValueVnd = pendingItems.reduce((sum, i) => sum + BigInt(i.totalVnd), BigInt(0)).toString()
+
+  return (
+    <>
       <Results query={query}>
         <div className="proc-summary">
           <div className="proc-metric">

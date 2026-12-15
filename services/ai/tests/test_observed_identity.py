@@ -16,6 +16,23 @@ from pharmamatch.parsers.money_and_fields import (
 
 
 @pytest.mark.parametrize(
+    ("name", "route", "expected"),
+    [
+        ("Example ORAL / IV", "", "CONFLICT"),
+        ("Example IV", "ORAL", "CONFLICT"),
+        ("Example ORAL uống", "oral", "PASS"),
+    ],
+)
+def test_conflicting_routes_block_exact_matches(
+    name: str, route: str, expected: str
+) -> None:
+    row = {"rawName": name, "route": route, "supplierSku": "EXAMPLE"}
+    candidate = {"route": "ORAL", "skuCode": "EXAMPLE", "mappingVerified": True}
+    observed = build_observed_for_candidate(row, candidate, exact_id_match=True)
+    assert evaluate_gates_from_dict(observed, candidate)["G06"] == expected
+
+
+@pytest.mark.parametrize(
     ("raw_name", "strengths", "g03", "g04"),
     [
         ("Amoxicillin 500mg/5ml", ["500mg/5ml"], "CONFLICT", "CONFLICT"),
@@ -248,3 +265,100 @@ def test_hybrid_candidate_requires_known_identity_signature(signature: str) -> N
         retrieved_rows={row_id: RetrievedRow(None, [item], {}, {}, {sku_id: 1})},
     )
     assert report["rows"][0]["candidates"][0]["gates"]["G10"] == "UNKNOWN"
+
+
+def test_raw_name_infers_route_mfr_and_dosage_form_symmetrically() -> None:
+    sku_id = "66666666-6666-4666-8666-666666666662"
+    rev_id = "77777777-7777-4777-8777-777777777772"
+    row_id = "88888888-8888-4888-8888-888888888882"
+    rrev_id = "99999999-9999-4999-8999-999999999992"
+    candidate: dict[str, Any] = {
+        "skuId": sku_id,
+        "skuRevisionId": rev_id,
+        "skuRevisionNo": 1,
+        "skuCode": "SYN-2",
+        "brand": "Pana Fast",
+        "genericName": "Paracetamol",
+        "dosageForm": "TABLET",
+        "route": "ORAL",
+        "releaseType": "IMMEDIATE",
+        "manufacturerCode": "SYN-MFR-01",
+        "packOrderUnit": "BOX",
+        "packBaseUnit": "TABLET",
+        "packBaseUnitsPerOrderPack": 100,
+        "status": "ACTIVE",
+        "identitySignature": "sig-2",
+        "verifiedIdentifiers": ["SUP-0202"],
+        "verifiedAliases": [],
+        "components": [
+            {
+                "ingredientCode": "ING-A",
+                "ingredientNames": ["PARACETAMOL"],
+                "amount": "500",
+                "unit": "mg",
+                "denominatorAmount": "1",
+                "denominatorUnit": "tablet",
+            }
+        ],
+    }
+    row = {
+        "rowId": row_id,
+        "rowRevisionId": rrev_id,
+        "sourceRowKey": "S!R2",
+        "supplierSku": "SUP-0202",
+        "rawName": "Pana Fast 500mg/tablet IV SYN-MFR-02",
+        "evidenceIds": ["ev-1"],
+        "issues": [],
+    }
+    obs = build_observed_for_candidate(row, candidate, exact_id_match=True)
+    assert obs["route"] == "IV"
+    assert obs["manufacturerCode"] == "SYN-MFR-02"
+    assert obs["dosageForm"] == "tablet"
+
+    report = match_document_rows(
+        document_id="11111111-1111-4111-8111-111111111111",
+        run_id="33333333-3333-4333-8333-333333333333",
+        tenant_id="44444444-4444-4444-8444-444444444444",
+        policy_version="policy-v1",
+        calibrated_auto_enabled=False,
+        rows=[row],
+        snapshot={"items": [candidate]},
+    )
+    assert report["rows"][0]["decision"] == "REJECTED_CONFLICT"
+    assert report["rows"][0]["candidates"][0]["gates"]["G06"] == "CONFLICT"
+    assert report["rows"][0]["candidates"][0]["gates"]["G08"] == "CONFLICT"
+
+
+@pytest.mark.parametrize(
+    "raw_name",
+    ["Glucophage 500mg/tablet", "Glucophage Extra"],
+)
+def test_dynamic_catalog_ingredient_names_drive_g03_without_hardcoding(
+    raw_name: str,
+) -> None:
+    candidate = {
+        "brand": "Glucophage Extra",
+        "components": [
+            {
+                "ingredientCode": "ING-MET",
+                "ingredientNames": ["METFORMIN", "GLUCOPHAGE"],
+                "amount": "500",
+                "unit": "mg",
+                "denominatorAmount": "1",
+                "denominatorUnit": "tablet",
+            }
+        ],
+    }
+    row = {"rawName": raw_name, "strengthRaw": ["500mg/tablet"], "ingredientsRaw": []}
+    observed = build_observed_for_candidate(row, candidate, exact_id_match=False)
+    gates = evaluate_gates_from_dict(observed, candidate)
+    assert (gates["G03"], gates["G04"]) == ("PASS", "PASS")
+
+
+def test_pack_trailing_period_after_unit_matches_go() -> None:
+    assert observed_pack("Example Hộp 100 viên.", "") == ("BOX", "TABLET", 100, False)
+    assert observed_pack("Example Hộp 100.5", "") == ("", "", 0, False)
+    unbounded_check = build_observed_for_candidate(
+        {"rawName": "Duong huyet 500mg/tablet Ivermectin"}, {}, exact_id_match=False
+    )
+    assert unbounded_check["route"] == ""

@@ -240,7 +240,11 @@ def evaluate_gates_from_dict(
         return "PASS" if obs_v == cand_v else "CONFLICT"
 
     g05 = _eval_attr("dosageForm", "dosageForm")
-    g06 = _eval_attr("route", "route")
+    g06 = (
+        "CONFLICT"
+        if observed.get("routeEvidenceConflict")
+        else _eval_attr("route", "route")
+    )
     g07 = (
         "CONFLICT"
         if observed.get("releaseEvidenceConflict")

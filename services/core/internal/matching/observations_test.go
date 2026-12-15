@@ -170,3 +170,74 @@ func TestVietnamesePackObservation(t *testing.T) {
 		})
 	}
 }
+
+func TestRouteWordBoundariesAvoidVietnameseSubstringFalsePositives(t *testing.T) {
+	for _, tt := range []struct {
+		raw, want string
+	}{
+		{"Duong huyet 500mg", ""},
+		{"Thuong ton 500mg", ""},
+		{"Luong tim mach 500mg", ""},
+		{"Ivermectin 3mg", ""},
+		{"Thuốc uống Paracetamol 500mg", "ORAL"},
+		{"Paracetamol uong 500mg", "ORAL"},
+		{"Paracetamol IV 500mg", "IV"},
+		{"Diclofenac IM 75mg", "IM"},
+		{"Hydrocortisone dùng ngoài", "TOPICAL"},
+	} {
+		if got, conflict := observedRoute(tt.raw, ""); conflict || got != tt.want {
+			t.Errorf("observedRoute(%q) = %q, conflict %t, want %q", tt.raw, got, conflict, tt.want)
+		}
+	}
+}
+
+func TestRouteConflictOverridesVerifiedIdentifier(t *testing.T) {
+	for _, tt := range []struct{ raw, structured, want string }{
+		{"Example ORAL / IV", "", VerdictConflict},
+		{"Example IV", "ORAL", VerdictConflict},
+		{"Example ORAL uống", "oral", VerdictPass},
+	} {
+		route, conflict := observedRoute(tt.raw, tt.structured)
+		summary, _ := VerifyAllGates(ObservedIdentity{
+			Route: route, RouteEvidenceConflict: conflict,
+			IdentifierValue: "verified", IdentifierVerified: true, IdentifierMatchesSku: true,
+		}, CandidateIdentity{Route: "ORAL", MappingVerified: true})
+		if summary.Gates.G06 != tt.want {
+			t.Errorf("%q with route %q got %s, want %s", tt.raw, tt.structured, summary.Gates.G06, tt.want)
+		}
+	}
+}
+
+func TestDynamicCatalogIngredientNamesInGoObservations(t *testing.T) {
+	aliases := map[string]string{
+		"METFORMIN":  "ING-MET",
+		"GLUCOPHAGE": "ING-MET",
+	}
+	cand := CandidateIdentity{Components: []identity.Component{{
+		IngredientCode: "ING-MET", Amount: "500", Unit: "mg", DenominatorAmount: "1", DenominatorUnit: "tablet",
+	}}}
+	for _, row := range []SQLRowIdentity{
+		{RawName: "Glucophage 500mg/tablet"},
+		{RawName: "Glucophage Extra", StrengthRaw: []string{"500mg/tablet"}},
+	} {
+		comps, conflict := observedComponents(row, aliases)
+		if conflict {
+			t.Fatalf("unexpected conflict for %+v", row)
+		}
+		g03, g04 := evalG03G04(ObservedIdentity{Components: comps, ComponentEvidenceConflict: conflict}, cand, false)
+		if g03 != VerdictPass || g04 != VerdictPass {
+			t.Fatalf("%q => G03/G04 = %s/%s, want PASS/PASS (comps=%+v)", row.RawName, g03, g04, comps)
+		}
+	}
+}
+
+func TestPackTrailingPeriodMatchesPython(t *testing.T) {
+	order, unit, count, conflict := extractObservedPack("", "Example Hộp 100 viên.")
+	if order != "BOX" || unit != "TABLET" || count != 100 || conflict {
+		t.Fatalf("got %s/%s/%d conflict=%t", order, unit, count, conflict)
+	}
+	order, unit, count, _ = extractObservedPack("", "Example Hộp 100.5")
+	if order != "" || unit != "" || count != 0 {
+		t.Fatalf("expected decimal not parsed as pack, got %s/%s/%d", order, unit, count)
+	}
+}

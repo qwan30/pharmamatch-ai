@@ -322,12 +322,15 @@ func (s *Service) page(r Request, items []json.RawMessage) (Result, error) {
 	out := NewResult(r, items, 1)
 	out.Meta.More = &more
 	if more {
-		var last struct{ ID, RevisionID string }
+		var last struct{ ID, RevisionID, StepID string }
 		if err := json.Unmarshal(items[r.Limit-1], &last); err != nil {
 			return Result{}, err
 		}
-		if r.Operation == "listRevisions" {
+		switch r.Operation {
+		case "listRevisions":
 			last.ID = last.RevisionID
+		case "listPendingApprovals":
+			last.ID = last.StepID
 		}
 		cursor := s.sign(r, last.ID)
 		out.Meta.Next = &cursor

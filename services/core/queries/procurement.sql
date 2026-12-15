@@ -419,6 +419,12 @@ WHERE purchase_order_id = $2 AND status IN ('PENDING','APPROVED');
 
 -- name: ListPendingApprovalQueue :many
 SELECT
+ EXISTS (
+   SELECT 1 FROM po_approval_steps prior
+   WHERE prior.tenant_id = st.tenant_id AND prior.purchase_order_id = st.purchase_order_id
+     AND prior.revision_id = st.revision_id AND prior.status = 'APPROVED'
+     AND prior.approver_id = sqlc.arg(actor_id)::uuid
+ ) AS already_approved,
  st.id AS step_id,
  po.id AS purchase_order_id,
  po.po_no,
@@ -443,6 +449,7 @@ JOIN purchase_orders po ON po.tenant_id = st.tenant_id AND po.id = st.purchase_o
 JOIN suppliers s ON s.tenant_id = po.tenant_id AND s.id = po.supplier_id
 JOIN warehouses w ON w.tenant_id = po.tenant_id AND w.id = po.warehouse_id
 WHERE (sqlc.arg(status_filter)::text = '' OR st.status = sqlc.arg(status_filter)::text)
+  AND (st.status <> 'PENDING' OR (po.status = 'SUBMITTED' AND st.step_no = po.completed_approvals + 1))
   AND st.id > sqlc.arg(after_id)::uuid
 ORDER BY st.id ASC
 LIMIT sqlc.arg(page_size)::int;

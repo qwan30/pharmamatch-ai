@@ -326,11 +326,19 @@ SELECT
  rr.tax_bps,
  md.decision,
  md.selected_sku_id,
- md.selected_sku_revision_id
+ md.selected_sku_revision_id,
+ COALESCE(p.status, '')::text AS sku_status,
+ COALESCE(p.sku_code, '')::text AS sku_code,
+ COALESCE(p.current_revision_id::text, '')::text AS current_sku_revision_id,
+ COALESCE(sr.active, false)::boolean AS revision_active,
+ COALESCE(sr.order_unit, '')::text AS sku_order_unit,
+ COALESCE(sr.base_units_per_order_pack, 0)::bigint AS base_units_per_order_pack
 FROM extracted_rows er
 JOIN document_runs dr ON dr.tenant_id = er.tenant_id AND dr.id = er.run_id AND dr.is_current = true
 JOIN row_revisions rr ON rr.tenant_id = er.tenant_id AND rr.row_id = er.id AND rr.revision_no = er.current_revision_no
-LEFT JOIN match_decisions md ON md.tenant_id = er.tenant_id AND md.row_id = er.id AND md.is_current = true
+LEFT JOIN match_decisions md ON md.tenant_id = er.tenant_id AND md.row_id = er.id AND md.row_revision_id = rr.id AND md.is_current = true
+LEFT JOIN product_skus p ON p.tenant_id = er.tenant_id AND p.id = md.selected_sku_id
+LEFT JOIN sku_revisions sr ON sr.tenant_id = p.tenant_id AND sr.sku_id = p.id AND sr.id = p.current_revision_id
 WHERE er.document_id = $1
 ORDER BY er.ordinal ASC;
 

@@ -264,19 +264,17 @@ function DocumentsTable({
 }
 
 function stageState(status: string, step: "UPLOADING" | "QUARANTINED" | "QUEUED" | "READY") {
-  const order = ["UPLOADING", "QUARANTINED", "QUEUED", "PROCESSING", "QUEUED_FOR_MATCH", "NEEDS_REVIEW", "READY", "APPLIED"]
+  const order = ["UPLOADING", "QUARANTINED", "QUEUED", "NEEDS_REVIEW", "READY", "APPLIED"]
   if (status === "REJECTED" || status === "FAILED" || status === "CANCELLED") {
     if (step === "UPLOADING") return "done"
     if (step === "QUARANTINED") return status === "REJECTED" ? "error" : "done"
     if (step === "QUEUED" && status === "FAILED") return "error"
     return "pending"
   }
-  const currentIdx = order.indexOf(status)
+  const currentIdx = order.indexOf(["PROCESSING", "QUEUED_FOR_MATCH"].includes(status) ? "QUEUED" : status)
   const stepIdx = order.indexOf(step)
-  if (currentIdx > stepIdx || status === "APPLIED") return "done"
-  if (currentIdx === stepIdx || (step === "QUEUED" && ["PROCESSING", "QUEUED_FOR_MATCH"].includes(status)))
-    return "active"
-  return "pending"
+  if (currentIdx > stepIdx) return "done"
+  return currentIdx === stepIdx ? "active" : "pending"
 }
 
 function DocumentDetailView({ id }: { id: string }) {
@@ -449,12 +447,21 @@ function DocumentDetailView({ id }: { id: string }) {
                     ["QUEUED", t("3. Queue & parse", "3. Hàng đợi & xử lý")],
                     ["READY", t("4. Ready / Applied", "4. Sẵn sàng / Áp dụng")],
                   ] as const
-                ).map(([step, label]) => (
-                  <div key={step} className="doc-stage" data-state={stageState(doc.status, step)}>
-                    <strong>{label}</strong>
-                    <span>{stageState(doc.status, step)}</span>
-                  </div>
-                ))}
+                ).map(([step, label]) => {
+                  const state = stageState(doc.status, step)
+                  const text = {
+                    done: t("Done", "Hoàn tất"),
+                    active: t("In progress", "Đang xử lý"),
+                    error: t("Failed", "Thất bại"),
+                    pending: t("Pending", "Chờ xử lý"),
+                  }
+                  return (
+                    <div key={step} className="doc-stage" data-state={state}>
+                      <strong>{label}</strong>
+                      <span>{text[state]}</span>
+                    </div>
+                  )
+                })}
               </div>
               <dl className="master-details">
                 <div>

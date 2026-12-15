@@ -10743,7 +10743,7 @@
       "post": {
         "operationId": "applyDocument",
         "summary": "apply Reviewed Document to Downstream Workflow",
-        "description": "review.apply. Applies a READY document to its downstream workflow (SUPPLIER_QUOTE -> supplier_offers/offer_revisions with provenance and zero-dup replay per AT-15). Blocks with 422 UNRESOLVED_REVIEW_TASKS or 422 ALL_ROWS_EXCLUDED (AT-14). Requires If-Match.",
+        "description": "review.apply. Every current row must have a current match or an explicit exclusion. Applies a READY document to its downstream workflow (SUPPLIER_QUOTE -> supplier_offers/offer_revisions with provenance and zero-dup replay per AT-15). Blocks with 422 UNRESOLVED_REVIEW_TASKS or 422 ALL_ROWS_EXCLUDED (AT-14). Requires If-Match.",
         "parameters": [
           {
             "name": "X-Request-Id",
@@ -13464,7 +13464,8 @@
     "/approvals": {
       "get": {
         "operationId": "listPendingApprovals",
-        "summary": "List purchase order approval queue items",
+        "summary": "List approval steps by status, defaulting to the next pending step per submitted purchase order",
+        "description": "Pages follow approval step IDs. A prior approver of this revision sees canApprove false with blockReason DUPLICATE_APPROVER on the next pending step.",
         "tags": [
           "Approvals"
         ],

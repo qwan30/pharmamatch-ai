@@ -32,6 +32,7 @@ type GateEvaluations struct {
 
 type ObservedIdentity struct {
 	ReleaseEvidenceConflict   bool                 `json:"releaseEvidenceConflict"`
+	RouteEvidenceConflict     bool                 `json:"routeEvidenceConflict"`
 	PackEvidenceConflict      bool                 `json:"packEvidenceConflict"`
 	ComponentEvidenceConflict bool                 `json:"componentEvidenceConflict"`
 	IdentifierKind            string               `json:"identifierKind"`
@@ -100,6 +101,9 @@ func VerifyAllGates(obs ObservedIdentity, cand CandidateIdentity) (GateSummary, 
 	g.G03, g.G04 = evalG03G04(obs, cand, verifiedID)
 	g.G05 = evalScalar(obs.DosageForm, cand.DosageForm, verifiedID)
 	g.G06 = evalScalar(obs.Route, cand.Route, verifiedID)
+	if obs.RouteEvidenceConflict {
+		g.G06 = VerdictConflict
+	}
 	g.G07 = evalScalar(obs.ReleaseType, cand.ReleaseType, verifiedID)
 	if obs.ReleaseEvidenceConflict {
 		g.G07 = VerdictConflict

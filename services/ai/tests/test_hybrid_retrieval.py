@@ -5,7 +5,11 @@ from uuid import UUID
 import httpx
 
 from pharmamatch.indexing.qdrant_indexer import VectorRanks
-from pharmamatch.matching.engine import build_sparse_vector, match_document_rows
+from pharmamatch.matching.engine import (
+    RetrievedRow,
+    build_sparse_vector,
+    match_document_rows,
+)
 from pharmamatch.matching.retrieval import (
     MatchLookup,
     query_qdrant_ranks,
@@ -201,3 +205,74 @@ def test_exact_identifier_conflict_from_core_sets_g01_conflict(
     )
     assert report["rows"][0]["decision"] == "REJECTED_CONFLICT"
     assert report["rows"][0]["candidates"][0]["gates"]["G01"] == "CONFLICT"
+
+
+def test_empty_candidates_with_exact_conflict_returns_rejected_conflict() -> None:
+    row_id = "88888888-8888-4888-8888-888888888889"
+    rrev_id = "99999999-9999-4999-8999-999999999999"
+    report = match_document_rows(
+        document_id="11111111-1111-4111-8111-111111111111",
+        run_id="33333333-3333-4333-8333-333333333333",
+        tenant_id="44444444-4444-4444-8444-444444444444",
+        policy_version="policy-v1",
+        calibrated_auto_enabled=False,
+        rows=[
+            {
+                "rowId": row_id,
+                "rowRevisionId": rrev_id,
+                "sourceRowKey": "S!R1",
+                "rawName": "Completely unrelated text",
+                "supplierSku": "SUP-CONFLICT",
+                "evidenceIds": ["ev-1"],
+                "issues": [],
+            }
+        ],
+        snapshot={},
+        retrieved_rows={
+            row_id: RetrievedRow(None, [], {}, {}, {}, exact_conflict=True)
+        },
+    )
+    assert report["rows"][0]["decision"] == "REJECTED_CONFLICT"
+    assert "G01_CONFLICT" in report["rows"][0]["reasonCodes"]
+
+
+def test_resolve_match_candidates_scopes_idempotency_key_per_page(
+    monkeypatch: Any,
+) -> None:
+    from pharmamatch.clients.core_internal import CoreInternalClient
+
+    seen_keys: list[str] = []
+
+    def fake_post(
+        self: Any, url: str, headers: dict[str, str], json: dict[str, Any]
+    ) -> httpx.Response:
+        seen_keys.append(headers["Idempotency-Key"])
+        return httpx.Response(200, json={"data": {"rows": [], "items": []}})
+
+    monkeypatch.setattr(httpx.Client, "post", fake_post)
+    client = CoreInternalClient(base_url="http://127.0.0.1:8181", workload_key="k")
+    client.resolve_match_candidates(
+        job_id="job-1",
+        worker_id="w-1",
+        fence_token=3,
+        row_offset=0,
+        request_id="req-1",
+        traceparent="tp-1",
+    )
+    client.resolve_match_candidates(
+        job_id="job-1",
+        worker_id="w-1",
+        fence_token=3,
+        row_offset=100,
+        request_id="req-2",
+        traceparent="tp-2",
+    )
+    client.resolve_match_candidates(
+        job_id="job-1",
+        worker_id="w-1",
+        fence_token=3,
+        sku_ids=["sku-1", "sku-2"],
+        request_id="req-3",
+        traceparent="tp-3",
+    )
+    assert len(set(seen_keys)) == 3

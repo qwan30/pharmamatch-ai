@@ -46,6 +46,16 @@ type DocumentApplyResultView struct {
 	CreatedInvoiceID         *string  `json:"createdInvoiceId,omitempty"`
 }
 
+func validateApplySKU(row q.ListCurrentDocumentRowsForApplyRow) *command.Failure {
+	if row.SkuStatus != "ACTIVE" || !row.RevisionActive {
+		return command.Problem("SKU_INACTIVE", 409)
+	}
+	if row.CurrentSkuRevisionID != uuidVal(row.SelectedSkuRevisionID) {
+		return command.Problem("STALE_SKU", 409)
+	}
+	return nil
+}
+
 func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, traceparent string) (command.Result, []events.Event, error) {
 	var in DocumentApplyInput
 	if err := command.Decode(req.Body, &in); err != nil {
@@ -132,10 +142,19 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 	var matchedRows []q.ListCurrentDocumentRowsForApplyRow
 	var excludedCount int64
 	for _, r := range rows {
-		if (r.Decision.String == "AUTO_MATCHED" || r.Decision.String == "MANUAL_MATCHED") && r.SelectedSkuID.Valid && r.SelectedSkuRevisionID.Valid {
-			matchedRows = append(matchedRows, r)
-		} else if r.Decision.String == "EXCLUDED" || r.Disposition == "EXCLUDED" {
+		if r.Decision.String == "EXCLUDED" || r.Disposition == "EXCLUDED" {
 			excludedCount++
+			continue
+		}
+		if (r.Decision.String == "AUTO_MATCHED" || r.Decision.String == "MANUAL_MATCHED") && r.SelectedSkuID.Valid && r.SelectedSkuRevisionID.Valid {
+			if doc.DeclaredType == "SUPPLIER_QUOTE" || doc.DeclaredType == "PURCHASE_LIST" {
+				if failure := validateApplySKU(r); failure != nil {
+					return command.Result{}, nil, failure
+				}
+			}
+			matchedRows = append(matchedRows, r)
+		} else {
+			return command.Result{}, nil, command.Problem("UNRESOLVED_REVIEW_TASKS", 422)
 		}
 	}
 	if len(matchedRows) == 0 {
@@ -185,16 +204,9 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 
 		for _, row := range matchedRows {
 			skuID := uuidVal(row.SelectedSkuID)
-			sku, skerr := tx.Queries().GetCurrentSkuForGateEval(ctx, skuID)
-			if skerr != nil {
-				return command.Result{}, nil, skerr
-			}
-			if sku.Status != "ACTIVE" {
-				return command.Result{}, nil, command.Problem("SKU_INACTIVE", 409)
-			}
 			offerKey := strings.TrimSpace(textVal(row.SupplierSku))
 			if offerKey == "" {
-				offerKey = sku.SkuCode
+				offerKey = row.SkuCode
 			}
 			if len(offerKey) > 160 {
 				offerKey = offerKey[:160]
@@ -217,9 +229,11 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 				SupplierID: supplierID,
 				Upper:      offerKey,
 			})
+			offerID := existing.ID
+			revisionNo := int64(1)
 			switch {
-			case ferr == nil && existing.SkuID == sku.SkuID:
-				nextVer := existing.Version + 1
+			case ferr == nil && existing.SkuID == skuID:
+				revisionNo = existing.Version + 1
 				if _, uerr := tx.Queries().UpdateOffer(ctx, q.UpdateOfferParams{
 					CurrentRevisionID: revID,
 					Status:            "ACTIVE",
@@ -228,79 +242,54 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 				}); uerr != nil {
 					return command.Result{}, nil, uerr
 				}
-				if aerr := tx.Queries().AddOfferRevisionWithProvenance(ctx, q.AddOfferRevisionWithProvenanceParams{
-					ID:                    revID,
-					TenantID:              tx.ID(),
-					OfferID:               existing.ID,
-					RevisionNo:            nextVer,
-					SkuID:                 sku.SkuID,
-					SkuRevisionID:         sku.SkuRevisionID,
-					OrderUnit:             sku.OrderUnit,
-					BaseUnitsPerOrderPack: sku.BaseUnitsPerOrderPack,
-					PriceVndPerOrderPack:  priceVnd,
-					TaxBps:                taxBps,
-					DiscountVnd:           0,
-					ShippingVnd:           pgtype.Int8{},
-					Moq:                   1,
-					AvailableQtySnapshot:  row.QtyPacks,
-					ValidFrom:             pgtype.Date{Time: validFrom, Valid: true},
-					ValidTo:               pgtype.Date{Time: validTo, Valid: true},
-					LeadDays:              leadDays,
-					Source:                source,
-					CreatedBy:             req.Actor,
-					SourceDocumentID:      pgUUIDFromStr(doc.ID),
-					SourceRowID:           pgUUIDFromStr(row.RowID),
-				}); aerr != nil {
-					return command.Result{}, nil, aerr
-				}
 				updatedOfferIDs = append(updatedOfferIDs, existing.ID)
 			case errors.Is(ferr, pgx.ErrNoRows) || ferr == nil:
 				if ferr == nil {
-					offerKey = fmt.Sprintf("%s-%s", offerKey, sku.SkuCode)
+					offerKey = fmt.Sprintf("%s-%s", offerKey, row.SkuCode)
 					if len(offerKey) > 160 {
 						offerKey = offerKey[:160]
 					}
 				}
-				offerID, aerr := tx.Queries().AddOffer(ctx, q.AddOfferParams{
+				offerID, err = tx.Queries().AddOffer(ctx, q.AddOfferParams{
 					TenantID:          tx.ID(),
 					SupplierID:        supplierID,
-					SkuID:             sku.SkuID,
+					SkuID:             skuID,
 					OfferKey:          offerKey,
 					CurrentRevisionID: revID,
 					Status:            "ACTIVE",
 					CreatedBy:         req.Actor,
 				})
-				if aerr != nil {
-					return command.Result{}, nil, aerr
-				}
-				if rerr := tx.Queries().AddOfferRevisionWithProvenance(ctx, q.AddOfferRevisionWithProvenanceParams{
-					ID:                    revID,
-					TenantID:              tx.ID(),
-					OfferID:               offerID,
-					RevisionNo:            1,
-					SkuID:                 sku.SkuID,
-					SkuRevisionID:         sku.SkuRevisionID,
-					OrderUnit:             sku.OrderUnit,
-					BaseUnitsPerOrderPack: sku.BaseUnitsPerOrderPack,
-					PriceVndPerOrderPack:  priceVnd,
-					TaxBps:                taxBps,
-					DiscountVnd:           0,
-					ShippingVnd:           pgtype.Int8{},
-					Moq:                   1,
-					AvailableQtySnapshot:  row.QtyPacks,
-					ValidFrom:             pgtype.Date{Time: validFrom, Valid: true},
-					ValidTo:               pgtype.Date{Time: validTo, Valid: true},
-					LeadDays:              leadDays,
-					Source:                source,
-					CreatedBy:             req.Actor,
-					SourceDocumentID:      pgUUIDFromStr(doc.ID),
-					SourceRowID:           pgUUIDFromStr(row.RowID),
-				}); rerr != nil {
-					return command.Result{}, nil, rerr
+				if err != nil {
+					return command.Result{}, nil, err
 				}
 				createdOfferIDs = append(createdOfferIDs, offerID)
 			default:
 				return command.Result{}, nil, ferr
+			}
+			if err := tx.Queries().AddOfferRevisionWithProvenance(ctx, q.AddOfferRevisionWithProvenanceParams{
+				ID:                    revID,
+				TenantID:              tx.ID(),
+				OfferID:               offerID,
+				RevisionNo:            revisionNo,
+				SkuID:                 skuID,
+				SkuRevisionID:         uuidVal(row.SelectedSkuRevisionID),
+				OrderUnit:             row.SkuOrderUnit,
+				BaseUnitsPerOrderPack: row.BaseUnitsPerOrderPack,
+				PriceVndPerOrderPack:  priceVnd,
+				TaxBps:                taxBps,
+				DiscountVnd:           0,
+				ShippingVnd:           pgtype.Int8{},
+				Moq:                   1,
+				AvailableQtySnapshot:  row.QtyPacks,
+				ValidFrom:             pgtype.Date{Time: validFrom, Valid: true},
+				ValidTo:               pgtype.Date{Time: validTo, Valid: true},
+				LeadDays:              leadDays,
+				Source:                source,
+				CreatedBy:             req.Actor,
+				SourceDocumentID:      pgUUIDFromStr(doc.ID),
+				SourceRowID:           pgUUIDFromStr(row.RowID),
+			}); err != nil {
+				return command.Result{}, nil, err
 			}
 		}
 	}
@@ -309,22 +298,15 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 		prLines := make([]procurement.DocumentPRLine, 0, len(matchedRows))
 		for _, row := range matchedRows {
 			skuID := uuidVal(row.SelectedSkuID)
-			sku, skerr := tx.Queries().GetCurrentSkuForGateEval(ctx, skuID)
-			if skerr != nil {
-				return command.Result{}, nil, skerr
-			}
-			if sku.Status != "ACTIVE" {
-				return command.Result{}, nil, command.Problem("SKU_INACTIVE", 409)
-			}
 			qty := int32(1)
 			if row.QtyPacks.Valid && row.QtyPacks.Int32 > 0 {
 				qty = row.QtyPacks.Int32
 			}
 			prLines = append(prLines, procurement.DocumentPRLine{
-				SkuID:          sku.SkuID,
-				SkuRevisionID:  sku.SkuRevisionID,
-				OrderUnit:      sku.OrderUnit,
-				BaseUnitsPack:  sku.BaseUnitsPerOrderPack,
+				SkuID:          skuID,
+				SkuRevisionID:  uuidVal(row.SelectedSkuRevisionID),
+				OrderUnit:      row.SkuOrderUnit,
+				BaseUnitsPack:  row.BaseUnitsPerOrderPack,
 				RequestedPacks: qty,
 				SourceRowID:    row.RowID,
 			})

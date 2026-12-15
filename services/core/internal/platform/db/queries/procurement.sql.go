@@ -1400,6 +1400,12 @@ func (q *Queries) ListPORevisions(ctx context.Context, purchaseOrderID string) (
 
 const listPendingApprovalQueue = `-- name: ListPendingApprovalQueue :many
 SELECT
+ EXISTS (
+   SELECT 1 FROM po_approval_steps prior
+   WHERE prior.tenant_id = st.tenant_id AND prior.purchase_order_id = st.purchase_order_id
+     AND prior.revision_id = st.revision_id AND prior.status = 'APPROVED'
+     AND prior.approver_id = $1::uuid
+ ) AS already_approved,
  st.id AS step_id,
  po.id AS purchase_order_id,
  po.po_no,
@@ -1423,19 +1429,22 @@ FROM po_approval_steps st
 JOIN purchase_orders po ON po.tenant_id = st.tenant_id AND po.id = st.purchase_order_id AND po.current_revision_id = st.revision_id
 JOIN suppliers s ON s.tenant_id = po.tenant_id AND s.id = po.supplier_id
 JOIN warehouses w ON w.tenant_id = po.tenant_id AND w.id = po.warehouse_id
-WHERE ($1::text = '' OR st.status = $1::text)
-  AND st.id > $2::uuid
+WHERE ($2::text = '' OR st.status = $2::text)
+  AND (st.status <> 'PENDING' OR (po.status = 'SUBMITTED' AND st.step_no = po.completed_approvals + 1))
+  AND st.id > $3::uuid
 ORDER BY st.id ASC
-LIMIT $3::int
+LIMIT $4::int
 `
 
 type ListPendingApprovalQueueParams struct {
+	ActorID      string
 	StatusFilter string
 	AfterID      string
 	PageSize     int32
 }
 
 type ListPendingApprovalQueueRow struct {
+	AlreadyApproved    bool
 	StepID             string
 	PurchaseOrderID    string
 	PoNo               string
@@ -1458,7 +1467,12 @@ type ListPendingApprovalQueueRow struct {
 }
 
 func (q *Queries) ListPendingApprovalQueue(ctx context.Context, arg ListPendingApprovalQueueParams) ([]ListPendingApprovalQueueRow, error) {
-	rows, err := q.db.Query(ctx, listPendingApprovalQueue, arg.StatusFilter, arg.AfterID, arg.PageSize)
+	rows, err := q.db.Query(ctx, listPendingApprovalQueue,
+		arg.ActorID,
+		arg.StatusFilter,
+		arg.AfterID,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1467,6 +1481,7 @@ func (q *Queries) ListPendingApprovalQueue(ctx context.Context, arg ListPendingA
 	for rows.Next() {
 		var i ListPendingApprovalQueueRow
 		if err := rows.Scan(
+			&i.AlreadyApproved,
 			&i.StepID,
 			&i.PurchaseOrderID,
 			&i.PoNo,

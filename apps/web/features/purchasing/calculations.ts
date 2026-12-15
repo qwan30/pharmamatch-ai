@@ -237,7 +237,7 @@ export function canClose(w: Workspace, o: Order) {
   )
 }
 
-export function normalNumber(value: string) {
+function normalNumber(value: string) {
   return value.normalize("NFKC").replace(/\s+/gu, "").toUpperCase()
 }
 

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import logging
+import os
+import secrets
+import socket
 import threading
 from types import TracebackType
 from typing import Self
@@ -14,6 +17,23 @@ from pharmamatch.clients.core_internal import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def default_worker_id(stage: str) -> str:
+    configured = os.getenv("PM_WORKER_ID", "").strip()
+    return (configured or f"worker-{stage}-{socket.gethostname()}-{os.getpid()}")[:160]
+
+
+def default_traceparent() -> str:
+    return f"00-{secrets.token_hex(16)}-{secrets.token_hex(8)}-01"
+
+
+def lease_settings(seconds: int | None, interval: float | None) -> tuple[int, float]:
+    if seconds is None:
+        seconds = int(os.getenv("PM_JOB_LEASE_SECONDS", "90"))
+    if interval is None:
+        interval = float(os.getenv("PM_HEARTBEAT_INTERVAL_SECONDS", "20"))
+    return seconds, interval
 
 
 class LeaseHeartbeater:

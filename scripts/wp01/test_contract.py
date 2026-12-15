@@ -583,6 +583,16 @@ class ContractTests(unittest.TestCase):
             set(decision_enum), {"CONFIRM_MATCH", "EXCLUDE_ROW", "ESCALATE"}
         )
 
+    def test_match_worker_cannot_submit_human_decisions(self):
+        internal = json.loads(
+            (root / "contracts/openapi/internal.yaml").read_text(encoding="utf-8")
+        )
+        row = internal["components"]["schemas"]["RowMatchResult"]
+        self.assertCountEqual(
+            row["properties"]["decision"]["enum"],
+            ["AUTO_MATCHED", "NEEDS_REVIEW", "UNMATCHED", "REJECTED_CONFLICT"],
+        )
+
     def test_wp07_events_and_simulation_contract(self):
         uid = "11111111-1111-4111-8111-111111111111"
         sha = "c" * 64

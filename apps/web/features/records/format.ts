@@ -26,7 +26,6 @@ export const excludedReasons = [
 export const resolved = (row: DocRow) => row.status === "AUTO_MATCHED" || row.status === "MANUAL_MATCHED"
 export const unresolved = (row: DocRow) => row.status !== "EXCLUDED" && !resolved(row)
 export const activeDoc = (doc: SourceDoc) => doc.status === "READY" || doc.status === "NEEDS_REVIEW"
-export const currentDate = () => new Date().toISOString().slice(0, 10)
 export const normalize = (s: string) => s.trim().replace(/\s+/g, " ").toUpperCase()
 export const searchText = (s: string) => normalize(s).normalize("NFD").replace(/\p{M}/gu, "").replaceAll("Đ", "D")
 export const matches = (query: string, ...values: (string | number | undefined)[]) =>

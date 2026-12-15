@@ -1178,6 +1178,7 @@ func listPendingApprovals(ctx context.Context, tx *db.TenantTx, req command.Requ
 		limit = 26
 	}
 	rows, err := tx.Queries().ListPendingApprovalQueue(ctx, q.ListPendingApprovalQueueParams{
+		ActorID:      req.Actor,
 		StatusFilter: statusFilter,
 		AfterID:      after,
 		PageSize:     limit,
@@ -1192,6 +1193,10 @@ func listPendingApprovals(ctx context.Context, tx *db.TenantTx, req command.Requ
 		if req.Actor == r.CreatedBy || req.Actor == r.LastEditedBy || (r.SubmittedBy.Valid && req.Actor == uuidVal(r.SubmittedBy)) {
 			canApprove = false
 			br := "SELF_APPROVAL_DENIED"
+			blockReason = &br
+		} else if canApprove && r.AlreadyApproved {
+			canApprove = false
+			br := "DUPLICATE_APPROVER"
 			blockReason = &br
 		}
 		item := ApprovalQueueItemView{

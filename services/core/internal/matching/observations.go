@@ -50,12 +50,22 @@ func wordCharacter(ch rune) bool {
 	return unicode.IsLetter(ch) || unicode.IsNumber(ch) || ch == '_'
 }
 
+func packNumberFollowedByContinuation(text string, end int) bool {
+	if end < 0 || end >= len(text) {
+		return false
+	}
+	ch := text[end]
+	return ch >= '0' && ch <= '9' || ch == '.' || ch == ','
+}
+
 func packMatches(text string) [][]int {
 	var valid [][]int
 	for _, m := range packPattern.FindAllStringSubmatchIndex(text, -1) {
 		before, _ := utf8.DecodeLastRuneInString(text[:m[0]])
 		after, _ := utf8.DecodeRuneInString(text[m[1]:])
-		if wordCharacter(before) || wordCharacter(after) || after == '.' || after == ',' {
+		if wordCharacter(before) || wordCharacter(after) ||
+			packNumberFollowedByContinuation(text, m[5]) ||
+			packNumberFollowedByContinuation(text, m[7]) {
 			continue
 		}
 		if strings.ToLower(text[m[2]:m[3]]) == "h" {
@@ -140,7 +150,48 @@ func capture(text string, match []int, group int) string {
 	return text[start:end]
 }
 
+func compileExtraIngredientRegexes(ingredientCodes map[string]string) (*regexp.Regexp, *regexp.Regexp) {
+	if len(ingredientCodes) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(ingredientCodes))
+	terms := make([]string, 0, len(ingredientCodes))
+	for raw := range ingredientCodes {
+		term := normalizeRowText(raw)
+		if !identity.Known(term) {
+			continue
+		}
+		key := identity.Canonical(term)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		terms = append(terms, term)
+	}
+	if len(terms) == 0 {
+		return nil, nil
+	}
+	slices.SortFunc(terms, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+		return strings.Compare(a, b)
+	})
+	escaped := make([]string, len(terms))
+	for i, term := range terms {
+		escaped[i] = regexp.QuoteMeta(term)
+	}
+	joined := strings.Join(escaped, "|")
+	tokenRe := regexp.MustCompile(`(?i)(` + joined + `)`)
+	suffixRe := regexp.MustCompile(`(?i)(?:^|[^\pL\pN_-])(` + joined + `)\s*:?\s*$`)
+	return tokenRe, suffixRe
+}
+
 func readStrengths(text string, readNames bool) ([]identity.Component, bool) {
+	return readStrengthsWithCatalog(text, readNames, nil)
+}
+
+func readStrengthsWithCatalog(text string, readNames bool, extraSuffix *regexp.Regexp) ([]identity.Component, bool) {
 	text = normalizeRowText(text)
 	if readNames {
 		for _, match := range slices.Backward(packMatches(text)) {
@@ -158,8 +209,16 @@ func readStrengths(text string, readNames bool) ([]identity.Component, bool) {
 		}
 		var name string
 		if readNames {
-			if m := ingredientPattern.FindStringSubmatch(text[end:match[0]]); m != nil {
-				name = strings.ToUpper(m[1])
+			prefix := text[end:match[0]]
+			if extraSuffix != nil {
+				if m := extraSuffix.FindStringSubmatch(prefix); m != nil {
+					name = strings.ToUpper(m[1])
+				}
+			}
+			if name == "" {
+				if m := ingredientPattern.FindStringSubmatch(prefix); m != nil {
+					name = strings.ToUpper(m[1])
+				}
 			}
 		}
 		denomUnit := dosageUnit(capture(text, match, 4))
@@ -196,7 +255,8 @@ func observedComponents(row SQLRowIdentity, ingredientCodes map[string]string) (
 		explicit = append(explicit, components...)
 		conflict = conflict || invalid
 	}
-	inline, invalid := readStrengths(row.RawName, true)
+	extraToken, extraSuffix := compileExtraIngredientRegexes(ingredientCodes)
+	inline, invalid := readStrengthsWithCatalog(row.RawName, true, extraSuffix)
 	conflict = conflict || invalid || len(explicit) > 0 && len(inline) > 0 && len(explicit) != len(inline)
 	for i := range inline {
 		inline[i].IngredientCode = canonicalIngredient(inline[i].IngredientCode)
@@ -214,11 +274,16 @@ func observedComponents(row SQLRowIdentity, ingredientCodes map[string]string) (
 	}
 	sourceNames := map[string]bool{}
 	rawName := normalizeRowText(row.RawName)
-	for _, match := range ingredientToken.FindAllStringSubmatchIndex(rawName, -1) {
-		before, _ := utf8.DecodeLastRuneInString(rawName[:match[0]])
-		after, _ := utf8.DecodeRuneInString(rawName[match[1]:])
-		if !wordCharacter(before) && !wordCharacter(after) && before != '-' && after != '-' {
-			sourceNames[canonicalIngredient(capture(rawName, match, 1))] = true
+	for _, tokenRe := range []*regexp.Regexp{ingredientToken, extraToken} {
+		if tokenRe == nil {
+			continue
+		}
+		for _, match := range tokenRe.FindAllStringSubmatchIndex(rawName, -1) {
+			before, _ := utf8.DecodeLastRuneInString(rawName[:match[0]])
+			after, _ := utf8.DecodeRuneInString(rawName[match[1]:])
+			if !wordCharacter(before) && !wordCharacter(after) && before != '-' && after != '-' {
+				sourceNames[canonicalIngredient(capture(rawName, match, 1))] = true
+			}
 		}
 	}
 	if len(components) == 0 && len(sourceNames) > 0 {

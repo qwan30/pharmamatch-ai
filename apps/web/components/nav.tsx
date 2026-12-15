@@ -190,7 +190,7 @@ export function Popover({ children, trigger }: { children: ReactNode; trigger: R
     </Menu.Root>
   )
 }
-export function Account() {
+function Account() {
   const { actor, t, logout, go, locale, setLocale, session } = useApp()
   return (
     <Popover

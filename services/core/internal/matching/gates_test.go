@@ -6,7 +6,47 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	q "pharmamatch/core/internal/platform/db/queries"
 )
+
+func TestCompleteMatchBatch(t *testing.T) {
+	rows := []q.ListExtractedRowsByRunRow{
+		{DocumentID: "doc", ID: "a", RowRevisionID: "1", SourceRowKey: "A"},
+		{DocumentID: "doc", ID: "b", RowRevisionID: "2", SourceRowKey: "B"},
+	}
+	a := RowMatchResultView{RowID: "a", RowRevisionID: "1", SourceRowKey: "A"}
+	b := RowMatchResultView{RowID: "b", RowRevisionID: "2", SourceRowKey: "B"}
+	ordered := matchBatch("doc", rows, []RowMatchResultView{b, a})
+	if len(ordered) != 2 || ordered[0].ID != "b" || ordered[1].ID != "a" {
+		t.Fatal("valid out-of-order batch rejected or misaligned")
+	}
+	for name, batch := range map[string][]RowMatchResultView{
+		"partial": {a}, "duplicate": {a, a}, "extra": {a, b, b},
+		"stale":         {a, {RowID: "b", RowRevisionID: "1", SourceRowKey: "B"}},
+		"misattributed": {a, {RowID: "b", RowRevisionID: "2", SourceRowKey: "A"}},
+	} {
+		if matchBatch("doc", rows, batch) != nil {
+			t.Errorf("accepted %s batch", name)
+		}
+	}
+	if matchBatch("other", rows, []RowMatchResultView{a, b}) != nil || matchBatch("doc", nil, nil) != nil {
+		t.Fatal("accepted foreign or empty batch")
+	}
+}
+
+func TestWorkerDecisionsExcludeHumanActions(t *testing.T) {
+	for _, decision := range []string{"MANUAL_MATCHED", "EXCLUDED", ""} {
+		if validDecision(decision) {
+			t.Errorf("worker may submit %q", decision)
+		}
+	}
+	for _, decision := range []string{"AUTO_MATCHED", "NEEDS_REVIEW", "UNMATCHED", "REJECTED_CONFLICT"} {
+		if !validDecision(decision) {
+			t.Errorf("worker cannot submit %q", decision)
+		}
+	}
+}
 
 type gateVector struct {
 	ID          string            `json:"id"`

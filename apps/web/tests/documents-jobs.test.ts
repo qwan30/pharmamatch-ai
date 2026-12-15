@@ -589,11 +589,11 @@ it("validates upload file types and service navigation permissions", () => {
 })
 
 it("renders connected Documents and Operations Jobs screens with RBAC gating and tenant-scoped caches", () => {
-  function renderScreen(component: "documents" | "operations", path: string, permissions: string[]) {
+  function renderScreen(component: "documents" | "operations", path: string, permissions: string[], document = rejectedDoc) {
     const queryClient = new QueryClient()
     const tenantId = org
     const detail: DocumentDetail = {
-      document: rejectedDoc,
+      document,
       pages: [],
       scanResults: [
         {
@@ -633,7 +633,7 @@ it("renders connected Documents and Operations Jobs screens with RBAC gating and
       data: [sampleDoc, rejectedDoc],
       meta: { request_id: "r1", version: 2 },
     })
-    queryClient.setQueryData(tenantQueryKey(tenantId, "master", "documents/" + rejectedDoc.id), {
+    queryClient.setQueryData(tenantQueryKey(tenantId, "master", "documents/" + document.id), {
       data: detail,
       meta: { request_id: "r2", version: 3 },
     })
@@ -686,6 +686,11 @@ it("renders connected Documents and Operations Jobs screens with RBAC gating and
   expect(docDetailHtml).toContain("PDF_ACTIVE_CONTENT")
   expect(docDetailHtml).toContain("sandbox-1.0.0")
   expect(docDetailHtml).not.toContain("Download original")
+
+  for (const status of ["PROCESSING", "QUEUED_FOR_MATCH"]) {
+    const html = renderScreen("documents", "/documents/" + sampleDoc.id, ["document.read"], { ...sampleDoc, status })
+    expect(html).toContain('data-state="active"><strong>3. Queue &amp; parse</strong><span>In progress</span>')
+  }
 
   expect(renderScreen("operations", "/operations/jobs", ["document.read"])).toContain("Access restricted")
   const jobsInspect = renderScreen("operations", "/operations/jobs", ["job.inspect"])

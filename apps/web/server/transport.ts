@@ -63,14 +63,11 @@ export async function readJsonText(req: NextRequest, limit: number) {
     throw new DomainError("INVALID", 400)
   }
 }
-export async function readJson(req: NextRequest, limit: number): Promise<unknown> {
-  return JSON.parse(await readJsonText(req, limit))
-}
 export async function readAction(req: NextRequest) {
   return z
     .strictObject({
       action: z.string().min(1).max(80),
       payload: z.record(z.string(), z.unknown()),
     })
-    .parse(await readJson(req, 36 * 1024 * 1024))
+    .parse(JSON.parse(await readJsonText(req, 36 * 1024 * 1024)))
 }

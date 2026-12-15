@@ -687,8 +687,13 @@ class CoreInternalClient:
         payload: dict[str, Any] = {"workerId": worker_id, "fenceToken": fence_token}
         if row_offset is not None:
             payload["rowOffset"] = row_offset
+            key_scope = f"offset:{row_offset}"
         else:
             payload["skuIds"] = sku_ids
+            sku_digest = hashlib.sha256(
+                ",".join(sku_ids or []).encode("utf-8")
+            ).hexdigest()[:16]
+            key_scope = f"skus:{sku_digest}"
         url = f"{self.base_url}/internal/v1/jobs/{quote(job_id, safe='')}/match-candidates"
         with httpx.Client(
             timeout=max(self.timeout_seconds, 12.0), trust_env=False
@@ -699,7 +704,7 @@ class CoreInternalClient:
                     scope="documents.match",
                     request_id=request_id,
                     traceparent=traceparent,
-                    idempotency_key=f"candidates:{job_id}:{fence_token}",
+                    idempotency_key=f"candidates:{job_id}:{fence_token}:{key_scope}",
                 ),
                 json=payload,
             )
