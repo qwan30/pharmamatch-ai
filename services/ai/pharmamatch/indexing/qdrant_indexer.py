@@ -19,6 +19,8 @@ from pharmamatch.matching.engine import (
     sku_search_text,
     tokenize_for_bm25,
 )
+from pharmamatch.providers.config import AIRuntimeConfig
+from pharmamatch.providers.retrieval_client import embed_texts
 
 _Identifier = Annotated[str, StringConstraints(min_length=1, pattern=r"^\S+$")]
 
@@ -77,6 +79,8 @@ class QdrantRestClient:
         collection_name: str,
         points: Iterable[dict[str, Any]],
         abort_event: Event,
+        *,
+        dense_dim: int = DENSE_DIM,
     ) -> int:
         url = f"{self.base_url}/collections/{collection_name}"
         with httpx.Client(
@@ -88,7 +92,7 @@ class QdrantRestClient:
                 url,
                 json={
                     "vectors": {
-                        "dense_bge_m3": {"size": DENSE_DIM, "distance": "Cosine"}
+                        "dense_bge_m3": {"size": dense_dim, "distance": "Cosine"}
                     },
                     "sparse_vectors": {"sparse_bm25": {"modifier": "idf"}},
                 },
@@ -124,6 +128,7 @@ class QdrantRestClient:
         generation_id: str,
         collection_name: str,
         texts: dict[str, str],
+        dense_vectors: dict[str, list[float]] | None = None,
     ) -> VectorRanks:
         where = {
             "must": [
@@ -145,11 +150,16 @@ class QdrantRestClient:
                     text = texts[key]
                     indices, values = build_sparse_vector(text)
                     options = {"filter": where, "limit": 50, "with_payload": fields}
+                    dense_query = (
+                        dense_vectors[key]
+                        if dense_vectors is not None and key in dense_vectors
+                        else build_dense_vector(text)
+                    )
                     searches.append(
                         {
                             **options,
                             "using": "dense_bge_m3",
-                            "query": build_dense_vector(text),
+                            "query": dense_query,
                             "score_threshold": 0.1,
                         }
                     )
@@ -209,20 +219,30 @@ def _compute_items_checksum(active_items: list[dict[str, Any]]) -> str:
 
 
 def _generation_points(
-    items: list[dict[str, Any]], tenant_id: str, generation_id: str
+    items: list[dict[str, Any]],
+    tenant_id: str,
+    generation_id: str,
+    *,
+    cfg: AIRuntimeConfig | None = None,
+    is_stub: bool = True,
 ) -> Iterable[dict[str, Any]]:
     texts = [sku_search_text(item) for item in items]
     mean_length = sum(len(tokenize_for_bm25(text)) for text in texts) / max(
         1, len(texts)
     )
-    for item, text in zip(items, texts, strict=True):
+    dense_vectors: Iterable[list[float]] = (
+        (build_dense_vector(t) for t in texts)
+        if (is_stub or cfg is None)
+        else (embed_texts(cfg=cfg, texts=texts, batch_size=32) if texts else [])
+    )
+    for item, text, dense in zip(items, texts, dense_vectors, strict=True):
         sparse_indices, sparse_values = build_sparse_vector(
             text, corpus_mean_length=mean_length or 1
         )
         yield {
             "id": str(item["skuId"]),
             "vector": {
-                "dense_bge_m3": build_dense_vector(text),
+                "dense_bge_m3": dense,
                 "sparse_bm25": {"indices": sparse_indices, "values": sparse_values},
             },
             "payload": {
@@ -264,7 +284,11 @@ def run_index_rebuild(
     checksum = str(snapshot.get("checksum") or _compute_items_checksum(active_items))
     collection = generation_collection_name(generation_id, fence_token)
 
-    is_stub = os.getenv("MODEL_MODE", "stub") == "stub"
+    cfg = AIRuntimeConfig.from_env()
+    is_stub = not cfg.is_real
+    if not is_stub and (missing := cfg.missing_requirements("match")):
+        raise ValueError(f"Real index runtime unconfigured ({', '.join(missing[:3])})")
+
     if is_stub and simulate_interrupt:
         return {
             "tenantId": tenant_id,
@@ -277,12 +301,20 @@ def run_index_rebuild(
             "preservedPrevious": True,
         }
 
+    dense_dim = DENSE_DIM if is_stub else cfg.embedding_dim
     abort_event = abort_event or Event()
     indexed = (
         QdrantRestClient().write_generation(
             collection,
-            _generation_points(active_items, tenant_id, generation_id),
+            _generation_points(
+                active_items,
+                tenant_id,
+                generation_id,
+                cfg=cfg,
+                is_stub=is_stub,
+            ),
             abort_event,
+            dense_dim=dense_dim,
         )
         if qdrant_enabled
         else len(active_items)
@@ -307,9 +339,9 @@ def run_index_rebuild(
             "expectedActiveCount": expected_active,
             "indexedCount": reported_indexed,
             "checksum": checksum,
-            "embeddingModel": EMBEDDING_MODEL,
+            "embeddingModel": EMBEDDING_MODEL if is_stub else cfg.embedding_model,
             "sparseModel": SPARSE_MODEL,
-            "rerankerModel": RERANKER_MODEL,
+            "rerankerModel": RERANKER_MODEL if is_stub else cfg.rerank_model,
         },
         idempotency_key=f"promote:{generation_id}:{fence_token}"[:128],
         request_id=request_id,

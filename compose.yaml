@@ -57,10 +57,27 @@ services:
   ai:
     build: ./services/ai
     ports: ["127.0.0.1:8182:8182"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${PM_OTLP_TRACES_ENDPOINT:-}
-      MODEL_MODE: stub
+      MODEL_MODE: ${MODEL_MODE:-stub}
       CALIBRATED_AUTO_ENABLED: "false"
+      PM_AI_CAPABILITIES: ${PM_AI_CAPABILITIES:-extract,match,copilot}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      OCR_BRIDGE_URL: ${OCR_BRIDGE_URL:-}
+      OCR_BRIDGE_TOKEN: ${OCR_BRIDGE_TOKEN:-}
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://api.siliconflow.com/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-}
+      RERANK_API_KEY: ${RERANK_API_KEY:-}
+      RERANK_BASE_URL: ${RERANK_BASE_URL:-}
+      RERANK_MODEL: ${RERANK_MODEL:-BAAI/bge-reranker-v2-m3}
       PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
       CELERY_BROKER_URL: redis://broker:6379/0
       CORE_INTERNAL_URL: http://keycloak:8181
@@ -77,7 +94,7 @@ services:
     build: ./services/ai
     command: [".venv/bin/celery","-A","pharmamatch.workers.celery_app","worker","-Q","scan","--concurrency=2","--without-gossip","--without-mingle","--loglevel=info"]
     environment:
-      MODEL_MODE: stub
+      MODEL_MODE: ${MODEL_MODE:-stub}
       CALIBRATED_AUTO_ENABLED: "false"
       PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
       CELERY_BROKER_URL: redis://broker:6379/0
@@ -94,10 +111,18 @@ services:
   worker-extract:
     build: ./services/ai
     command: [".venv/bin/celery","-A","pharmamatch.workers.celery_app","worker","-Q","extract,ocr","--concurrency=2","--without-gossip","--without-mingle","--loglevel=info"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${PM_OTLP_TRACES_ENDPOINT:-}
-      MODEL_MODE: stub
+      MODEL_MODE: ${MODEL_MODE:-stub}
       CALIBRATED_AUTO_ENABLED: "false"
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      OCR_BRIDGE_URL: ${OCR_BRIDGE_URL:-}
+      OCR_BRIDGE_TOKEN: ${OCR_BRIDGE_TOKEN:-}
       PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
       CELERY_BROKER_URL: redis://broker:6379/0
       CORE_INTERNAL_URL: http://keycloak:8181
@@ -115,8 +140,16 @@ services:
     command: [".venv/bin/celery","-A","pharmamatch.workers.celery_app","worker","-Q","match,index","--concurrency=2","--without-gossip","--without-mingle","--loglevel=info"]
     environment:
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${PM_OTLP_TRACES_ENDPOINT:-}
-      MODEL_MODE: stub
+      MODEL_MODE: ${MODEL_MODE:-stub}
       CALIBRATED_AUTO_ENABLED: "false"
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://api.siliconflow.com/v1}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-}
+      RERANK_API_KEY: ${RERANK_API_KEY:-}
+      RERANK_BASE_URL: ${RERANK_BASE_URL:-}
+      RERANK_MODEL: ${RERANK_MODEL:-BAAI/bge-reranker-v2-m3}
       PM_WORKLOAD_KEY: ${PM_WORKLOAD_KEY:?}
       CELERY_BROKER_URL: redis://broker:6379/0
       CORE_INTERNAL_URL: http://keycloak:8181

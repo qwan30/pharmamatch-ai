@@ -17,6 +17,7 @@ def parse_text_row(description: str, supplier_code: str | None) -> dict:
         data=data,
         artifact_sha256=hashlib.sha256(data).hexdigest(),
         filename="comparison-quote.csv",
+        delimiter=",",
     )
     return rows[0].to_ir_dict() if len(rows) == 1 else {}
 

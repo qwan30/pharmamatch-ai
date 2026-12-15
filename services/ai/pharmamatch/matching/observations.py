@@ -23,7 +23,7 @@ def _strings(value: Any) -> list[str]:
 
 
 def _numerator(match: re.Match[str]) -> tuple[str, str]:
-    return match[1].replace(",", "."), match[2].lower().replace("ui", "iu")
+    return match[1].replace(",", "."), dosage_unit(match[2]).replace("ui", "iu")
 
 
 def component_evidence(

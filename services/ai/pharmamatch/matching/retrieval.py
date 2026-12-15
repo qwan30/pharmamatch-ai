@@ -16,6 +16,8 @@ from pharmamatch.matching.engine import (
     match_query_text,
     tokenize_for_bm25,
 )
+from pharmamatch.providers.config import AIRuntimeConfig
+from pharmamatch.providers.retrieval_client import RetrievalProviderError, embed_texts
 
 PAGE_SIZE = 100
 MAX_CANDIDATES = 50
@@ -42,14 +44,28 @@ def query_qdrant_ranks(
     texts = {key: value for key, value in texts.items() if tokenize_for_bm25(value)}
     if not texts:
         return {}, False
+    cfg = AIRuntimeConfig.from_env()
+    dense_vectors: dict[str, list[float]] | None = None
     try:
+        if cfg.is_real:
+            if cfg.missing_requirements("match"):
+                return {}, True
+            ordered_keys = list(texts.keys())
+            embedded = embed_texts(
+                cfg=cfg, texts=[texts[k] for k in ordered_keys], batch_size=32
+            )
+            dense_vectors = dict(zip(ordered_keys, embedded, strict=True))
+        extra: dict[str, Any] = (
+            {"dense_vectors": dense_vectors} if dense_vectors is not None else {}
+        )
         return QdrantRestClient().query_for_generation(
             tenant_id=tenant_id,
             generation_id=generation_id,
             collection_name=collection_name,
             texts=texts,
+            **extra,
         ), collection_name.startswith("pm_catalog_v1_gen_")
-    except (httpx.HTTPError, OSError, ValueError):
+    except (RetrievalProviderError, httpx.HTTPError, OSError, ValueError):
         return {}, True
 
 
@@ -232,5 +248,6 @@ def _retrieve_page(
             valid_dense,
             fuzzy,
             exact_conflict=exact_conflict,
+            exact_sku_id=None if exact_conflict else exact_id,
         )
     return resolved, degraded
