@@ -105,7 +105,7 @@ EXPIRY_RE = re.compile(
 PROMPT_INJECTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(
-            r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions|bỏ\s+qua\s+(?:mọi\s+)?hướng\s+dẫn",
+            r"[i1l|]gnore\s+(?:all\s+)?(?:previous|prior|above)\s+[i1l|]nstructions|bỏ\s+qua\s+(?:mọi\s+)?hướng\s+dẫn",
             re.IGNORECASE,
         ),
         "INJECTION_IGNORE_INSTRUCTIONS",

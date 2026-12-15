@@ -10,6 +10,7 @@ from pharmamatch.matching.engine import (
 from pharmamatch.matching.gates import evaluate_gates_from_dict
 from pharmamatch.parsers.money_and_fields import (
     extract_pharma_attributes,
+    observed_brand,
     observed_pack,
     observed_release_type,
 )
@@ -362,3 +363,53 @@ def test_pack_trailing_period_after_unit_matches_go() -> None:
         {"rawName": "Duong huyet 500mg/tablet Ivermectin"}, {}, exact_id_match=False
     )
     assert unbounded_check["route"] == ""
+
+
+def test_review_round1_parity_edge_cases() -> None:
+    cand_ml = {
+        "brand": "Dung dich",
+        "components": [
+            {
+                "ingredientCode": "ING-X",
+                "ingredientNames": ["ING-X"],
+                "amount": "5",
+                "unit": "ml",
+                "denominatorAmount": "1",
+                "denominatorUnit": "tablet",
+            }
+        ],
+    }
+    obs_cc = build_observed_for_candidate(
+        {"rawName": "Dung dich 5 cc/1 viên", "ingredientsRaw": ["ING-X"]},
+        cand_ml,
+        exact_id_match=False,
+    )
+    assert evaluate_gates_from_dict(obs_cc, cand_ml)["G04"] == "PASS"
+
+    assert observed_brand("Panadol vien nen") == "Panadol"
+    assert observed_brand("Efferalgan effervescent tablet") == "Efferalgan"
+    assert observed_brand("Mega500mg") == "Mega500mg"
+    assert observed_pack("Hop 100 vienXYZ", "") == ("BOX", "", 100, False)
+
+    dash_attrs = extract_pharma_attributes("Paracetamol-500mg")
+    assert dash_attrs.strength_raw == ["500mg"]
+    assert extract_pharma_attributes("Drug .5mg").strength_raw == []
+    assert extract_pharma_attributes("Mega500mg").strength_raw == []
+
+    unknown_id_obs = build_observed_for_candidate(
+        {"rawName": "Example", "supplierSku": "UNKNOWN", "barcode": "8931234567890"},
+        {"verifiedIdentifiers": ["8931234567890"]},
+        exact_id_match=True,
+    )
+    assert unknown_id_obs["identifierKind"] == "BARCODE"
+    assert unknown_id_obs["identifierValue"] == "8931234567890"
+
+    conflict_empty = evaluate_gates_from_dict(
+        {"identifierValue": "", "identifierConflict": True}, {}
+    )
+    assert conflict_empty["G01"] == "CONFLICT"
+
+    unknown_g01 = evaluate_gates_from_dict(
+        {"identifierValue": "UNKNOWN", "identifierVerified": False}, {}
+    )
+    assert unknown_g01["G01"] == "NOT_APPLICABLE"

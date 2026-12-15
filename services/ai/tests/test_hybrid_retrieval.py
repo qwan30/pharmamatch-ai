@@ -276,3 +276,86 @@ def test_resolve_match_candidates_scopes_idempotency_key_per_page(
         traceparent="tp-3",
     )
     assert len(set(seen_keys)) == 3
+
+
+def test_pending_exact_sku_keeps_exact_fast_path_and_conflicts_other_skus() -> None:
+    from pharmamatch.matching.engine import match_document_rows
+
+    sku1 = "11111111-1111-4111-8111-111111111111"
+    sku2 = "22222222-2222-4222-8222-222222222222"
+    rev1 = "33333333-3333-4333-8333-333333333331"
+    rev2 = "33333333-3333-4333-8333-333333333332"
+    row_id = "44444444-4444-4444-8444-444444444441"
+    rrev_id = "55555555-5555-4555-8555-555555555551"
+
+    def item(
+        sku_id: str, rev_id: str, sku_code: str, verified_ids: list[str]
+    ) -> dict[str, Any]:
+        return {
+            "skuId": sku_id,
+            "skuRevisionId": rev_id,
+            "skuRevisionNo": 1,
+            "skuCode": sku_code,
+            "brand": "Alpha",
+            "genericName": "Paracetamol",
+            "dosageForm": "TABLET",
+            "route": "ORAL",
+            "releaseType": "IMMEDIATE",
+            "manufacturerCode": "MFR-1",
+            "packOrderUnit": "BOX",
+            "packBaseUnit": "TABLET",
+            "packBaseUnitsPerOrderPack": 100,
+            "status": "ACTIVE",
+            "identitySignature": "sig-1",
+            "verifiedIdentifiers": verified_ids,
+            "verifiedAliases": [],
+            "components": [
+                {
+                    "ingredientCode": "PARACETAMOL",
+                    "ingredientNames": ["PARACETAMOL"],
+                    "amount": "500",
+                    "unit": "mg",
+                    "denominatorAmount": "1",
+                    "denominatorUnit": "tablet",
+                }
+            ],
+        }
+
+    item1 = item(sku1, rev1, "SKU-1", ["SUP-1"])
+    item2 = item(sku2, rev2, "SKU-2", [])
+    report = match_document_rows(
+        document_id="66666666-6666-4666-8666-666666666661",
+        run_id="77777777-7777-4777-8777-777777777771",
+        tenant_id="88888888-8888-4888-8888-888888888881",
+        policy_version="policy-v1",
+        calibrated_auto_enabled=False,
+        rows=[
+            {
+                "rowId": row_id,
+                "rowRevisionId": rrev_id,
+                "sourceRowKey": "S!R1",
+                "rawName": "Alpha Paracetamol 500mg/1 viên",
+                "supplierSku": "SUP-1",
+                "evidenceIds": ["ev-1"],
+                "issues": ["OCR_LOW_QUALITY"],
+            }
+        ],
+        snapshot={},
+        retrieved_rows={
+            row_id: RetrievedRow(
+                None,
+                [item1, item2],
+                {sku2: 1},
+                {sku2: 1},
+                {sku2: 1},
+                exact_conflict=False,
+                exact_sku_id=sku1,
+            )
+        },
+    )
+    cands = report["rows"][0]["candidates"]
+    assert [c["skuId"] for c in cands] == [sku1, sku2]
+    assert cands[0]["exactMatch"] is True
+    assert cands[0]["gates"]["G01"] == "PASS"
+    assert cands[1]["exactMatch"] is False
+    assert cands[1]["gates"]["G01"] == "CONFLICT"

@@ -19,6 +19,7 @@ MASS_FACTORS_TO_MCG: dict[str, Decimal] = {
 VOLUME_FACTORS_TO_UL: dict[str, Decimal] = {
     "l": Decimal(1000000),
     "ml": Decimal(1000),
+    "cc": Decimal(1000),
     "ul": Decimal(1),
     "µl": Decimal(1),
     "μl": Decimal(1),
@@ -184,10 +185,10 @@ def evaluate_gates_from_dict(
     id_conflict = bool(observed.get("identifierConflict", False))
     cand_mapping_verified = bool(candidate.get("mappingVerified", False))
 
-    if not id_val:
-        g01 = "NOT_APPLICABLE"
-    elif id_conflict:
+    if id_conflict:
         g01 = "CONFLICT"
+    elif _is_missing_token(id_val):
+        g01 = "NOT_APPLICABLE"
     elif id_verified:
         g01 = "PASS" if id_matches else "CONFLICT"
     else:

@@ -123,3 +123,16 @@ def test_text_only_gates_abstain_when_clean_fields_exist_only_in_oracle(
     ]
     exact_conflict = comparison.run(tmp_path, tmp_path / "exact-conflict")
     assert exact_conflict["decision_paths"]["VERIFIED_IDENTIFIER"]["decisions"] == 0
+
+
+def test_parse_text_row_ignores_semicolons_and_tabs_in_description(monkeypatch):
+    monkeypatch.syspath_prepend(str(comparison.ROOT / "services" / "ai"))
+    from evaluation.scripts.comparison_inputs import parse_text_row
+
+    for description in (
+        "Alpha; Beta; Gamma; Delta 500mg",
+        "Alpha\tBeta\tGamma\t500mg",
+    ):
+        parsed = parse_text_row(description, "SUP-1")
+        assert parsed["rawName"] == " ".join(description.split())
+        assert parsed["supplierSku"] == "SUP-1"

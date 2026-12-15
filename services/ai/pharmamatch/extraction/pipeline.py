@@ -16,7 +16,11 @@ from pharmamatch.contracts.document_ir import (
 )
 from pharmamatch.parsers.pdf_and_image import parse_image, parse_pdf
 from pharmamatch.parsers.spreadsheet import parse_csv, parse_xlsx
-from pharmamatch.providers.model_gateway import run_bounded_fallback
+from pharmamatch.providers.config import AIRuntimeConfig
+from pharmamatch.providers.model_gateway import (
+    run_bounded_fallback,
+    run_real_structured_extraction,
+)
 
 
 def _detect_format(data: bytes, filename: str, declared_mime: str) -> str:
@@ -81,7 +85,9 @@ def run_extraction_pipeline(
     traceparent: str,
     core: CoreInternalProtocol | None = None,
     simulate_fault: str | None = None,
+    cfg: AIRuntimeConfig | None = None,
 ) -> ExtractionOutput:
+    runtime_cfg = cfg or AIRuntimeConfig.from_env()
     artifact_sha256 = hashlib.sha256(data).hexdigest()
     fmt = _detect_format(data, filename, declared_mime)
 
@@ -102,7 +108,12 @@ def run_extraction_pipeline(
             warnings,
             doc_injections,
             page_pngs,
-        ) = parse_pdf(data=data, artifact_sha256=artifact_sha256, filename=filename)
+        ) = parse_pdf(
+            data=data,
+            artifact_sha256=artifact_sha256,
+            filename=filename,
+            cfg=runtime_cfg,
+        )
     elif fmt == "image":
         method = "IMAGE_OCR_PADDLE"
         (
@@ -114,23 +125,57 @@ def run_extraction_pipeline(
             warnings,
             doc_injections,
             page_pngs,
-        ) = parse_image(data=data, artifact_sha256=artifact_sha256, filename=filename)
+        ) = parse_image(
+            data=data,
+            artifact_sha256=artifact_sha256,
+            filename=filename,
+            cfg=runtime_cfg,
+        )
     else:
         method = "CSV_DETERMINISTIC"
         header, pages, rows, anchors, issues, warnings, doc_injections = parse_csv(
             data=data, artifact_sha256=artifact_sha256, filename=filename
         )
 
-    _verify_evidence_coverage(header=header, rows=rows, anchors=anchors, issues=issues)
-
     model_version = DEFAULT_STUB_MODEL_VERSION
+    prompt_version = DEFAULT_PROMPT_VERSION
     repair_attempts = 0
     fallback_used = False
     budget_exhausted = False
     incomplete = False
 
-    needs_llm_fallback = bool(simulate_fault)
-    if needs_llm_fallback:
+    if runtime_cfg.is_real and fmt in {"pdf", "image"} and anchors and not rows:
+        real_out = run_real_structured_extraction(
+            cfg=runtime_cfg,
+            core=core,
+            tenant_id=tenant_id,
+            document_id=document_id,
+            job_id=job_id,
+            run_id=run_id,
+            filename=filename,
+            anchors=anchors,
+            default_doc_type=header.document_type,
+            page_image_bytes=page_pngs.get(1),
+            request_id=request_id,
+            traceparent=traceparent,
+        )
+        gw = real_out.gateway
+        model_version = gw.model_version
+        prompt_version = real_out.prompt_version
+        repair_attempts = gw.repair_attempts
+        fallback_used = gw.fallback_used
+        budget_exhausted = gw.budget_exhausted
+        issues.extend(gw.issues)
+        warnings.extend(gw.warnings)
+        if gw.succeeded and real_out.header is not None:
+            header = real_out.header
+            rows = real_out.rows
+            for flag in real_out.prompt_injections:
+                if flag not in doc_injections:
+                    doc_injections.append(flag)
+        else:
+            incomplete = True
+    elif not runtime_cfg.is_real and bool(simulate_fault):
         gw = run_bounded_fallback(
             core=core,
             tenant_id=tenant_id,
@@ -150,6 +195,8 @@ def run_extraction_pipeline(
         warnings.extend(gw.warnings)
         if not gw.succeeded:
             incomplete = True
+
+    _verify_evidence_coverage(header=header, rows=rows, anchors=anchors, issues=issues)
 
     if not rows:
         issues.append(
@@ -190,7 +237,7 @@ def run_extraction_pipeline(
         issues=issues,
         parser_version=PARSER_VERSION,
         model_version=model_version,
-        prompt_version=DEFAULT_PROMPT_VERSION,
+        prompt_version=prompt_version,
         repair_attempts=repair_attempts,
         fallback_used=fallback_used,
         budget_exhausted=budget_exhausted,

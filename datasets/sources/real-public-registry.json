@@ -1,0 +1,225 @@
+[
+  {
+    "source_id": "vn_dav_registration",
+    "registry_version": 1,
+    "authority": "Drug Administration of Vietnam (Ministry of Health)",
+    "landing_url": "https://dichvucong.dav.gov.vn/congbothuoc/index",
+    "owner_group": "Data Engineering + Compliance",
+    "access_mode": "http_public",
+    "status": "approved",
+    "rights": {
+      "fetch": "allowed",
+      "local_process": "allowed",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "allowed",
+      "public_demo": "denied",
+      "reviewed_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-12-14T00:00:00Z",
+      "evidence_ref": "public-dav-drug-registry-v1",
+      "terms_url": "https://dichvucong.dav.gov.vn/congbothuoc/index"
+    },
+    "allowed_hosts": [
+      "dichvucong.dav.gov.vn"
+    ],
+    "format_allowlist": [
+      "json",
+      "html",
+      "csv"
+    ],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": 168
+    },
+    "schedule": null,
+    "adapter_version": "public-http-v1",
+    "sensitivity": "PUBLIC_CATALOG",
+    "retention_policy_id": "public-catalog-90d",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "vn_dav_tender",
+    "registry_version": 1,
+    "authority": "Drug Administration of Vietnam (Ministry of Health)",
+    "landing_url": "https://dichvucong.dav.gov.vn/congbotrungthauthuoc/",
+    "owner_group": "Data Engineering + Compliance",
+    "access_mode": "http_public",
+    "status": "approved",
+    "rights": {
+      "fetch": "allowed",
+      "local_process": "allowed",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "allowed",
+      "public_demo": "denied",
+      "reviewed_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-12-14T00:00:00Z",
+      "evidence_ref": "public-dav-tender-awards-v1",
+      "terms_url": "https://dichvucong.dav.gov.vn/congbotrungthauthuoc/"
+    },
+    "allowed_hosts": [
+      "dichvucong.dav.gov.vn"
+    ],
+    "format_allowlist": [
+      "json",
+      "html",
+      "csv"
+    ],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": 168
+    },
+    "schedule": null,
+    "adapter_version": "public-http-v1",
+    "sensitivity": "PUBLIC_CATALOG",
+    "retention_policy_id": "public-catalog-90d",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "vn_dav_changes",
+    "registry_version": 1,
+    "authority": "Drug Administration of Vietnam (Ministry of Health)",
+    "landing_url": "https://dav.gov.vn/",
+    "owner_group": "Data Engineering + Compliance",
+    "access_mode": "http_public",
+    "status": "approved",
+    "rights": {
+      "fetch": "allowed",
+      "local_process": "allowed",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "allowed",
+      "public_demo": "denied",
+      "reviewed_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-12-14T00:00:00Z",
+      "evidence_ref": "public-dav-announcements-v1",
+      "terms_url": "https://dav.gov.vn/"
+    },
+    "allowed_hosts": [
+      "dav.gov.vn",
+      "www.dav.gov.vn"
+    ],
+    "format_allowlist": [
+      "html",
+      "json",
+      "csv"
+    ],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": 168
+    },
+    "schedule": null,
+    "adapter_version": "public-http-v1",
+    "sensitivity": "PUBLIC_CATALOG",
+    "retention_policy_id": "public-catalog-90d",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "vn_mcocr",
+    "registry_version": 1,
+    "authority": "RIVF 2021 MC-OCR Research Dataset",
+    "landing_url": "https://www.rivf2021-mc-ocr.vietnlp.com/dataset",
+    "owner_group": "AI Evaluation + Compliance",
+    "access_mode": "manual_export",
+    "status": "approved",
+    "rights": {
+      "fetch": "allowed",
+      "local_process": "allowed",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "allowed",
+      "public_demo": "denied",
+      "reviewed_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-12-14T00:00:00Z",
+      "evidence_ref": "research-mcocr-manual-export-v1",
+      "terms_url": "https://www.rivf2021-mc-ocr.vietnlp.com/dataset"
+    },
+    "allowed_hosts": [
+      "www.rivf2021-mc-ocr.vietnlp.com"
+    ],
+    "format_allowlist": [
+      "csv",
+      "json",
+      "jpg",
+      "png"
+    ],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": 720
+    },
+    "schedule": null,
+    "adapter_version": "mcocr-local-v1",
+    "sensitivity": "PUBLIC_BENCHMARK",
+    "retention_policy_id": "public-benchmark-90d",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "vn_bhxh_procurement",
+    "registry_version": 1,
+    "authority": "Vietnam Social Security",
+    "landing_url": "https://baohiemxahoi.gov.vn/",
+    "owner_group": "Data Engineering + Compliance",
+    "access_mode": "unavailable",
+    "status": "pending_rights_review",
+    "rights": {
+      "fetch": "pending",
+      "local_process": "pending",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": null,
+      "expires_at": null,
+      "evidence_ref": null,
+      "terms_url": "https://baohiemxahoi.gov.vn/"
+    },
+    "allowed_hosts": [
+      "baohiemxahoi.gov.vn"
+    ],
+    "format_allowlist": [
+      "html",
+      "json"
+    ],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "unimplemented",
+    "sensitivity": "PUBLIC_RESTRICTED",
+    "retention_policy_id": "deny-unreviewed",
+    "fixture_sha256": null
+  },
+  {
+    "source_id": "vn_hospital_docs",
+    "registry_version": 1,
+    "authority": "Participating Hospitals",
+    "landing_url": null,
+    "owner_group": "Legal + Security",
+    "access_mode": "unavailable",
+    "status": "blocked_permission",
+    "rights": {
+      "fetch": "denied",
+      "local_process": "denied",
+      "external_model_transfer": "denied",
+      "redistribute_raw": "denied",
+      "redistribute_derived": "denied",
+      "public_demo": "denied",
+      "reviewed_at": null,
+      "expires_at": null,
+      "evidence_ref": null,
+      "terms_url": null
+    },
+    "allowed_hosts": [],
+    "format_allowlist": [],
+    "freshness_policy": {
+      "mode": "manual",
+      "max_age_hours": null
+    },
+    "schedule": null,
+    "adapter_version": "unimplemented",
+    "sensitivity": "PRIVATE_PARTNER",
+    "retention_policy_id": "deny-private",
+    "fixture_sha256": null
+  }
+]
