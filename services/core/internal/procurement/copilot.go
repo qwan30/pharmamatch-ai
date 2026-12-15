@@ -26,10 +26,14 @@ type CopilotDraftLine struct {
 }
 
 type CopilotDraftInput struct {
-	WarehouseID string             `json:"warehouseId"`
-	SupplierID  string             `json:"supplierId"`
-	Lines       []CopilotDraftLine `json:"lines"`
-	RequestID   *string            `json:"requestId,omitempty"`
+	WarehouseID       string             `json:"warehouseId"`
+	SupplierID        string             `json:"supplierId"`
+	Lines             []CopilotDraftLine `json:"lines"`
+	RequestID         *string            `json:"requestId,omitempty"`
+	WeekStartVN       *string            `json:"weekStartVn,omitempty"`
+	BudgetCapVnd      *int64             `json:"budgetCapVnd,omitempty"`
+	ScopeSnapshotHash *string            `json:"scopeSnapshotHash,omitempty"`
+	InventoryRevision *string            `json:"inventoryRevision,omitempty"`
 }
 
 type CopilotPreviewLine struct {
@@ -58,6 +62,10 @@ type CopilotPreview struct {
 	TotalVnd                string               `json:"totalVnd"`
 	Currency                string               `json:"currency"`
 	StatusAfterConfirmation string               `json:"statusAfterConfirmation"`
+	WeekStartVN             string               `json:"weekStartVn,omitempty"`
+	BudgetCapVnd            string               `json:"budgetCapVnd,omitempty"`
+	ScopeSnapshotHash       string               `json:"scopeSnapshotHash,omitempty"`
+	InventoryRevision       string               `json:"inventoryRevision,omitempty"`
 }
 
 type copilotDraft struct {
@@ -152,6 +160,26 @@ func computeCopilotDraft(ctx context.Context, tx *db.TenantTx, in CopilotDraftIn
 	if uuid.Validate(in.WarehouseID) != nil || uuid.Validate(in.SupplierID) != nil || len(in.Lines) == 0 || len(in.Lines) > 20 {
 		return copilotDraft{}, invalid
 	}
+	if in.BudgetCapVnd != nil && (*in.BudgetCapVnd < 1 || *in.BudgetCapVnd > MaxWeeklyBudgetVnd) {
+		return copilotDraft{}, invalid
+	}
+	if in.ScopeSnapshotHash != nil && len(*in.ScopeSnapshotHash) != 64 {
+		return copilotDraft{}, invalid
+	}
+	if in.InventoryRevision != nil && len(*in.InventoryRevision) != 64 {
+		return copilotDraft{}, invalid
+	}
+	var liveInventoryRevision string
+	if in.WeekStartVN != nil || in.BudgetCapVnd != nil || in.ScopeSnapshotHash != nil || in.InventoryRevision != nil {
+		digestRows, derr := tx.Queries().GetWeeklyInventoryDigest(ctx, in.WarehouseID)
+		if derr != nil {
+			return copilotDraft{}, derr
+		}
+		liveInventoryRevision = InventoryRevisionDigest(digestRows)
+		if in.InventoryRevision != nil && liveInventoryRevision != *in.InventoryRevision {
+			return copilotDraft{}, stale
+		}
+	}
 	pr, bySKU, err := linkedRequest(ctx, tx, in)
 	if err != nil {
 		return copilotDraft{}, err
@@ -221,6 +249,9 @@ func computeCopilotDraft(ctx context.Context, tx *db.TenantTx, in CopilotDraftIn
 	if err != nil {
 		return copilotDraft{}, err
 	}
+	if in.BudgetCapVnd != nil && totals.total > *in.BudgetCapVnd {
+		return copilotDraft{}, stale
+	}
 	preview := CopilotPreview{
 		SourceRequestID: pr.ID, SourceRequestVersion: pr.Version,
 		SupplierName: supplierName, WarehouseName: warehouse.Name,
@@ -229,6 +260,18 @@ func computeCopilotDraft(ctx context.Context, tx *db.TenantTx, in CopilotDraftIn
 		NetTotalVnd: strconv.FormatInt(totals.net, 10), TaxVnd: strconv.FormatInt(totals.tax, 10),
 		ShippingVnd: strconv.FormatInt(totals.shipping, 10), TotalVnd: strconv.FormatInt(totals.total, 10),
 		Currency: "VND", StatusAfterConfirmation: "DRAFT",
+	}
+	if in.WeekStartVN != nil {
+		preview.WeekStartVN = *in.WeekStartVN
+	}
+	if in.BudgetCapVnd != nil {
+		preview.BudgetCapVnd = strconv.FormatInt(*in.BudgetCapVnd, 10)
+	}
+	if in.ScopeSnapshotHash != nil {
+		preview.ScopeSnapshotHash = *in.ScopeSnapshotHash
+	}
+	if liveInventoryRevision != "" {
+		preview.InventoryRevision = liveInventoryRevision
 	}
 	wire, err := json.Marshal(preview)
 	if err != nil {

@@ -889,6 +889,8 @@ export type DocumentApplyInput = {
   validFrom?: string | null
   validTo?: string | null
   leadDays?: number | null
+  shippingVnd?: string | null
+  quoteDate?: string | null
   warehouseId?: string | null
   needByDate?: string | null
   poId?: string | null
@@ -1546,6 +1548,7 @@ export type CopilotTurnEvent = {
   sources?: Array<CopilotSource>
   proposalId?: string
   result?: Record<string, unknown>
+  decisionPacket?: DecisionPacket
 }
 export type CopilotTurn = {
   id: string
@@ -1589,6 +1592,10 @@ export type CopilotDraftPreview = {
   discountVnd: string
   netTotalVnd: string
   shippingVnd: string
+  weekStartVn?: string
+  budgetCapVnd?: string
+  scopeSnapshotHash?: string
+  inventoryRevision?: string
 }
 export type CopilotProposal = {
   id: string
@@ -1636,6 +1643,110 @@ export type EvalRun = {
   manifestSha256: string
   recordedAt?: string
   manifest?: Record<string, unknown>
+}
+export type AnalysisRequest = {
+  warehouseId?: string | null
+  weekStartVn?: string | null
+  asOf?: string | null
+  budgetCapVnd: number
+  requestId?: string | null
+}
+export type AnalysisScope = {
+  warehouseId?: string | null
+  weekStartVn?: string | null
+  requestId?: string | null
+  asOf: string
+}
+export type EvidenceRef = {
+  label: string
+  href: string
+  asOf: string
+  revision?: string
+  sourceType?: string
+}
+export type EligibleOffer = {
+  offerId: string
+  offerRevisionId: string
+  supplierId: string
+  skuId: string
+  skuRevisionId: string
+  priceVnd: string
+  taxBps: number
+  discountVnd: string
+  shippingVnd?: string | null
+  moq: number
+  availablePacks?: number | null
+  leadDays: number
+  validTo: string
+  sourceDocumentId?: string | null
+  eligible: boolean
+}
+export type AnalysisFinding = {
+  code: string
+  severity: string
+  message: string
+  sourceRef?: string
+}
+export type DecisionAllocation = {
+  requestLineId: string
+  offerId: string
+  offerRevisionId: string
+  supplierId: string
+  skuId: string
+  skuRevisionId: string
+  skuCode?: string
+  qtyPacks: number
+  lineTotalVnd: string
+}
+export type DecisionShortfall = {
+  requestLineId: string
+  skuId: string
+  requestedPacks: number
+  allocatedPacks: number
+  shortfallPacks: number
+  reason?: string
+}
+export type ExcludedOfferSummary = {
+  offerRevisionId: string
+  reasons: Array<string>
+}
+export type ExcludedLotSummary = {
+  lotId: string
+  reason: string
+}
+export type DecisionPacket = {
+  status: string
+  certificate: string
+  scope: AnalysisScope
+  asOf: string
+  budgetCapVnd: number
+  totalVnd?: string | null
+  remainingBudgetVnd?: string | null
+  objectiveNum?: number
+  objectiveDen?: number
+  isMultiSupplier: boolean
+  draftEligible: boolean
+  allocations: Array<DecisionAllocation>
+  shortfalls?: Array<DecisionShortfall>
+  excludedOffers?: Array<ExcludedOfferSummary>
+  excludedLots?: Array<ExcludedLotSummary>
+  unprocessedDocuments?: Array<string>
+  reasons: Array<string>
+  permittedScope: Array<string>
+  nextSteps: Array<string>
+  evidenceRefs: Array<EvidenceRef>
+  readCount: number
+  permittedCount: number
+  truncated: boolean
+  inventoryRevision?: string | null
+  scopeSnapshotHash?: string | null
+}
+export type StartResearchCopilotTurnInput = {
+  message: string
+  locale: string
+  architecture: string
+  maxModelTurns?: number
+  analysisRequest?: AnalysisRequest
 }
 export class Client {
   constructor(private base: string) {}
@@ -2580,5 +2691,12 @@ export class Client {
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  startResearchCopilotTurn(threadId:string, body:StartResearchCopilotTurnInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/copilot/threads/${encodeURIComponent(threadId)}/research-messages`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
   }
 }

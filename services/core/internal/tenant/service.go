@@ -183,6 +183,15 @@ func (s *Service) Execute(ctx context.Context, r Request) (Result, *Failure) {
 			}
 		}
 	}
+	if denied == nil && r.Operation == "startResearchCopilotTurn" && out.Replay == nil && s.Copilot != nil {
+		if wire, ok := out.Data.(json.RawMessage); ok {
+			var turn copilot.Turn
+			var in copilot.ResearchTurnInput
+			if json.Unmarshal(wire, &turn) == nil && turn.ID != "" && json.Unmarshal(r.Body, &in) == nil {
+				s.Copilot.StartResearch(r.User, r.Tenant, turn.ThreadID, turn.ID, r.RequestID, r.TraceID, r.Traceparent, in)
+			}
+		}
+	}
 	if denied == nil && s.Hub != nil {
 		for _, ev := range emitted {
 			s.Hub.Publish(ctx, ev)

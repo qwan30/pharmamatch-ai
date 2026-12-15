@@ -165,3 +165,71 @@ SET state = $1, purchase_order_id = $2, version = version + 1
 WHERE id = $3 AND actor_id = $4 AND state = 'PENDING_CONFIRMATION' AND version = $5
   AND expires_at > clock_timestamp()
 RETURNING id, thread_id, version, state, preview, purchase_order_id, expires_at;
+
+-- name: GetWeeklyInventoryDigest :many
+SELECT il.id AS lot_id, il.sku_id, il.disposition, il.expiry_date::text AS expiry_date,
+       il.version AS lot_version,
+       COALESCE(sb.version, 0)::bigint AS balance_version,
+       COALESCE(sb.physical_base_units, 0)::bigint AS physical_base_units
+FROM inventory_lots il
+LEFT JOIN stock_balances sb ON sb.tenant_id = il.tenant_id AND sb.lot_id = il.id
+WHERE il.warehouse_id = $1
+ORDER BY il.id ASC;
+
+-- name: ListWeeklyOpenPurchaseRequestLines :many
+SELECT pr.id AS request_id, pr.request_no, pr.version AS request_version, pr.status AS request_status,
+       pr.warehouse_id, COALESCE(COALESCE(prl.need_by_date, pr.need_by_date)::text, '')::text AS effective_need_by_date,
+       prl.id AS request_line_id, prl.line_no, prl.sku_id, prl.sku_revision_id,
+       p.sku_code, prl.order_unit, prl.base_units_per_order_pack,
+       prl.requested_packs, prl.allocated_packs,
+       (prl.requested_packs - prl.allocated_packs)::int AS remaining_packs
+FROM purchase_requests pr
+JOIN purchase_request_lines prl ON prl.tenant_id = pr.tenant_id AND prl.request_id = pr.id
+JOIN product_skus p ON p.tenant_id = prl.tenant_id AND p.id = prl.sku_id
+WHERE pr.warehouse_id = $1
+  AND pr.status IN ('OPEN', 'PARTIALLY_ALLOCATED')
+  AND prl.requested_packs > prl.allocated_packs
+ORDER BY pr.created_at ASC, pr.id ASC, prl.line_no ASC
+LIMIT sqlc.arg(page_limit)::int;
+
+-- name: ListWeeklyQuoteDocuments :many
+SELECT d.id AS document_id, d.supplier_id, d.status, d.version,
+       d.created_at AS recorded_at,
+       COALESCE(dh.issue_date, '')::text AS issue_date
+FROM documents d
+LEFT JOIN LATERAL (
+  SELECT h.issue_date
+  FROM document_runs dr
+  JOIN document_headers h ON h.tenant_id = dr.tenant_id AND h.run_id = dr.id
+  WHERE dr.tenant_id = d.tenant_id AND dr.document_id = d.id AND dr.is_current = true
+  ORDER BY h.revision_no DESC
+  LIMIT 1
+) dh ON true
+WHERE d.declared_type = 'SUPPLIER_QUOTE'
+  AND d.created_at <= sqlc.arg(as_of)::timestamptz
+ORDER BY d.created_at ASC, d.id ASC
+LIMIT sqlc.arg(page_limit)::int;
+
+-- name: ListWeeklyActiveOffers :many
+SELECT o.id AS offer_id, r.id AS offer_revision_id, o.supplier_id, o.status AS offer_status,
+       v.status AS supplier_status, s.status AS sku_status, s.sku_code,
+       o.sku_id, r.sku_revision_id, s.current_revision_id AS sku_current_revision_id,
+       r.order_unit, r.base_units_per_order_pack,
+       r.price_vnd_per_order_pack, r.tax_bps, r.discount_vnd, r.shipping_vnd,
+       r.moq, r.available_qty_snapshot, r.valid_from::text AS valid_from, r.valid_to::text AS valid_to,
+       r.lead_days, r.source_document_id, r.source_row_id,
+       (NOT EXISTS(SELECT 1 FROM supplier_warehouses sw WHERE sw.tenant_id = o.tenant_id AND sw.supplier_id = o.supplier_id)
+        OR EXISTS(SELECT 1 FROM supplier_warehouses sw WHERE sw.tenant_id = o.tenant_id AND sw.supplier_id = o.supplier_id AND sw.warehouse_id = sqlc.arg(warehouse_id)::uuid))::bool AS warehouse_eligible,
+       (sr.identity_signature NOT IN ('', 'UNKNOWN')
+        AND s.current_revision_id = r.sku_revision_id
+        AND sr.order_unit = r.order_unit
+        AND sr.base_units_per_order_pack = r.base_units_per_order_pack
+        AND NOT EXISTS(SELECT 1 FROM supplier_sku_mappings m WHERE m.tenant_id = o.tenant_id AND m.supplier_id = o.supplier_id AND m.status = 'VERIFIED' AND upper(m.supplier_sku_code) = upper(o.offer_key) AND (m.sku_id <> o.sku_id OR m.identity_signature <> sr.identity_signature)))::bool AS gates_passed
+FROM supplier_offers o
+JOIN offer_revisions r ON r.tenant_id = o.tenant_id AND r.id = o.current_revision_id
+JOIN suppliers v ON v.tenant_id = o.tenant_id AND v.id = o.supplier_id
+JOIN product_skus s ON s.tenant_id = o.tenant_id AND s.id = o.sku_id
+JOIN sku_revisions sr ON sr.tenant_id = o.tenant_id AND sr.id = r.sku_revision_id
+WHERE o.sku_id = ANY(sqlc.arg(sku_ids)::uuid[])
+ORDER BY o.sku_id ASC, r.price_vnd_per_order_pack ASC, r.id ASC
+LIMIT sqlc.arg(page_limit)::int;

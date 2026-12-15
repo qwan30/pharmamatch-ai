@@ -26,15 +26,21 @@ var (
 
 var incompleteDenominator = regexp.MustCompile(`(?i)^\s*(?:/|per\b|trên\b)`)
 
-var brandBoundary = regexp.MustCompile(`(?i)\b(?:[0-9]+(?:/[0-9]+)+\b|viên(?: nén| nang| sủi| bao phim)|tablets?\b|film[- ]?coated tablets?\b|capsules?\b|siro\b|syrup\b|dung dịch tiêm|injection\b|ampoule\b|ống uống|oral ampoule|thuốc nhỏ mắt|eye drops|kem bôi|cream\b|gel\b|thuốc đặt|suppository|gói|sachet\b|powder\b|hỗn dịch|suspension\b)`)
+var ratioBoundary = regexp.MustCompile(`(?i)\b[0-9]+(?:/[0-9]+)+\b`)
 
 func observedBrand(rawName string) string {
 	name := normalizeRowText(rawName)
 	stop := len(name)
-	for _, pattern := range []*regexp.Regexp{strengthPattern, brandBoundary} {
-		if match := pattern.FindStringIndex(name); match != nil {
+	if match := ratioBoundary.FindStringIndex(name); match != nil {
+		stop = min(stop, match[0])
+	}
+	for _, entry := range dosageFormPatterns {
+		if match := entry.pattern.FindStringIndex(name); match != nil {
 			stop = min(stop, match[0])
 		}
+	}
+	if matches := strengthMatches(name); len(matches) > 0 {
+		stop = min(stop, matches[0][0])
 	}
 	if matches := packMatches(name); len(matches) > 0 {
 		stop = min(stop, matches[0][0])
@@ -63,6 +69,15 @@ func packMatches(text string) [][]int {
 	for _, m := range packPattern.FindAllStringSubmatchIndex(text, -1) {
 		before, _ := utf8.DecodeLastRuneInString(text[:m[0]])
 		after, _ := utf8.DecodeRuneInString(text[m[1]:])
+		if m[8] >= 0 && wordCharacter(after) {
+			unitBoundary := m[5]
+			if m[7] >= 0 {
+				unitBoundary = m[7]
+			}
+			m[1] = unitBoundary
+			m[8], m[9] = -1, -1
+			after, _ = utf8.DecodeRuneInString(text[m[1]:])
+		}
 		if wordCharacter(before) || wordCharacter(after) ||
 			packNumberFollowedByContinuation(text, m[5]) ||
 			packNumberFollowedByContinuation(text, m[7]) {
@@ -187,6 +202,52 @@ func compileExtraIngredientRegexes(ingredientCodes map[string]string) (*regexp.R
 	return tokenRe, suffixRe
 }
 
+func strengthMatches(text string) [][]int {
+	var matches [][]int
+	pos := 0
+	for pos < len(text) {
+		rel := strengthPattern.FindStringSubmatchIndex(text[pos:])
+		if rel == nil {
+			break
+		}
+		m := make([]int, len(rel))
+		for i, v := range rel {
+			if v >= 0 {
+				m[i] = pos + v
+			} else {
+				m[i] = -1
+			}
+		}
+		before, _ := utf8.DecodeLastRuneInString(text[:m[0]])
+		if text[m[0]] == '-' && (wordCharacter(before) || before == '.') {
+			pos = m[0] + 1
+			continue
+		}
+		if wordCharacter(before) || before == '.' {
+			_, width := utf8.DecodeRuneInString(text[m[0]:])
+			pos = m[0] + max(width, 1)
+			continue
+		}
+		numEnd := m[5]
+		afterNum, _ := utf8.DecodeRuneInString(text[numEnd:])
+		if wordCharacter(afterNum) {
+			pos = numEnd
+			continue
+		}
+		after, _ := utf8.DecodeRuneInString(text[m[1]:])
+		if m[8] >= 0 && wordCharacter(after) {
+			m[1] = m[5]
+			m[6], m[7], m[8], m[9] = -1, -1, -1, -1
+		} else if wordCharacter(after) {
+			pos = m[1]
+			continue
+		}
+		matches = append(matches, m)
+		pos = m[1]
+	}
+	return matches
+}
+
 func readStrengths(text string, readNames bool) ([]identity.Component, bool) {
 	return readStrengthsWithCatalog(text, readNames, nil)
 }
@@ -201,12 +262,7 @@ func readStrengthsWithCatalog(text string, readNames bool, extraSuffix *regexp.R
 	var components []identity.Component
 	conflict := false
 	end := 0
-	for _, match := range strengthPattern.FindAllStringSubmatchIndex(text, -1) {
-		before, _ := utf8.DecodeLastRuneInString(text[:match[0]])
-		after, _ := utf8.DecodeRuneInString(text[match[1]:])
-		if wordCharacter(before) || wordCharacter(after) {
-			continue
-		}
+	for _, match := range strengthMatches(text) {
 		var name string
 		if readNames {
 			prefix := text[end:match[0]]
@@ -221,19 +277,20 @@ func readStrengthsWithCatalog(text string, readNames bool, extraSuffix *regexp.R
 				}
 			}
 		}
+		unit := dosageUnit(capture(text, match, 2))
 		denomUnit := dosageUnit(capture(text, match, 4))
 		denomAmount := strings.ReplaceAll(capture(text, match, 3), ",", ".")
 		if denomUnit != "" && denomAmount == "" {
 			denomAmount = "1"
 		}
 		amount := strings.ReplaceAll(capture(text, match, 1), ",", ".")
-		_, _, positive := normalizeMeasurement(amount, capture(text, match, 2))
+		_, _, positive := normalizeMeasurement(amount, unit)
 		_, _, positiveDenominator := normalizeMeasurement(denomAmount, denomUnit)
 		conflict = conflict || !positive || denomUnit != "" && !positiveDenominator ||
 			incompleteDenominator.MatchString(text[match[1]:])
 		components = append(components, identity.Component{
 			IngredientCode: name, Amount: amount,
-			Unit: dosageUnit(capture(text, match, 2)), DenominatorAmount: denomAmount, DenominatorUnit: denomUnit,
+			Unit: unit, DenominatorAmount: denomAmount, DenominatorUnit: denomUnit,
 		})
 		end = match[1]
 	}
