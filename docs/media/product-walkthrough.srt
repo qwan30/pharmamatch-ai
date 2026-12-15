@@ -1,0 +1,322 @@
+1
+00:00:00,420 --> 00:00:03,151
+How does a pharmacy trace a purchase back to its source?
+
+2
+00:00:03,431 --> 00:00:08,295
+In this local PharmaMatch AI demo, choose
+the buyer and open Hanoi Pharmacy.
+
+3
+00:00:09,453 --> 00:00:11,907
+The dashboard groups unfinished work by role.
+
+4
+00:00:12,187 --> 00:00:16,091
+Scroll down for recent activity, or search for a specific order.
+
+5
+00:00:17,253 --> 00:00:19,600
+A product name alone can be ambiguous.
+
+6
+00:00:19,880 --> 00:00:23,528
+Search the catalog and check the strength, form and manufacturer.
+
+7
+00:00:24,687 --> 00:00:28,228
+For a new item, upload the catalog file and preview the row.
+
+8
+00:00:28,508 --> 00:00:31,943
+Confirm the selected entry, then check its new product record.
+
+9
+00:00:33,120 --> 00:00:36,256
+Open Lotus Pharma to see its products and prices.
+
+10
+00:00:36,536 --> 00:00:40,163
+Filter the offers by reference to isolate one price per pack.
+
+11
+00:00:41,320 --> 00:00:44,819
+Choose the supplier and attach a quote as a CSV file.
+
+12
+00:00:45,099 --> 00:00:49,024
+The upload dialog confirms receipt and the file joins the list.
+
+13
+00:00:50,187 --> 00:00:52,085
+Open a separate four-row example.
+
+14
+00:00:52,365 --> 00:00:56,269
+One exact match sits alongside missing details and a conflict.
+
+15
+00:00:57,420 --> 00:01:00,257
+The reviewer opens an incomplete row and claims it.
+
+16
+00:01:00,537 --> 00:01:03,588
+Use the supporting sheet to identify the product code.
+
+17
+00:01:03,868 --> 00:01:07,196
+Record the reason so another reviewer can follow the correction.
+
+18
+00:01:09,020 --> 00:01:12,519
+Select the exact catalog entry and confirm the decision.
+
+19
+00:01:12,799 --> 00:01:14,697
+The row now shows a manual match.
+
+20
+00:01:15,853 --> 00:01:18,136
+The next row says five hundred milligrams.
+
+21
+00:01:18,416 --> 00:01:20,592
+The candidate says six hundred and fifty.
+
+22
+00:01:20,872 --> 00:01:22,771
+That conflict blocks confirmation.
+
+23
+00:01:23,953 --> 00:01:28,028
+In a separate example, ask Copilot to draft
+an order for twenty packs.
+
+24
+00:01:28,308 --> 00:01:30,612
+This simulation uses local rules.
+
+25
+00:01:30,892 --> 00:01:33,324
+Check the cited offer and the proposed tax.
+
+26
+00:01:34,487 --> 00:01:37,239
+Review the confirmation before creating the draft.
+
+27
+00:01:37,519 --> 00:01:39,097
+The order still needs approval.
+
+28
+00:01:40,253 --> 00:01:43,773
+Now follow one purchase from a verified replenishment list.
+
+29
+00:01:44,053 --> 00:01:46,421
+Create the request and open it for sourcing.
+
+30
+00:01:47,587 --> 00:01:50,040
+Compare the pack prices and delivery times.
+
+31
+00:01:50,320 --> 00:01:53,947
+Allocate all twenty packs to Lotus Pharma and confirm the draft.
+
+32
+00:01:55,120 --> 00:01:58,341
+Check the total and submit order number ten forty-five.
+
+33
+00:01:58,621 --> 00:02:00,691
+The buyer cannot open the approval queue.
+
+34
+00:02:01,853 --> 00:02:04,712
+Switch to the approver and filter by order number.
+
+35
+00:02:04,992 --> 00:02:10,496
+The total includes tax and comes to one million,
+nine hundred and ninety-five thousand dong.
+
+36
+00:02:10,776 --> 00:02:13,763
+Confirm approval to release the order for the next step.
+
+37
+00:02:14,920 --> 00:02:17,437
+The approved order can now move to dispatched.
+
+38
+00:02:17,717 --> 00:02:20,981
+This is a simulation. No supplier receives an order.
+
+39
+00:02:22,153 --> 00:02:25,481
+Switch to the warehouse team and open a receipt for this order.
+
+40
+00:02:25,761 --> 00:02:28,983
+Enter the delivered packs, lot number and expiry date.
+
+41
+00:02:29,263 --> 00:02:33,743
+Mark the inspected stock as available, save
+the draft, and post the receipt.
+
+42
+00:02:36,653 --> 00:02:38,808
+Open Lots to find the new delivery.
+
+43
+00:02:39,088 --> 00:02:42,821
+Twenty packs of one hundred add two thousand base units to stock.
+
+44
+00:02:43,987 --> 00:02:47,016
+Finance opens a new invoice against the same order.
+
+45
+00:02:47,296 --> 00:02:51,755
+Enter the supplier reference, select the
+product, and record twenty billed packs.
+
+46
+00:02:52,035 --> 00:02:55,000
+Save the draft at ninety-five thousand dong per pack.
+
+47
+00:02:56,787 --> 00:02:59,027
+Compare the order, receipt and invoice.
+
+48
+00:02:59,307 --> 00:03:02,656
+The variance is zero, so finance can accept the invoice.
+
+49
+00:03:02,936 --> 00:03:04,664
+No payment is initiated.
+
+50
+00:03:05,820 --> 00:03:10,129
+With the goods received and the invoice
+accepted, the buyer closes the order.
+
+51
+00:03:10,409 --> 00:03:12,756
+The closed status persists after reloading.
+
+52
+00:03:13,920 --> 00:03:16,203
+An auditor can search for that order number.
+
+53
+00:03:16,483 --> 00:03:19,917
+Each entry identifies the action, the person and the time.
+
+54
+00:03:21,087 --> 00:03:22,473
+What if the price is wrong?
+
+55
+00:03:22,753 --> 00:03:26,252
+On a different invoice, correct the price
+with supporting evidence.
+
+56
+00:03:26,532 --> 00:03:29,817
+Run reconciliation again before accepting the revision.
+
+57
+00:03:31,587 --> 00:03:34,403
+For damaged packaging, select the affected lot.
+
+58
+00:03:34,683 --> 00:03:39,099
+Enter one hundred base units and a reason,
+then submit the return for approval.
+
+59
+00:03:40,320 --> 00:03:42,261
+A separate approver checks the return.
+
+60
+00:03:42,541 --> 00:03:45,229
+After confirmation, it leaves the pending queue.
+
+61
+00:03:46,387 --> 00:03:49,587
+The return prevents closure until the credit is recorded.
+
+62
+00:03:49,867 --> 00:03:53,451
+Link the credit reference to the invoice and
+cite the approved return.
+
+63
+00:03:53,731 --> 00:03:56,483
+The updated balance allows this order to close.
+
+64
+00:03:59,920 --> 00:04:03,141
+Use the procurement report to export a CSV file.
+
+65
+00:04:03,421 --> 00:04:07,304
+The matching and AI usage tabs show different views of activity.
+
+66
+00:04:08,487 --> 00:04:11,132
+Open the failed job to inspect the interruption.
+
+67
+00:04:11,412 --> 00:04:15,039
+Retry it, then reopen the details to verify the second run.
+
+68
+00:04:16,220 --> 00:04:19,420
+Run a matching evaluation on the fixed synthetic sample.
+
+69
+00:04:19,700 --> 00:04:24,500
+These results describe that sample alone.
+Calibrated automation remains off.
+
+70
+00:04:25,653 --> 00:04:28,469
+In Settings, check who belongs to the organization.
+
+71
+00:04:28,749 --> 00:04:31,651
+Add a warehouse with its name, code and location.
+
+72
+00:04:31,931 --> 00:04:34,384
+Save it and verify the new entry in the list.
+
+73
+00:04:36,920 --> 00:04:40,909
+Create a policy named Dual review and select two approval steps.
+
+74
+00:04:41,189 --> 00:04:44,752
+Publish it inside the local demo and check the saved policy.
+
+75
+00:04:46,220 --> 00:04:49,825
+This separate installation shows service readiness in Grafana.
+
+76
+00:04:50,105 --> 00:04:53,220
+Empty panels mean there are no samples for that period.
+
+77
+00:04:54,387 --> 00:04:59,613
+Back in the audit log, one order number connects
+submission, approval, dispatch and closure.
+
+78
+00:04:59,893 --> 00:05:02,624
+That is the purchase trail in PharmaMatch AI.

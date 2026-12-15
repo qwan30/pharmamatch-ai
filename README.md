@@ -2,44 +2,30 @@
 
 Production-oriented B2B pharmaceutical document intelligence, hybrid product entity resolution, and auditable procurement platform.
 
+## Watch the demos
+
+| [▶ Product showcase · 1:12](docs/media/product-showcase.mp4?raw=true) | [▶ Narrated walkthrough · 5:03](docs/media/product-walkthrough.mp4?raw=true) |
+|---|---|
+| [![Would you approve this order?](docs/media/product-showcase.webp)](docs/media/product-showcase.mp4?raw=true) | [![An approver checks the total for PO-1045](docs/media/product-walkthrough.webp)](docs/media/product-walkthrough.mp4?raw=true) |
+| See why a strength mismatch blocks a match and how a buyer reviews a Copilot draft. | Follow one purchase through approval, receiving, invoice reconciliation and the audit trail. |
+
+Both videos use synthetic data and are available in **1080p**. The walkthrough includes English narration and captions ([SRT](docs/media/product-walkthrough.srt) · [WebVTT](docs/media/product-walkthrough.vtt)).
+
 > [!IMPORTANT]
 > **Independent Portfolio Scope & Safety Disclosure:** This workspace runs strictly on synthetic pharmaceutical catalogs and fixtures under `MODEL_MODE=stub` and `CALIBRATED_AUTO_ENABLED=false` by default. Supplier dispatch uses `SimulationSupplierAdapter` (`SIM-PO-*`), database constraints lock `payment_initiated = false`, and the system makes zero clinical equivalence or dosage claims and has no affiliation with any commercial pharmacy operator.
 
-## Product Demo Videos & UI Showcase
-
-![PharmaMatch AI Product Demo Teaser](docs/media/pharmamatch-demo-teaser.gif)
-
-### Full HD Demo Videos (`1920x1080 @ 30fps`)
-
-| Video | Scope | Duration & Size | Local Video File | Tracked Storyboard |
-|---|---|---|---|---|
-| **1. Product Intro** | Kinetic problem hook, quarantine ingest, deterministic extraction & `G01..G11` gates, 3-pane HITL review, bounded Copilot draft PO, 2-step SoD approval, and FEFO/3-way match overview | `00:57` · `21.4 MiB` (`h264` + `aac`) | [PharmaMatch_AI_Product_Intro.mp4](artifacts/demo/PharmaMatch_AI_Product_Intro.mp4) | [intro-contact-sheet.png](docs/media/intro-contact-sheet.png) |
-| **2. End-to-End Walkthrough (A–Z)** | 10-chapter narrated walkthrough combining live browser capture on `127.0.0.1:3180` (`OffthreadVideo`) and 2x Retina views from Keycloak SSO through Audit Log | `02:45` · `65.3 MiB` (`h264` + `aac`) | [PharmaMatch_AI_Full_Demo_A2Z.mp4](artifacts/demo/PharmaMatch_AI_Full_Demo_A2Z.mp4) | [full-demo-contact-sheet.png](docs/media/full-demo-contact-sheet.png) |
-| **3. Raw Live Walkthrough Capture** | Unedited Playwright `1080p` live session recording across all workspace modules | `01:00` · `2.36 MiB` (`h264`) | [pharmamatch-live-walkthrough-raw.mp4](artifacts/demo/pharmamatch-live-walkthrough-raw.mp4) | — |
-
 <details>
-<summary>Inline Video Players (works in local IDE/Markdown viewers where <code>artifacts/demo/*.mp4</code> exists on disk)</summary>
+<summary>Earlier demo teaser and storyboards</summary>
 
-**Video 1 — Product Intro (`00:57`, `1080p`)**
+![Earlier PharmaMatch AI demo teaser](docs/media/pharmamatch-demo-teaser.gif)
 
-<video src="artifacts/demo/PharmaMatch_AI_Product_Intro.mp4" controls width="100%"></video>
+[Product intro storyboard](docs/media/intro-contact-sheet.png) · [Full walkthrough storyboard](docs/media/full-demo-contact-sheet.png)
 
-**Video 2 — End-to-End Full Walkthrough A–Z (`02:45`, `1080p`)**
-
-<video src="artifacts/demo/PharmaMatch_AI_Full_Demo_A2Z.mp4" controls width="100%"></video>
+The original local recordings are `PharmaMatch_AI_Product_Intro.mp4`, `PharmaMatch_AI_Full_Demo_A2Z.mp4` and `pharmamatch-live-walkthrough-raw.mp4` under `artifacts/demo/`. They are excluded from Git.
 
 </details>
 
-<details>
-<summary>Video Storyboard Contact Sheets (Intro 3x3 &amp; Full A–Z 4x3)</summary>
-
-| Product Intro (`00:57`) | Full A–Z Walkthrough (`02:45`) |
-|---|---|
-| [![Product Intro Storyboard](docs/media/intro-contact-sheet.png)](artifacts/demo/PharmaMatch_AI_Product_Intro.mp4) | [![Full Demo Storyboard](docs/media/full-demo-contact-sheet.png)](artifacts/demo/PharmaMatch_AI_Full_Demo_A2Z.mp4) |
-
-</details>
-
-### Live UI Screenshots (`1440x900 @ 2x Retina`, BuyOps Theme)
+## Live UI Screenshots (`1440x900 @ 2x Retina`, BuyOps Theme)
 
 | Executive Dashboard & Action Queue | Products, SKUs & Active Qdrant Index (`538/538`) |
 |---|---|
