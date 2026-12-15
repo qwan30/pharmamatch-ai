@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from PIL import Image, ImageDraw
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 
 from pharmamatch.contracts.document_ir import (
     EvidenceAnchorData,
@@ -24,6 +24,12 @@ from pharmamatch.parsers.money_and_fields import (
     parse_vnd_money,
 )
 from pharmamatch.parsers.spreadsheet import detect_header_map
+from pharmamatch.providers.config import AIRuntimeConfig
+from pharmamatch.providers.ocr_client import (
+    OCRBridgeError,
+    OCRPageResult,
+    call_ocr_bridge,
+)
 
 EXIF_ORIENTATION_TO_DEG = {
     1: 0,
@@ -231,8 +237,99 @@ def _parse_text_lines_to_rows(
     return rows, anchors, issues, injections, supplier_name, ref_no
 
 
+def _ocr_page_to_anchors(
+    *,
+    ocr_page: OCRPageResult,
+    page_no: int,
+    artifact_sha256: str,
+) -> tuple[list[EvidenceAnchorData], list[str], str | None, str | None, str]:
+    anchors: list[EvidenceAnchorData] = []
+    injections: list[str] = []
+    supplier_name: str | None = None
+    ref_no: str | None = None
+    text_lines: list[str] = []
+    offset = 0
+    for idx, line in enumerate(ocr_page.lines, start=1):
+        text = line.text.strip()
+        if not text:
+            continue
+        text_lines.append(text)
+        span_start = offset
+        span_end = offset + len(text)
+        offset = span_end + 1
+        for flag in detect_prompt_injections(text):
+            if flag not in injections:
+                injections.append(flag)
+        if supplier_name is None and (sup_m := SUPPLIER_LINE_RE.search(text)):
+            supplier_name = normalize_text(sup_m.group(1))
+        if ref_no is None and (ref_m := REF_LINE_RE.search(text)):
+            ref_no = normalize_text(ref_m.group(1))
+        anchors.append(
+            EvidenceAnchorData(
+                evidence_id=f"ev-p{page_no}-l{idx}",
+                artifact_id=None,
+                source_type="OCR",
+                page_no=page_no,
+                bbox_milli=list(line.bbox_milli),
+                sheet_name=None,
+                cell_ref=None,
+                span_start=span_start,
+                span_end=span_end,
+                raw_text=text[:2000],
+                artifact_sha256=artifact_sha256,
+            )
+        )
+    joined = "\n".join(text_lines)
+    for flag in detect_prompt_injections(" ".join(text_lines)):
+        if flag not in injections:
+            injections.append(flag)
+    return anchors, injections, supplier_name, ref_no, joined
+
+
+def _native_lines_to_anchors(
+    *,
+    lines: list[str],
+    page_no: int,
+    artifact_sha256: str,
+) -> list[EvidenceAnchorData]:
+    anchors: list[EvidenceAnchorData] = []
+    total = max(len(lines), 1)
+    offset = 0
+    ordinal = 0
+    for idx, raw_line in enumerate(lines):
+        text = raw_line.strip()
+        span_start = offset
+        span_end = offset + len(raw_line)
+        offset = span_end + 1
+        if not text:
+            continue
+        ordinal += 1
+        y0 = min(int((idx / total) * 900) + 50, 950)
+        y1 = min(y0 + max(int(900 / total), 25), 995)
+        anchors.append(
+            EvidenceAnchorData(
+                evidence_id=f"ev-p{page_no}-l{ordinal}",
+                artifact_id=None,
+                source_type="PDF_TEXT",
+                page_no=page_no,
+                bbox_milli=[40, y0, 960, y1],
+                sheet_name=None,
+                cell_ref=None,
+                span_start=span_start,
+                span_end=span_end,
+                raw_text=text[:2000],
+                artifact_sha256=artifact_sha256,
+            )
+        )
+    return anchors
+
+
 def parse_pdf(
-    *, data: bytes, artifact_sha256: str, filename: str
+    *,
+    data: bytes,
+    artifact_sha256: str,
+    filename: str,
+    cfg: AIRuntimeConfig | None = None,
 ) -> tuple[
     str,
     ExtractedHeaderData,
@@ -257,10 +354,40 @@ def parse_pdf(
     ref_no: str | None = None
     native_count = 0
     ocr_count = 0
+    is_real = bool(cfg is not None and cfg.is_real)
 
+    ocr_scan_pages: dict[int, OCRPageResult] = {}
+    scan_page_indices: list[int] = []
+    native_texts: dict[int, tuple[str, int]] = {}
     for page_no, page in enumerate(reader.pages, start=1):
         raw_text = page.extract_text() or ""
         quality = _text_quality_bps(raw_text)
+        native_texts[page_no] = (raw_text, quality)
+        if quality < 5000:
+            scan_page_indices.append(page_no)
+
+    if is_real and scan_page_indices:
+        assert cfg is not None
+        writer = PdfWriter()
+        for pno in scan_page_indices:
+            writer.add_page(reader.pages[pno - 1])
+        sub_buf = io.BytesIO()
+        writer.write(sub_buf)
+        try:
+            ocr_doc = call_ocr_bridge(
+                cfg=cfg,
+                data=sub_buf.getvalue(),
+                mime_type="application/pdf",
+                lang="vi",
+                max_pages=len(scan_page_indices),
+            )
+            for pno, ocr_page in zip(scan_page_indices, ocr_doc.pages, strict=False):
+                ocr_scan_pages[pno] = ocr_page
+        except OCRBridgeError as exc:
+            warnings.append(exc.code)
+
+    for page_no, page in enumerate(reader.pages, start=1):
+        raw_text, quality = native_texts[page_no]
         box = page.mediabox
         width_px = max(round(float(box.width)), 1)
         height_px = max(round(float(box.height)), 1)
@@ -273,62 +400,148 @@ def parse_pdf(
             source_type = "PDF_TEXT"
             provenance = "DETERMINISTIC"
             native_count += 1
+            lines = raw_text.splitlines()
+            all_text_parts.append(raw_text)
+            png_bytes = _render_preview_png(
+                f"{filename} - Page {page_no} ({routing})",
+                lines if lines else ["[Native PDF page]"],
+            )
+            page_pngs[page_no] = png_bytes
+            pages.append(
+                ExtractedPageData(
+                    page_no=page_no,
+                    routing=routing,
+                    width_px=width_px,
+                    height_px=height_px,
+                    rotation_deg=rotation,
+                    artifact_key=None,
+                    checksum=hashlib.sha256(png_bytes).hexdigest(),
+                    text_quality_bps=quality,
+                    preview_path=None,
+                )
+            )
+            p_rows, p_anchors, p_issues, p_inj, p_sup, p_ref = (
+                _parse_text_lines_to_rows(
+                    lines=lines,
+                    page_no=page_no,
+                    source_type=source_type,
+                    provenance=provenance,
+                    artifact_sha256=artifact_sha256,
+                    start_ordinal=len(rows),
+                )
+            )
+            rows.extend(p_rows)
+            if p_anchors:
+                anchors.extend(p_anchors)
+            elif is_real and raw_text.strip():
+                anchors.extend(
+                    _native_lines_to_anchors(
+                        lines=lines, page_no=page_no, artifact_sha256=artifact_sha256
+                    )
+                )
+            issues.extend(p_issues)
+            for flag in p_inj:
+                if flag not in doc_injections:
+                    doc_injections.append(flag)
+            if supplier_name is None and p_sup is not None:
+                supplier_name = p_sup
+            if ref_no is None and p_ref is not None:
+                ref_no = p_ref
         else:
             routing = "PDF_OCR"
             source_type = "OCR"
             provenance = "OCR"
             ocr_count += 1
-            if not raw_text.strip():
-                issues.append(
-                    ExtractionIssueData(
-                        code="OCR_LOW_QUALITY",
-                        severity="BLOCKING",
-                        scope=f"page:{page_no}",
-                        message=f"Page {page_no} has no usable native text layer; routed to OCR review",
+            ocr_page = ocr_scan_pages.get(page_no)
+            if is_real and ocr_page is not None and ocr_page.lines:
+                png_bytes = ocr_page.rendered_png or _render_preview_png(
+                    f"{filename} - Page {page_no} ({routing})",
+                    [ln.text for ln in ocr_page.lines],
+                )
+                page_pngs[page_no] = png_bytes
+                pages.append(
+                    ExtractedPageData(
+                        page_no=page_no,
+                        routing=routing,
+                        width_px=ocr_page.width_px,
+                        height_px=ocr_page.height_px,
+                        rotation_deg=ocr_page.rotation_deg,
+                        artifact_key=None,
+                        checksum=hashlib.sha256(png_bytes).hexdigest(),
+                        text_quality_bps=ocr_page.text_quality_bps,
+                        preview_path=None,
                     )
                 )
+                o_anchors, o_inj, o_sup, o_ref, joined_text = _ocr_page_to_anchors(
+                    ocr_page=ocr_page,
+                    page_no=page_no,
+                    artifact_sha256=artifact_sha256,
+                )
+                anchors.extend(o_anchors)
+                all_text_parts.append(joined_text)
+                for flag in o_inj:
+                    if flag not in doc_injections:
+                        doc_injections.append(flag)
+                if supplier_name is None and o_sup is not None:
+                    supplier_name = o_sup
+                if ref_no is None and o_ref is not None:
+                    ref_no = o_ref
+            else:
+                if not raw_text.strip():
+                    issues.append(
+                        ExtractionIssueData(
+                            code="OCR_LOW_QUALITY",
+                            severity="BLOCKING",
+                            scope=f"page:{page_no}",
+                            message=f"Page {page_no} has no usable native text layer; routed to OCR review",
+                        )
+                    )
+                lines = raw_text.splitlines()
+                all_text_parts.append(raw_text)
+                png_bytes = (
+                    ocr_page.rendered_png
+                    if ocr_page is not None and ocr_page.rendered_png
+                    else _render_preview_png(
+                        f"{filename} - Page {page_no} ({routing})",
+                        lines if lines else ["[Scanned page - OCR review required]"],
+                    )
+                )
+                page_pngs[page_no] = png_bytes
+                pages.append(
+                    ExtractedPageData(
+                        page_no=page_no,
+                        routing=routing,
+                        width_px=width_px,
+                        height_px=height_px,
+                        rotation_deg=rotation,
+                        artifact_key=None,
+                        checksum=hashlib.sha256(png_bytes).hexdigest(),
+                        text_quality_bps=quality,
+                        preview_path=None,
+                    )
+                )
+                p_rows, p_anchors, p_issues, p_inj, p_sup, p_ref = (
+                    _parse_text_lines_to_rows(
+                        lines=lines,
+                        page_no=page_no,
+                        source_type=source_type,
+                        provenance=provenance,
+                        artifact_sha256=artifact_sha256,
+                        start_ordinal=len(rows),
+                    )
+                )
+                rows.extend(p_rows)
+                anchors.extend(p_anchors)
+                issues.extend(p_issues)
+                for flag in p_inj:
+                    if flag not in doc_injections:
+                        doc_injections.append(flag)
+                if supplier_name is None and p_sup is not None:
+                    supplier_name = p_sup
+                if ref_no is None and p_ref is not None:
+                    ref_no = p_ref
 
-        lines = raw_text.splitlines()
-        all_text_parts.append(raw_text)
-        png_bytes = _render_preview_png(
-            f"{filename} - Page {page_no} ({routing})",
-            lines if lines else ["[Scanned page - OCR review required]"],
-        )
-        page_pngs[page_no] = png_bytes
-        pages.append(
-            ExtractedPageData(
-                page_no=page_no,
-                routing=routing,
-                width_px=width_px,
-                height_px=height_px,
-                rotation_deg=rotation,
-                artifact_key=None,
-                checksum=hashlib.sha256(png_bytes).hexdigest(),
-                text_quality_bps=quality,
-                preview_path=None,
-            )
-        )
-
-        p_rows, p_anchors, p_issues, p_inj, p_sup, p_ref = _parse_text_lines_to_rows(
-            lines=lines,
-            page_no=page_no,
-            source_type=source_type,
-            provenance=provenance,
-            artifact_sha256=artifact_sha256,
-            start_ordinal=len(rows),
-        )
-        rows.extend(p_rows)
-        anchors.extend(p_anchors)
-        issues.extend(p_issues)
-        for flag in p_inj:
-            if flag not in doc_injections:
-                doc_injections.append(flag)
-        if supplier_name is None and p_sup is not None:
-            supplier_name = p_sup
-        if ref_no is None and p_ref is not None:
-            ref_no = p_ref
-
-        if raw_text.strip() and not p_anchors:
+        if raw_text.strip() and not any(a.page_no == page_no for a in anchors):
             anchors.append(
                 EvidenceAnchorData(
                     evidence_id=f"ev-p{page_no}-hdr",
@@ -382,7 +595,11 @@ def parse_pdf(
 
 
 def parse_image(
-    *, data: bytes, artifact_sha256: str, filename: str
+    *,
+    data: bytes,
+    artifact_sha256: str,
+    filename: str,
+    cfg: AIRuntimeConfig | None = None,
 ) -> tuple[
     ExtractedHeaderData,
     list[ExtractedPageData],
@@ -411,7 +628,70 @@ def parse_image(
         rgb.save(out_buf, format="PNG")
         preview_png = out_buf.getvalue()
 
-    quality = _text_quality_bps(ocr_hint) if ocr_hint else 2500
+    issues: list[ExtractionIssueData] = []
+    warnings: list[str] = []
+    rows: list[ExtractedRowData] = []
+    anchors: list[EvidenceAnchorData] = []
+    doc_injections: list[str] = []
+    supplier_name: str | None = None
+    ref_no: str | None = None
+    joined_text = ocr_hint
+
+    if cfg is not None and cfg.is_real:
+        try:
+            ocr_doc = call_ocr_bridge(
+                cfg=cfg, data=preview_png, mime_type="image/png", lang="vi", max_pages=1
+            )
+            ocr_page = ocr_doc.pages[0]
+            quality = ocr_page.text_quality_bps
+            anchors, doc_injections, supplier_name, ref_no, joined_text = (
+                _ocr_page_to_anchors(
+                    ocr_page=ocr_page, page_no=1, artifact_sha256=artifact_sha256
+                )
+            )
+            if not anchors:
+                issues.append(
+                    ExtractionIssueData(
+                        code="OCR_LOW_QUALITY",
+                        severity="BLOCKING",
+                        scope="page:1",
+                        message="OCR bridge detected no readable text lines",
+                    )
+                )
+        except OCRBridgeError as exc:
+            quality = 1000
+            warnings.append(exc.code)
+            issues.append(
+                ExtractionIssueData(
+                    code="OCR_LOW_QUALITY",
+                    severity="BLOCKING",
+                    scope="page:1",
+                    message=f"Host OCR bridge failed ({exc.code}); routed to manual review",
+                )
+            )
+    else:
+        quality = _text_quality_bps(ocr_hint) if ocr_hint else 2500
+        if ocr_hint:
+            rows, anchors, issues, doc_injections, supplier_name, ref_no = (
+                _parse_text_lines_to_rows(
+                    lines=ocr_hint.splitlines(),
+                    page_no=1,
+                    source_type="OCR",
+                    provenance="OCR",
+                    artifact_sha256=artifact_sha256,
+                    start_ordinal=0,
+                )
+            )
+        else:
+            issues.append(
+                ExtractionIssueData(
+                    code="OCR_LOW_QUALITY",
+                    severity="BLOCKING",
+                    scope="page:1",
+                    message="Image requires OCR verification in stub mode; no values fabricated",
+                )
+            )
+
     pages = [
         ExtractedPageData(
             page_no=1,
@@ -426,36 +706,7 @@ def parse_image(
         )
     ]
 
-    issues: list[ExtractionIssueData] = []
-    warnings: list[str] = []
-    rows: list[ExtractedRowData] = []
-    anchors: list[EvidenceAnchorData] = []
-    doc_injections: list[str] = []
-    supplier_name: str | None = None
-    ref_no: str | None = None
-
-    if ocr_hint:
-        rows, anchors, issues, doc_injections, supplier_name, ref_no = (
-            _parse_text_lines_to_rows(
-                lines=ocr_hint.splitlines(),
-                page_no=1,
-                source_type="OCR",
-                provenance="OCR",
-                artifact_sha256=artifact_sha256,
-                start_ordinal=0,
-            )
-        )
-    else:
-        issues.append(
-            ExtractionIssueData(
-                code="OCR_LOW_QUALITY",
-                severity="BLOCKING",
-                scope="page:1",
-                message="Image requires OCR verification in stub mode; no values fabricated",
-            )
-        )
-
-    doc_type = classify_document_type(ocr_hint, filename)
+    doc_type = classify_document_type(joined_text, filename)
     header = ExtractedHeaderData(
         document_type=doc_type,
         supplier_name=supplier_name,
@@ -468,7 +719,7 @@ def parse_image(
         gross_total_vnd=None,
         evidence_ids=[anchors[0].evidence_id] if anchors else [],
         provenance="OCR",
-        confidence_bps=6800 if rows else 3500,
+        confidence_bps=max(quality, 6800) if (rows or anchors) else 3500,
     )
     return (
         header,

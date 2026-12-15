@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -10,6 +11,15 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, V
 
 ROOT = Path(__file__).resolve().parents[4]
 REGISTRY_PATH = ROOT / "datasets" / "sources" / "registry.json"
+REAL_REGISTRY_PATH = ROOT / "datasets" / "sources" / "real-public-registry.json"
+REAL_PUBLIC_SOURCE_IDS = frozenset(
+    {
+        "vn_dav_registration",
+        "vn_dav_tender",
+        "vn_dav_changes",
+        "vn_mcocr",
+    }
+)
 Decision = Literal["allowed", "denied", "pending"]
 ACTION_NAMES = (
     "fetch",
@@ -49,7 +59,7 @@ class Source(Contract):
     authority: str = Field(min_length=1)
     landing_url: str | None
     owner_group: str = Field(min_length=1)
-    access_mode: Literal["fixture", "manual_export", "unavailable"]
+    access_mode: Literal["fixture", "manual_export", "http_public", "unavailable"]
     status: Literal["approved", "blocked_permission", "pending_rights_review", "withdrawn"]
     rights: Rights
     allowed_hosts: tuple[str, ...]
@@ -72,9 +82,14 @@ def _unique_fields(fields: list[tuple[str, object]]) -> dict:
     return parsed
 
 
-def load_registry(path: Path | None = None) -> dict[str, Source]:
+def load_registry(path: Path | None = None, *, mode: str | None = None) -> dict[str, Source]:
+    if path is None:
+        resolved_mode = (mode or os.getenv("DP_SOURCE_MODE", "synthetic")).strip().lower()
+        target = REAL_REGISTRY_PATH if resolved_mode == "real" else REGISTRY_PATH
+    else:
+        target = path
     try:
-        raw = (path or REGISTRY_PATH).read_bytes()
+        raw = target.read_bytes()
         json.loads(raw, object_pairs_hook=_unique_fields)
         versions = Registry.validate_json(raw)
     except (ValidationError, json.JSONDecodeError):
@@ -104,9 +119,27 @@ def check_rights(metadata):
         authorize(source, "local_process")
 
 
-def authorize(source: Source, action: str) -> None:
+def authorize(source: Source, action: str, *, mode: str | None = None) -> None:
     now = datetime.now(UTC)
     rights = source.rights
+    resolved_mode = (mode or os.getenv("DP_SOURCE_MODE", "synthetic")).strip().lower()
+    if (
+        resolved_mode == "real"
+        and action in ("fetch", "local_process")
+        and source.source_id in REAL_PUBLIC_SOURCE_IDS
+        and source.status == "approved"
+        and source.access_mode in ("http_public", "manual_export")
+        and source.sensitivity in ("PUBLIC_CATALOG", "PUBLIC_BENCHMARK")
+        and source.adapter_version in ("public-http-v1", "mcocr-local-v1")
+        and bool(rights.evidence_ref)
+        and rights.reviewed_at is not None
+        and rights.reviewed_at <= now
+        and rights.expires_at is not None
+        and rights.expires_at > now
+        and getattr(rights, action) == "allowed"
+        and load_registry(REAL_REGISTRY_PATH).get(source.source_id) == source
+    ):
+        return
     if (
         action not in ("fetch", "local_process")
         or source.source_id

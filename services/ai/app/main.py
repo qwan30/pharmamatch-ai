@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -10,6 +8,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.routers.copilot import router as copilot_router
 from app.routers.tasks import extract_correlation, problem_response
 from app.routers.tasks import router as tasks_router
+from pharmamatch.providers.config import AIRuntimeConfig
 
 app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 app.include_router(tasks_router)
@@ -58,17 +57,17 @@ def handle_http_error(request: Request, exc: StarletteHTTPException) -> JSONResp
 @app.get("/health/ready")
 def health(request: Request) -> JSONResponse:
     request_id, _trace, headers = extract_correlation(request)
-    if request.url.path.endswith("ready") and (
-        os.getenv("MODEL_MODE", "stub") != "stub"
-        or os.getenv("CALIBRATED_AUTO_ENABLED", "false") != "false"
-    ):
-        return problem_response(
-            status_code=503,
-            code="UNAVAILABLE",
-            title="Unavailable",
-            request_id=request_id,
-            headers=headers,
-        )
+    if request.url.path.endswith("ready"):
+        cfg = AIRuntimeConfig.from_env()
+        missing = cfg.missing_requirements()
+        if missing:
+            return problem_response(
+                status_code=503,
+                code="UNAVAILABLE",
+                title=f"Unavailable ({', '.join(missing[:4])})",
+                request_id=request_id,
+                headers=headers,
+            )
     return JSONResponse(
         {"data": {"status": "ok"}, "meta": {"request_id": request_id, "version": 1}},
         headers=headers,

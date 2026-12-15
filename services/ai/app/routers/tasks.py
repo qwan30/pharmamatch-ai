@@ -27,6 +27,7 @@ from pharmamatch.clients.core_internal import (
 from pharmamatch.extraction.pipeline import run_extraction_pipeline
 from pharmamatch.indexing.qdrant_indexer import run_index_rebuild
 from pharmamatch.matching.engine import match_document_rows
+from pharmamatch.providers.config import AIRuntimeConfig
 from pharmamatch.security.sandbox_scanner import (
     HARD_MAX_FILE_BYTES,
     SCANNER_VERSION,
@@ -360,6 +361,15 @@ def extract_document(payload: ExtractRequest, request: Request) -> JSONResponse:
             headers=headers,
         )
 
+    cfg = AIRuntimeConfig.from_env()
+    if missing := cfg.missing_requirements("extract"):
+        return problem_response(
+            status_code=503,
+            code="UNAVAILABLE",
+            title=f"Extraction runtime unavailable ({', '.join(missing[:3])})",
+            request_id=request_id,
+            headers=headers,
+        )
     document_id_str = str(payload.documentId)
     job_id_str = str(payload.jobId)
     run_id_str = str(payload.runId)
@@ -451,6 +461,16 @@ def match_rows_endpoint(payload: MatchRequest, request: Request) -> JSONResponse
             headers=headers,
         )
 
+    cfg = AIRuntimeConfig.from_env()
+    if missing := cfg.missing_requirements("match"):
+        return problem_response(
+            status_code=503,
+            code="UNAVAILABLE",
+            title=f"Matching runtime unavailable ({', '.join(missing[:3])})",
+            request_id=request_id,
+            headers=headers,
+        )
+
     core = build_core_client()
     try:
         snapshot = core.get_catalog_index_snapshot(
@@ -529,6 +549,16 @@ def rebuild_index_endpoint(
             status_code=400,
             code="BAD_REQUEST",
             title="Valid Idempotency-Key header is required",
+            request_id=request_id,
+            headers=headers,
+        )
+
+    cfg = AIRuntimeConfig.from_env()
+    if missing := cfg.missing_requirements("match"):
+        return problem_response(
+            status_code=503,
+            code="UNAVAILABLE",
+            title=f"Index runtime unavailable ({', '.join(missing[:3])})",
             request_id=request_id,
             headers=headers,
         )

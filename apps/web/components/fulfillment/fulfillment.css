@@ -10,7 +10,9 @@
   border-color: var(--input);
 }
 .fulfill-select {
+  min-height: 36px;
   height: 36px;
+  width: auto;
   padding: 0 10px;
   border: 1px solid var(--input);
   border-radius: var(--radius);

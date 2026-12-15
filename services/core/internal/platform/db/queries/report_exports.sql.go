@@ -105,8 +105,10 @@ SELECT jsonb_build_object(
  'state', CASE WHEN e.expires_at <= statement_timestamp() THEN 'EXPIRED' ELSE j.state END
 ) FROM report_exports e
 JOIN jobs j ON j.tenant_id = e.tenant_id AND j.id = e.job_id
-WHERE e.actor_id = $1 AND e.id > $2::uuid
-ORDER BY e.id
+WHERE e.actor_id = $1
+  AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid
+   OR (e.created_at, e.id) < (SELECT prev.created_at, prev.id FROM report_exports prev WHERE prev.id = $2::uuid))
+ORDER BY e.created_at DESC, e.id DESC
 LIMIT $3
 `
 

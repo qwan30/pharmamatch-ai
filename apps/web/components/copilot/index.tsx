@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import Link from "next/link"
 import "./copilot.css"
 import { subscribeTurn } from "./stream"
-import { Badge, Button, Empty, PageHeader, Status } from "@/components/ui"
+import { Button, Empty, PageHeader, Status } from "@/components/ui"
 import { Confirm } from "@/components/catalog/shared"
 import { Results, useList, useResource, useSave } from "@/components/catalog/api"
 import type { CopilotProposal, CopilotThread, CopilotThreadDetail, CopilotTurn, CopilotTurnEvent } from "@/lib/core.generated"
@@ -44,9 +44,7 @@ export default function Copilot() {
       <PageHeader
         title={t("Procurement Copilot", "Trợ lý mua hàng")}
         subtitle={t("Look up procurement records and review draft proposals.", "Tra cứu hồ sơ mua hàng và xem đề xuất bản nháp.")}
-      >
-        <Badge tone="warning">{t("Simulation", "Mô phỏng")}</Badge>
-      </PageHeader>
+      />
       <div className="panel stack">
         <form
           className="stack"
@@ -86,13 +84,15 @@ export default function Copilot() {
         <Results query={query}>
           {thread && (
             <section className="panel stack" aria-label={thread.title}>
-              <h2>{thread.title}</h2>
-              <Button variant="outline" disabled={pending} onClick={async () => {
-                if (!window.confirm(t("Delete this conversation?", "Xóa hội thoại này?"))) return
-                if (await save({ path: "copilot/threads/" + thread.id, method: "DELETE", version: thread.version, body: {} })) go("/copilot")
-              }}>
-                {t("Delete conversation", "Xóa hội thoại")}
-              </Button>
+              <div className="between">
+                <h2>{thread.title}</h2>
+                <Button variant="outline" disabled={pending} onClick={async () => {
+                  if (!window.confirm(t("Delete this conversation?", "Xóa hội thoại này?"))) return
+                  if (await save({ path: "copilot/threads/" + thread.id, method: "DELETE", version: thread.version, body: {} })) go("/copilot")
+                }}>
+                  {t("Delete conversation", "Xóa hội thoại")}
+                </Button>
+              </div>
               {turns.map((turn) => (
                 <TurnCard key={turn.id} turn={turn} tenant={session.tenant ?? ""} refresh={query.refetch} />
               ))}

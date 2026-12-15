@@ -1,14 +1,18 @@
 import { useState } from "react"
 import { CircleAlert, Play } from "lucide-react"
 import { useApp } from "@/lib/app"
+import { DeltaPill, StageProgressBar } from "@/components/charts"
 import { Badge, Button, Empty, PageHeader, Tabs } from "@/components/ui"
 import { summarize, type Evaluation, type EvaluationCase } from "./evaluation"
 import { PagedTable } from "./reports-panel"
+import "@/components/charts/charts.css"
+
 const percent = (v: number | null) => (v === null ? "—" : (100 * v).toFixed(2) + "%")
 const delta = (a: number | null, b: number | null, scale = 1) => {
   if (a === null || b === null) return "—"
   return (b > a ? "+" : "") + ((b - a) * scale).toFixed(scale === 1 ? 0 : 2)
 }
+
 function Comparison({ run }: { run: Evaluation }) {
   const { t, locale } = useApp()
   const [slice, setSlice] = useState("all")
@@ -28,33 +32,68 @@ function Comparison({ run }: { run: Evaluation }) {
   }))
   const a = summarize(cases, "baseline"),
     b = summarize(cases, "candidate")
-  const metrics = [
-    [
-      t("Automatic decisions", "Quyết định tự động"),
-      a.accepted + " / " + a.n,
-      b.accepted + " / " + b.n,
-      delta(a.accepted, b.accepted),
-    ],
-    [t("Unsafe acceptances", "Chấp nhận không an toàn"), a.unsafe, b.unsafe, delta(a.unsafe, b.unsafe)],
-    [
-      t("Precision", "Độ chính xác"),
-      percent(a.precision),
-      percent(b.precision),
-      delta(a.precision, b.precision, 100),
-    ],
-    [
-      t("One-sided 95% lower bound", "Cận dưới một phía 95%"),
-      percent(a.lower),
-      percent(b.lower),
-      delta(a.lower, b.lower, 100),
-    ],
-    [
-      t("Eligible coverage", "Độ phủ đủ điều kiện"),
-      percent(a.coverage),
-      percent(b.coverage),
-      delta(a.coverage, b.coverage, 100),
-    ],
+
+  const metrics: {
+    name: string
+    left: string | number
+    right: string | number
+    diff: number | null
+    diffText: string
+    direction: "higher-is-better" | "lower-is-better" | "neutral"
+  }[] = [
+    {
+      name: t("Automatic decisions", "Quyết định tự động"),
+      left: a.accepted + " / " + a.n,
+      right: b.accepted + " / " + b.n,
+      diff: b.accepted - a.accepted,
+      diffText: delta(a.accepted, b.accepted),
+      direction: "neutral",
+    },
+    {
+      name: t("Unsafe acceptances", "Chấp nhận không an toàn"),
+      left: a.unsafe,
+      right: b.unsafe,
+      diff: b.unsafe - a.unsafe,
+      diffText: delta(a.unsafe, b.unsafe),
+      direction: "lower-is-better",
+    },
+    {
+      name: t("Precision", "Độ chính xác"),
+      left: percent(a.precision),
+      right: percent(b.precision),
+      diff: a.precision !== null && b.precision !== null ? b.precision - a.precision : null,
+      diffText: delta(a.precision, b.precision, 100),
+      direction: "higher-is-better",
+    },
+    {
+      name: t("One-sided 95% lower bound", "Cận dưới một phía 95%"),
+      left: percent(a.lower),
+      right: percent(b.lower),
+      diff: a.lower !== null && b.lower !== null ? b.lower - a.lower : null,
+      diffText: delta(a.lower, b.lower, 100),
+      direction: "higher-is-better",
+    },
+    {
+      name: t("Eligible coverage", "Độ phủ đủ điều kiện"),
+      left: percent(a.coverage),
+      right: percent(b.coverage),
+      diff: a.coverage !== null && b.coverage !== null ? b.coverage - a.coverage : null,
+      diffText: delta(a.coverage, b.coverage, 100),
+      direction: "higher-is-better",
+    },
   ]
+
+  const rateCards: {
+    key: string
+    title: string
+    base: number | null
+    cand: number | null
+  }[] = [
+    { key: "precision", title: t("Precision", "Độ chính xác"), base: a.precision, cand: b.precision },
+    { key: "lower", title: t("One-sided 95% lower bound", "Cận dưới một phía 95%"), base: a.lower, cand: b.lower },
+    { key: "coverage", title: t("Eligible coverage", "Độ phủ đủ điều kiện"), base: a.coverage, cand: b.coverage },
+  ]
+
   const abstain = t("Review", "Xem xét")
   return (
     <>
@@ -70,6 +109,51 @@ function Comparison({ run }: { run: Evaluation }) {
           value={slice}
           onChange={setSlice}
         />
+        <div className="ins-eval-grid">
+          <div className="ins-eval-card">
+            <div className="between">
+              <span className="small muted">{t("Unsafe acceptances", "Chấp nhận không an toàn")}</span>
+              <DeltaPill
+                value={b.unsafe - a.unsafe}
+                text={delta(a.unsafe, b.unsafe)}
+                direction="lower-is-better"
+              />
+            </div>
+            <strong className="numeric ins-eval-safety">
+              {a.unsafe} → {b.unsafe}
+            </strong>
+            <span className="small muted">
+              {baseline} → {variant}
+            </span>
+          </div>
+          {rateCards.map((card) => {
+            const diff = card.base !== null && card.cand !== null ? card.cand - card.base : null
+            return (
+              <div className="ins-eval-card" key={card.key}>
+                <div className="between">
+                  <span className="small muted">{card.title}</span>
+                  <DeltaPill
+                    value={diff}
+                    text={delta(card.base, card.cand, 100)}
+                    direction="higher-is-better"
+                  />
+                </div>
+                <StageProgressBar
+                  label={baseline}
+                  valueText={percent(card.base)}
+                  percent={card.base === null ? null : card.base * 100}
+                  tone="lavender"
+                />
+                <StageProgressBar
+                  label={variant}
+                  valueText={percent(card.cand)}
+                  percent={card.cand === null ? null : card.cand * 100}
+                  tone="olive"
+                />
+              </div>
+            )
+          })}
+        </div>
         <div className="table-wrap" role="region" tabIndex={0} aria-label={t("Metric comparison", "So sánh chỉ số")}>
           <table>
             <thead>
@@ -82,12 +166,14 @@ function Comparison({ run }: { run: Evaluation }) {
               </tr>
             </thead>
             <tbody>
-              {metrics.map(([name, left, right, difference]) => (
-                <tr key={name}>
-                  <td>{name}</td>
-                  <td className="numeric">{left}</td>
-                  <td className="numeric">{right}</td>
-                  <td className="numeric">{difference}</td>
+              {metrics.map((m) => (
+                <tr key={m.name}>
+                  <td>{m.name}</td>
+                  <td className="numeric">{m.left}</td>
+                  <td className="numeric">{m.right}</td>
+                  <td className="numeric">
+                    <DeltaPill value={m.diff} text={m.diffText} direction={m.direction} />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -198,14 +284,10 @@ export function Evaluations() {
       ) : (
         <Empty
           title={t("No evaluation runs yet", "Chưa có lần đánh giá nào")}
-          description={
-            can("Admin")
-              ? t(
-                  "Run a comparison of direct code lookup and the current identity matcher.",
-                  "Chạy so sánh tra cứu mã trực tiếp với bộ đối sánh định danh hiện tại.",
-                )
-              : t("An administrator can start a run.", "Quản trị viên có thể bắt đầu đánh giá.")
-          }
+          description={t(
+            "Run the fixed sample check to inspect exact-match and conflict rules.",
+            "Chạy kiểm tra trên mẫu cố định để xem quy tắc khớp chính xác và xung đột.",
+          )}
         />
       )}
     </>

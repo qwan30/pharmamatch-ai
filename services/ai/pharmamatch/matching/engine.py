@@ -13,6 +13,12 @@ from pharmamatch.matching.gates import (
     fold_vietnamese_for_retrieval,
     normalize_identity_text,
 )
+from pharmamatch.providers.config import AIRuntimeConfig
+from pharmamatch.providers.retrieval_client import (
+    RetrievalProviderError,
+    embed_texts,
+    rerank_documents,
+)
 
 MATCH_MODEL_VERSION = "stub-hybrid-bge-m3-reranker-v1"
 DENSE_DIM = 128
@@ -338,6 +344,15 @@ def verified_match(
     return None
 
 
+def _cosine_similarity(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b, strict=False))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    if na <= 0.0 or nb <= 0.0:
+        return 0.0
+    return dot / (na * nb)
+
+
 def match_document_rows(
     *,
     document_id: str,
@@ -350,15 +365,22 @@ def match_document_rows(
     index_generation: str | None = None,
     simulate_qdrant_outage: bool = False,
     qdrant_dense_ranks: dict[str, dict[str, int]] | None = None,
+    cfg: AIRuntimeConfig | None = None,
 ) -> dict[str, Any]:
     _ = tenant_id
+    runtime_cfg = cfg or AIRuntimeConfig.from_env()
+    is_real = runtime_cfg.is_real
     items: list[dict[str, Any]] = list(snapshot.get("items") or [])
     env_calibrated = os.getenv("CALIBRATED_AUTO_ENABLED", "false").lower() == "true"
     effective_calibrated = bool(calibrated_auto_enabled and env_calibrated)
     retrieval_degraded = bool(simulate_qdrant_outage)
+    if is_real and runtime_cfg.missing_requirements("match"):
+        retrieval_degraded = True
 
-    sku_tokens: list[list[str]] | None = None
-    sku_vecs: list[list[float]] | None = None
+    sku_tokens: list[list[str]] = []
+    sku_vecs: list[list[float]] = []
+    sku_texts_cache: list[str] = []
+    real_sku_vecs: list[list[float]] = []
 
     row_results: list[dict[str, Any]] = []
     auto_count = 0
@@ -435,8 +457,10 @@ def match_document_rows(
         )
         q_tokens = tokenize_for_bm25(query_text)
 
-        if sku_tokens is None:
-            sku_tokens = [tokenize_for_bm25(sku_search_text(item)) for item in items]
+        if not sku_tokens and items:
+            sku_tokens.extend(
+                tokenize_for_bm25(sku_search_text(item)) for item in items
+            )
         bm25_raw = _bm25_scores(q_tokens, sku_tokens)
         bm25_ranked = [
             idx
@@ -457,12 +481,43 @@ def match_document_rows(
                     r = external_ranks.get(str(item["skuId"]))
                     if r is not None:
                         dense_rank_map[idx] = r
+            elif is_real:
+                try:
+                    if not sku_texts_cache and items:
+                        sku_texts_cache.extend(sku_search_text(item) for item in items)
+                    if not real_sku_vecs and sku_texts_cache:
+                        real_sku_vecs.extend(
+                            embed_texts(
+                                cfg=runtime_cfg, texts=sku_texts_cache, batch_size=32
+                            )
+                        )
+                    if real_sku_vecs:
+                        q_real_vec = embed_texts(
+                            cfg=runtime_cfg, texts=[query_text], batch_size=1
+                        )[0]
+                        dense_scores = [
+                            _cosine_similarity(q_real_vec, sv) for sv in real_sku_vecs
+                        ]
+                        dense_ranked = [
+                            idx
+                            for idx, score in sorted(
+                                enumerate(dense_scores),
+                                key=lambda p: (-p[1], str(items[p[0]]["skuId"])),
+                            )
+                            if score > 0.1
+                        ]
+                        dense_rank_map = {
+                            idx: rank
+                            for rank, idx in enumerate(dense_ranked[:50], start=1)
+                        }
+                except (RetrievalProviderError, ValueError):
+                    retrieval_degraded = True
             else:
-                if sku_vecs is None:
+                if not sku_vecs and sku_tokens:
                     projections: dict[str, tuple[int, float]] = {}
-                    sku_vecs = [
+                    sku_vecs.extend(
                         _dense_tokens(t, DENSE_DIM, projections) for t in sku_tokens
-                    ]
+                    )
                 q_vec = _dense_tokens(q_tokens, DENSE_DIM, {})
                 active = [(i, weight) for i, weight in enumerate(q_vec) if weight]
                 dense_scores = [
@@ -498,26 +553,53 @@ def match_document_rows(
         candidate_indices = (
             set(bm25_rank_map) | set(dense_rank_map) | set(fuzzy_rank_map)
         )
-        scored_candidates: list[tuple[float, str, dict[str, Any], dict[str, Any]]] = []
         max_rrf = 3.0 / (RRF_K + 1)
+        rrf_by_idx: dict[int, float] = {}
+        for idx in candidate_indices:
+            rrf = 0.0
+            if (br := bm25_rank_map.get(idx)) is not None:
+                rrf += 1.0 / (RRF_K + br)
+            if (dr := dense_rank_map.get(idx)) is not None:
+                rrf += 1.0 / (RRF_K + dr)
+            if (fr := fuzzy_rank_map.get(idx)) is not None:
+                rrf += 1.0 / (RRF_K + fr)
+            rrf_by_idx[idx] = rrf
 
+        ordered_indices = sorted(
+            candidate_indices,
+            key=lambda idx: (-rrf_by_idx[idx], str(items[idx]["skuId"])),
+        )
+        rerank_scores_by_idx: dict[int, float] = {}
+        if is_real and not retrieval_degraded and ordered_indices:
+            rerank_subset = ordered_indices[:20]
+            try:
+                rerank_docs = [sku_search_text(items[idx]) for idx in rerank_subset]
+                rerank_map = rerank_documents(
+                    cfg=runtime_cfg, query=query_text, documents=rerank_docs
+                )
+                for pos, idx in enumerate(rerank_subset):
+                    if pos in rerank_map:
+                        rerank_scores_by_idx[idx] = rerank_map[pos]
+            except (RetrievalProviderError, ValueError):
+                retrieval_degraded = True
+
+        scored_candidates: list[
+            tuple[int, float, str, dict[str, Any], dict[str, Any]]
+        ] = []
         for idx in candidate_indices:
             item = items[idx]
-            rrf = 0.0
+            rrf = rrf_by_idx[idx]
             br = bm25_rank_map.get(idx)
             dr = dense_rank_map.get(idx)
             fr = fuzzy_rank_map.get(idx)
-            if br is not None:
-                rrf += 1.0 / (RRF_K + br)
-            if dr is not None:
-                rrf += 1.0 / (RRF_K + dr)
-            if fr is not None:
-                rrf += 1.0 / (RRF_K + fr)
             rrf_bps = min(round((rrf / max_rrf) * 10000), 10000)
-            rerank_bps = min(
-                round((fuzzy_scores[idx] * 0.5 + (rrf / max_rrf) * 0.5) * 10000),
-                10000,
-            )
+            if idx in rerank_scores_by_idx:
+                rerank_bps = min(round(rerank_scores_by_idx[idx] * 10000), 10000)
+            else:
+                rerank_bps = min(
+                    round((fuzzy_scores[idx] * 0.5 + (rrf / max_rrf) * 0.5) * 10000),
+                    10000,
+                )
 
             obs = _build_observed_for_candidate(row, item, exact_id_match=False)
             cand_eval_input = {
@@ -537,10 +619,13 @@ def match_document_rows(
                 reranker_bps=rerank_bps,
                 gate_eval=gate_eval,
             )
-            scored_candidates.append((rrf, str(item["skuId"]), cand, gate_eval))
+            primary_sort = rerank_bps if (is_real and rerank_scores_by_idx) else rrf_bps
+            scored_candidates.append(
+                (primary_sort, rrf, str(item["skuId"]), cand, gate_eval)
+            )
 
-        scored_candidates.sort(key=lambda t: (-t[0], t[1]))
-        top_cands = [t[2] for t in scored_candidates[:20]]
+        scored_candidates.sort(key=lambda t: (-t[0], -t[1], t[2]))
+        top_cands = [t[3] for t in scored_candidates[:20]]
 
         if not scored_candidates:
             unmatched_count += 1
@@ -565,8 +650,8 @@ def match_document_rows(
             )
             continue
 
-        top_cand = scored_candidates[0][2]
-        top_eval = scored_candidates[0][3]
+        top_cand = scored_candidates[0][3]
+        top_eval = scored_candidates[0][4]
         reasons: list[str] = list(top_cand["rejectionReasons"])
         if retrieval_degraded and "INDEX_UNAVAILABLE" not in reasons:
             reasons.append("INDEX_UNAVAILABLE")
@@ -598,9 +683,9 @@ def match_document_rows(
                 }
             )
         elif hard_clinical_conflict and not any(
-            t[3]["eligibleForAuto"]
+            t[4]["eligibleForAuto"]
             or not any(
-                t[3][g] == "CONFLICT"
+                t[4][g] == "CONFLICT"
                 for g in ("G01", "G03", "G04", "G05", "G06", "G07", "G08", "G09", "G10")
             )
             for t in scored_candidates[:3]
@@ -651,7 +736,11 @@ def match_document_rows(
         "policyVersion": policy_version,
         "indexGeneration": index_generation,
         "retrievalDegraded": retrieval_degraded,
-        "modelVersion": MATCH_MODEL_VERSION,
+        "modelVersion": (
+            f"{runtime_cfg.embedding_model}+{runtime_cfg.rerank_model}"[:120]
+            if is_real
+            else MATCH_MODEL_VERSION
+        ),
         "summary": {
             "totalRows": len(row_results),
             "autoMatchedCount": auto_count,

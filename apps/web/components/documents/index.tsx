@@ -449,12 +449,23 @@ function DocumentDetailView({ id }: { id: string }) {
                     ["QUEUED", t("3. Queue & parse", "3. Hàng đợi & xử lý")],
                     ["READY", t("4. Ready / Applied", "4. Sẵn sàng / Áp dụng")],
                   ] as const
-                ).map(([step, label]) => (
-                  <div key={step} className="doc-stage" data-state={stageState(doc.status, step)}>
-                    <strong>{label}</strong>
-                    <span>{stageState(doc.status, step)}</span>
-                  </div>
-                ))}
+                ).map(([step, label]) => {
+                  const state = stageState(doc.status, step)
+                  const stateText =
+                    state === "done"
+                      ? t("Done", "Hoàn tất")
+                      : state === "active"
+                        ? t("In progress", "Đang xử lý")
+                        : state === "error"
+                          ? t("Failed", "Thất bại")
+                          : t("Pending", "Chờ xử lý")
+                  return (
+                    <div key={step} className="doc-stage" data-state={state}>
+                      <strong>{label}</strong>
+                      <span>{stateText}</span>
+                    </div>
+                  )
+                })}
               </div>
               <dl className="master-details">
                 <div>

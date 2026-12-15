@@ -170,6 +170,21 @@ def _route(state: State) -> dict[str, object]:
 async def run_turn(
     message: str, allowed: frozenset[str], tool: Tool, deadline: float
 ) -> tuple[Outcome, int]:
+    from pharmamatch.copilot.real_agent import run_real_turn
+    from pharmamatch.providers.config import AIRuntimeConfig
+
+    runtime_cfg = AIRuntimeConfig.from_env()
+    if runtime_cfg.is_real:
+        return await run_real_turn(
+            cfg=runtime_cfg,
+            message=message,
+            allowed=allowed,
+            known_tools=TOOL_NAMES,
+            tool=tool,
+            deadline=deadline,
+            is_prohibited=bool(PROHIBITED.search(_normalized(message))),
+        )
+
     calls = 0
 
     async def call(name: str, args: dict[str, object]) -> dict[str, Any] | None:

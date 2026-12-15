@@ -22,6 +22,8 @@ from pharmamatch.matching.engine import (
     verified_match,
 )
 from pharmamatch.observability import observe
+from pharmamatch.providers.config import AIRuntimeConfig
+from pharmamatch.providers.retrieval_client import RetrievalProviderError, embed_texts
 from pharmamatch.workers.base import LeaseHeartbeater
 from pharmamatch.workers.celery_app import celery_app
 
@@ -47,20 +49,35 @@ def query_qdrant_ranks(
         return {}, True
     if not os.getenv("QDRANT_URL"):
         return {}, False
+    cfg = AIRuntimeConfig.from_env()
     qdrant = QdrantRestClient()
-    vectors: dict[str, list[float]] = {}
+    row_queries: list[tuple[str, str]] = []
     for row in rows:
         query_text = " ".join(
             str(x) for x in (row.get("brand") or "", row.get("rawName") or "") if x
         )
-        if not query_text:
-            continue
-        vectors[str(row["rowId"])] = build_dense_vector(query_text)
+        if query_text:
+            row_queries.append((str(row["rowId"]), query_text))
+    if not row_queries:
+        return {}, False
+
+    vectors: dict[str, list[float]] = {}
     try:
+        if cfg.is_real:
+            if cfg.missing_requirements("match"):
+                return {}, True
+            embedded = embed_texts(
+                cfg=cfg, texts=[q for _, q in row_queries], batch_size=32
+            )
+            for (rid, _), vec in zip(row_queries, embedded, strict=True):
+                vectors[rid] = vec
+        else:
+            for rid, query_text in row_queries:
+                vectors[rid] = build_dense_vector(query_text)
         return qdrant.search_dense_for_tenant(
             tenant_id=tenant_id, vectors=vectors
         ), False
-    except (httpx.HTTPError, OSError, ValueError):
+    except (RetrievalProviderError, httpx.HTTPError, OSError, ValueError):
         return {}, True
 
 

@@ -64,17 +64,16 @@ function JobsInbox() {
   const [stateFilter, setStateFilter] = useState("")
   const [stage, setStage] = useState("")
   const [entityInput, setEntityInput] = useState("")
-  const [entityId, setEntityId] = useState("")
-  const [entityWarning, setEntityWarning] = useState("")
+  const [searchQuery, setSearchQuery] = useState("")
 
-  const filters = { state: stateFilter, stage, entityId }
+  const exactUuid = z.uuid().safeParse(searchQuery).success ? searchQuery : ""
+  const filters = { state: stateFilter, stage, entityId: exactUuid }
   const canReadDocs = !!(w.permissions?.includes("document.read") || w.permissions?.includes("document.upload"))
   const reset = () => {
     setStateFilter("")
     setStage("")
     setEntityInput("")
-    setEntityId("")
-    setEntityWarning("")
+    setSearchQuery("")
   }
 
   return (
@@ -105,29 +104,15 @@ function JobsInbox() {
         className="ops-filters"
         onSubmit={(event) => {
           event.preventDefault()
-          const trimmed = entityInput.trim()
-          if (!trimmed) {
-            setEntityWarning("")
-            setEntityId("")
-            return
-          }
-          if (!z.uuid().safeParse(trimmed).success) {
-            setEntityWarning(t("Enter a valid entity UUID to filter.", "Nhập UUID thực thể hợp lệ để lọc."))
-            return
-          }
-          setEntityWarning("")
-          setEntityId(trimmed)
+          setSearchQuery(entityInput.trim())
         }}
       >
         <Search
-          placeholder={t("Filter by entity UUID…", "Lọc theo UUID thực thể…")}
+          placeholder={t("Filter by entity/job ID or stage…", "Lọc theo mã chứng từ/tác vụ hoặc giai đoạn…")}
           value={entityInput}
           onChange={(value) => {
             setEntityInput(value)
-            if (!value) {
-              setEntityWarning("")
-              setEntityId("")
-            }
+            if (!value) setSearchQuery("")
           }}
         />
         <select
@@ -147,15 +132,10 @@ function JobsInbox() {
         </Button>
       </form>
 
-      {entityWarning && (
-        <p role="alert" className="notice warning">
-          {entityWarning}
-        </p>
-      )}
-
       <JobsTable
-        key={JSON.stringify(filters)}
+        key={JSON.stringify({ ...filters, searchQuery })}
         filters={filters}
+        searchQuery={exactUuid ? "" : searchQuery}
         canReadDocs={canReadDocs}
         date={date}
         reset={reset}
@@ -267,11 +247,13 @@ function AiUsagePanel() {
 
 function JobsTable({
   filters,
+  searchQuery,
   canReadDocs,
   date,
   reset,
 }: {
   filters: Record<string, string>
+  searchQuery: string
   canReadDocs: boolean
   date: (iso: string) => string
   reset: () => void
@@ -281,8 +263,13 @@ function JobsTable({
     const rows = state.state.data?.data ?? []
     return rows.some((row) => isJobActive(row.state)) ? 3000 : false
   })
-  const rows = query.rows
-  const hasFilter = Object.values(filters).some(Boolean)
+  const q = searchQuery.toLowerCase()
+  const rows = q
+    ? query.rows.filter((row) =>
+        [row.entityId, row.id, row.stage, row.lastErrorCode ?? ""].some((v) => v.toLowerCase().includes(q)),
+      )
+    : query.rows
+  const hasFilter = Object.values(filters).some(Boolean) || !!q
 
   const summary = [
     { label: t("Active (page)", "Đang hoạt động"), value: rows.filter((r) => isJobActive(r.state)).length },

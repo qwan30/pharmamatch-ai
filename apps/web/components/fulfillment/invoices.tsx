@@ -45,7 +45,7 @@ export function InvoicesInbox() {
 
       <div role="status" className="notice warning row">
         <AlertTriangle size={16} aria-hidden="true" />
-        <strong>{NO_PAYMENT_NOTICE}</strong>
+        <strong>{t(NO_PAYMENT_NOTICE, "Khởi tạo thanh toán: đã tắt (mô phỏng cục bộ)")}</strong>
       </div>
 
       <Tabs

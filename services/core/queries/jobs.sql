@@ -176,11 +176,12 @@ SELECT id, tenant_id, version, entity_type, entity_id, run_id, stage, chunk_id,
  result_digest, last_error_code, last_error_message, trace_id, traceparent,
  requested_by, created_at, updated_at
 FROM jobs
-WHERE id > sqlc.arg(after_id)::uuid
+WHERE (sqlc.arg(after_id)::uuid = '00000000-0000-0000-0000-000000000000'::uuid
+   OR (created_at, id) < (SELECT prev.created_at, prev.id FROM jobs prev WHERE prev.id = sqlc.arg(after_id)::uuid))
   AND (sqlc.arg(state_filter)::text = '' OR state = sqlc.arg(state_filter)::text)
   AND (sqlc.arg(stage_filter)::text = '' OR stage = sqlc.arg(stage_filter)::text)
   AND (sqlc.arg(entity_filter)::text = '' OR entity_id = NULLIF(sqlc.arg(entity_filter)::text, '')::uuid)
-ORDER BY id
+ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(page_size)::int;
 
 -- name: ListEntityJobs :many

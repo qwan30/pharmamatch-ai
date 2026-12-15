@@ -154,6 +154,7 @@
           "enum": [
             "fixture",
             "manual_export",
+            "http_public",
             "unavailable"
           ],
           "title": "Access Mode",

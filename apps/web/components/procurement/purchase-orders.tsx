@@ -14,10 +14,12 @@ import { Badge, Button, Empty, Modal, PageHeader, Search, Status, Tabs } from "@
 import { Results, useList, useResource, useSave } from "@/components/catalog/api"
 import { Back, Confirm, Grid } from "@/components/catalog/shared"
 
-const DEFAULT_SIM_BANNER = "SIMULATION - no real supplier contacted"
+const DEFAULT_SIM_BANNER_EN = "SIMULATION - no real supplier contacted"
+const DEFAULT_SIM_BANNER_VI = "MÔ PHỎNG — Không liên hệ nhà cung cấp thực tế"
 
 export function PurchaseOrdersInbox() {
   const { t, locale, date } = useApp()
+  const simBanner = t(DEFAULT_SIM_BANNER_EN, DEFAULT_SIM_BANNER_VI)
   const [status, setStatus] = useState("")
   const [searchInput, setSearchInput] = useState("")
   const [q, setQ] = useState("")
@@ -35,7 +37,7 @@ export function PurchaseOrdersInbox() {
 
       <div role="status" className="notice warning row">
         <AlertTriangle size={16} aria-hidden="true" />
-        <strong>{DEFAULT_SIM_BANNER}</strong>
+        <strong>{simBanner}</strong>
       </div>
 
       <Tabs
@@ -249,7 +251,11 @@ export function PurchaseOrderDetailView({ id }: { id: string }) {
 
             <div role="status" className="notice warning row">
               <AlertTriangle size={16} aria-hidden="true" />
-              <strong>{detail.simulationBanner || po.simulationBanner || DEFAULT_SIM_BANNER}</strong>
+              <strong>
+                {(detail.simulationBanner || po.simulationBanner || DEFAULT_SIM_BANNER_EN) === DEFAULT_SIM_BANNER_EN
+                  ? t(DEFAULT_SIM_BANNER_EN, DEFAULT_SIM_BANNER_VI)
+                  : detail.simulationBanner || po.simulationBanner}
+              </strong>
               {po.externalRef && (
                 <Badge tone="info">
                   {t("Simulated ref", "Mã mô phỏng")}: {po.externalRef}
@@ -443,7 +449,7 @@ export function PurchaseOrderDetailView({ id }: { id: string }) {
                 open
                 onClose={() => !pending && setDispatchOpen(false)}
                 title={t("Simulated supplier dispatch", "Gửi đơn nhà cung cấp (Mô phỏng)")}
-                description={DEFAULT_SIM_BANNER}
+                description={t(DEFAULT_SIM_BANNER_EN, DEFAULT_SIM_BANNER_VI)}
               >
                 <form
                   className="stack"
@@ -463,7 +469,7 @@ export function PurchaseOrderDetailView({ id }: { id: string }) {
                     }
                   }}
                 >
-                  <p className="notice warning">{DEFAULT_SIM_BANNER}</p>
+                  <p className="notice warning">{t(DEFAULT_SIM_BANNER_EN, DEFAULT_SIM_BANNER_VI)}</p>
                   <label className="field">
                     {t("Dispatch reason", "Lý do gửi đơn")}
                     <input name="reason" required maxLength={240} disabled={pending} />
