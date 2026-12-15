@@ -96,8 +96,8 @@ export function UploadModal({ onClose }: { onClose: () => void }) {
     setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)))
   }
 
-  async function processOne(item: UploadItem, allowDuplicate = false) {
-    if (!item.contentType) return
+  async function processOne(item: UploadItem, allowDuplicate = false): Promise<ItemState> {
+    if (!item.contentType) return "invalid"
     updateItem(item.id, { state: "initializing", errorCode: undefined })
     try {
       const digest = item.sha256 ?? (await sha256Hex(item.file))
@@ -149,7 +149,7 @@ export function UploadModal({ onClose }: { onClose: () => void }) {
         })
         if (putRes.status === 401) {
           location.reload()
-          return
+          return "failed"
         }
         const putBody = await putRes.json().catch(() => ({ code: "UNAVAILABLE" }))
         if (!putRes.ok) throw new Problem(putRes.status, putBody.code ?? "UPLOAD_FAILED")
@@ -170,18 +170,22 @@ export function UploadModal({ onClose }: { onClose: () => void }) {
         }),
       })
       const result = finalized.data
+      const nextState: ItemState = result.duplicateOfId && !allowDuplicate ? "duplicate" : "quarantined"
       updateItem(item.id, {
-        state: result.duplicateOfId && !allowDuplicate ? "duplicate" : "quarantined",
+        state: nextState,
         documentId: result.document.id,
         documentVersion: result.document.version,
         duplicateOfId: result.duplicateOfId,
       })
+      return nextState
     } catch (error) {
       const code = error instanceof Problem ? error.message : "NETWORK"
+      const failState: ItemState = code === "DUPLICATE_DOCUMENT" ? "duplicate" : "failed"
       updateItem(item.id, {
-        state: code === "DUPLICATE_DOCUMENT" ? "duplicate" : "failed",
+        state: failState,
         errorCode: code,
       })
+      return failState
     }
   }
 
@@ -190,8 +194,9 @@ export function UploadModal({ onClose }: { onClose: () => void }) {
     if (!pending.length || running) return
     setRunning(true)
     try {
+      const outcomes: ItemState[] = []
       for (const item of pending) {
-        await processOne(item, false)
+        outcomes.push(await processOne(item, false))
       }
       await queryClient.invalidateQueries({
         queryKey: tenantQueryKey(tenantId, "master"),
@@ -201,6 +206,11 @@ export function UploadModal({ onClose }: { onClose: () => void }) {
         },
       })
       notify(t("Upload batch processed.", "Đã xử lý lượt tải lên."))
+      const batchIds = new Set(pending.map((p) => p.id))
+      const othersClean = items.every((i) => batchIds.has(i.id) || i.state === "quarantined")
+      if (othersClean && outcomes.every((state) => state === "quarantined")) {
+        onClose()
+      }
     } finally {
       setRunning(false)
     }

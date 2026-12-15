@@ -462,6 +462,12 @@ tbody tr:hover {
   .search-control {
     width: 100%;
   }
+  .table-wrap :is(th, td) {
+    padding: 10px 8px;
+  }
+  .table-wrap :is(.badge, .btn-sm) {
+    white-space: nowrap;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,

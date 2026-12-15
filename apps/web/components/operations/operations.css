@@ -52,6 +52,51 @@
   border-radius: var(--radius-pill);
   background: var(--primary);
 }
+.ops-eval-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+.ops-eval-kpi {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+.ops-eval-kpi-val {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ops-eval-visual {
+  gap: 14px;
+}
+.ops-eval-list {
+  display: grid;
+  gap: 12px;
+}
+.ops-eval-row {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.ops-eval-row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.ops-eval-bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
 @container (max-width: 720px) {
   .ops-filters {
     grid-template-columns: minmax(0, 1fr);

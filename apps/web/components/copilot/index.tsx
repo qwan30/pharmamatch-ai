@@ -1,10 +1,11 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import "./copilot.css"
-import { subscribeTurn } from "./stream"
-import { Badge, Button, Empty, PageHeader, Status } from "@/components/ui"
+import { DecisionPacketCard, isStaleProposalState } from "./decision-packet"
+import { buildTurnStreamUrl, subscribeTurn } from "./stream"
+import { Button, Empty, PageHeader, Status } from "@/components/ui"
 import { Confirm } from "@/components/catalog/shared"
 import { Results, useList, useResource, useSave } from "@/components/catalog/api"
 import type { CopilotProposal, CopilotThread, CopilotThreadDetail, CopilotTurn, CopilotTurnEvent } from "@/lib/core.generated"
@@ -22,6 +23,8 @@ const toolNames: Record<string, readonly [string, string]> = {
   get_invoice_exceptions: ["Read invoice discrepancies", "Xem chênh lệch hóa đơn"],
   preview_purchase_draft: ["Calculate draft totals", "Tính tổng bản nháp"],
   propose_purchase_draft: ["Prepare draft proposal", "Chuẩn bị đề xuất bản nháp"],
+  get_weekly_procurement_snapshot: ["Read weekly snapshot", "Đọc snapshot tuần"],
+  optimize_weekly_procurement: ["Analyze weekly plan", "Phân tích phương án tuần"],
 }
 
 export default function Copilot() {
@@ -44,9 +47,7 @@ export default function Copilot() {
       <PageHeader
         title={t("Procurement Copilot", "Trợ lý mua hàng")}
         subtitle={t("Look up procurement records and review draft proposals.", "Tra cứu hồ sơ mua hàng và xem đề xuất bản nháp.")}
-      >
-        <Badge tone="warning">{t("Simulation", "Mô phỏng")}</Badge>
-      </PageHeader>
+      />
       <div className="panel stack">
         <form
           className="stack"
@@ -86,15 +87,17 @@ export default function Copilot() {
         <Results query={query}>
           {thread && (
             <section className="panel stack" aria-label={thread.title}>
-              <h2>{thread.title}</h2>
-              <Button variant="outline" disabled={pending} onClick={async () => {
-                if (!window.confirm(t("Delete this conversation?", "Xóa hội thoại này?"))) return
-                if (await save({ path: "copilot/threads/" + thread.id, method: "DELETE", version: thread.version, body: {} })) go("/copilot")
-              }}>
-                {t("Delete conversation", "Xóa hội thoại")}
-              </Button>
+              <div className="between">
+                <h2>{thread.title}</h2>
+                <Button variant="outline" disabled={pending} onClick={async () => {
+                  if (!window.confirm(t("Delete this conversation?", "Xóa hội thoại này?"))) return
+                  if (await save({ path: "copilot/threads/" + thread.id, method: "DELETE", version: thread.version, body: {} })) go("/copilot")
+                }}>
+                  {t("Delete conversation", "Xóa hội thoại")}
+                </Button>
+              </div>
               {turns.map((turn) => (
-                <TurnCard key={turn.id} turn={turn} tenant={session.tenant ?? ""} refresh={query.refetch} />
+                <TurnCard key={(session.tenant ?? "") + ":" + turn.id} turn={turn} tenant={session.tenant ?? ""} refresh={query.refetch} />
               ))}
               <MessageForm threadId={thread.id} busy={turns.filter((turn) => turn.state === "RUNNING").length >= 2} />
             </section>
@@ -133,21 +136,44 @@ function MessageForm({ threadId, busy }: { threadId: string; busy: boolean }) {
 function TurnCard({ turn, tenant, refresh }: { turn: CopilotTurn; tenant: string; refresh: () => unknown }) {
   const { t } = useApp()
   const running = turn.state === "RUNNING"
+  const lastEventIdRef = useRef("")
+  const [resumeFromId, setResumeFromId] = useState("")
+  const [paused, setPaused] = useState(false)
   useEffect(() => {
-    if (!running || !tenant) return
-    const params = new URLSearchParams({ thread: turn.threadId, turn: turn.id, tenant })
-    const stream = new EventSource("/api/events?" + params)
-    return subscribeTurn(stream, refresh)
-  }, [running, tenant, turn.threadId, turn.id, refresh])
+    if (!running || !tenant || paused) return
+    const stream = new EventSource(buildTurnStreamUrl({ threadId: turn.threadId, turnId: turn.id, tenant, lastEventId: resumeFromId }))
+    return subscribeTurn(stream, refresh, (eventId) => {
+      lastEventIdRef.current = eventId
+    })
+  }, [running, tenant, paused, resumeFromId, turn.threadId, turn.id, refresh])
 
   return (
     <article className="panel stack">
       <p dir="auto">{turn.message}</p>
       <div className="row" role="status">
         <Status value={turn.state} />
-        {running && <Confirm label={t("Cancel response", "Hủy câu trả lời")} target={t("Current turn", "Lượt hiện tại")}
-          path={`copilot/threads/${turn.threadId}/turns/${turn.id}/cancel`} version={turn.version}
-          description={t("Stop processing this message.", "Dừng xử lý tin nhắn này.")} />}
+        {running && (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (!paused) {
+                  setResumeFromId(lastEventIdRef.current)
+                  setPaused(true)
+                } else {
+                  setPaused(false)
+                }
+              }}
+            >
+              {paused ? t("Resume stream", "Tiếp tục luồng") : t("Stop stream", "Dừng luồng")}
+            </Button>
+            <Confirm label={t("Cancel response", "Hủy câu trả lời")} target={t("Current turn", "Lượt hiện tại")}
+              path={`copilot/threads/${turn.threadId}/turns/${turn.id}/cancel`} version={turn.version}
+              description={t("Stop processing this message.", "Dừng xử lý tin nhắn này.")} />
+          </>
+        )}
       </div>
       {turn.events.map((event) => <TurnEvent key={event.id} event={event} />)}
     </article>
@@ -166,9 +192,10 @@ function TurnEvent({ event }: { event: CopilotTurnEvent }) {
         <p dir="auto">{event.text === "CANCELLED" ? t("Response cancelled.", "Đã hủy câu trả lời.") : event.text}</p>
       )}
       {event.result && <ToolFacts tool={event.toolName} result={event.result} />}
+      {event.decisionPacket && <DecisionPacketCard packet={event.decisionPacket} />}
       {event.sources?.length ? (
         <ul>
-          {event.sources.filter((source) => /^\/(catalog|inventory|offers|documents|review|purchase-orders|receiving|invoices)(\/|\?|$)/.test(source.href)).map((source) => (
+          {event.sources.filter((source) => /^\/(catalog|inventory|offers|documents|review|purchase-requests|purchase-orders|receiving|warehouses|invoices)(\/|\?|$)/.test(source.href)).map((source) => (
             <li key={source.href}><Link className="link copilot-link" href={source.href}>{source.label}</Link> · {date(source.asOf)}</li>
           ))}
         </ul>
@@ -246,6 +273,15 @@ function ProposalCard({ id }: { id: string }) {
                 <dd className="break-all">{proposal.preview.sourceRequestId} · v{proposal.preview.sourceRequestVersion}</dd>
               </div>
             )}
+            {proposal.preview.weekStartVn && (
+              <div><dt>{t("Quote week", "Tuần báo giá")}</dt><dd>{proposal.preview.weekStartVn}</dd></div>
+            )}
+            {proposal.preview.budgetCapVnd && (
+              <div><dt>{t("Budget cap", "Ngân sách tối đa")}</dt><dd>{formatVnd(proposal.preview.budgetCapVnd, locale)}</dd></div>
+            )}
+            {proposal.preview.inventoryRevision && (
+              <div><dt>{t("Inventory revision", "Phiên bản tồn kho")}</dt><dd className="break-all">{proposal.preview.inventoryRevision.slice(0, 12)}</dd></div>
+            )}
             <div><dt>{t("Discount", "Chiết khấu")}</dt><dd>{formatVnd(proposal.preview.discountVnd, locale)}</dd></div>
             <div><dt>{t("Tax", "Thuế")}</dt><dd>{formatVnd(proposal.preview.taxVnd, locale)}</dd></div>
             <div><dt>{t("Shipping", "Phí vận chuyển")}</dt><dd>{formatVnd(proposal.preview.shippingVnd, locale)}</dd></div>
@@ -253,6 +289,14 @@ function ProposalCard({ id }: { id: string }) {
           <p><Status value={proposal.state} /> · {t("Expires", "Hết hạn")} <time dateTime={proposal.expiresAt}>{
             new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(proposal.expiresAt))
           }</time></p>
+          {isStaleProposalState(proposal.state) && (
+            <p className="copilot-banner-warning" role="status">
+              {t(
+                "Proposal data expired or changed before confirmation. Run a new preview before confirming.",
+                "Đề xuất đã hết hạn hoặc dữ liệu thay đổi trước khi xác nhận. Hãy chạy lại xem trước mới trước khi xác nhận.",
+              )}
+            </p>
+          )}
           <ul>
             {proposal.preview.lines.map((line) => <li key={line.offerRevisionId}>
               {line.skuCode} × {line.qtyPacks} · {formatVnd(line.lineTotalVnd, locale)}
