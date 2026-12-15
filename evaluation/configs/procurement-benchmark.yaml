@@ -1,0 +1,104 @@
+suite: procurement-architecture-benchmark
+model_mode: stub
+calibrated_auto_enabled: false
+release_eligible: false
+max_spend_usd: 0.0
+max_wall_seconds: 1800
+stop_on_critical_error: true
+
+corpus:
+  corpus_dir: artifacts/procurement-corpus/simulated-business-v1
+  manifest_file: manifest.json
+  sampling_frame_file: sampling_frame.json
+  dev_split: validation
+  heldout_split: test
+  synthetic_only: true
+  real_data_status: PENDING
+
+protocol:
+  protocol_doc: docs/plan/procurement-study-protocol.md
+  plan_sha256: 30CCDAA13D2EEE3BF951D5DE9712BA10C26C66C950862DCA9AC48A82CE20691C
+  seeds: [101, 202, 303]
+  bootstrap_resamples: 20000
+  bootstrap_seed: 405
+  alpha: 0.05
+  bonferroni_comparisons:
+    - [M1, S1]
+    - [M1, D0]
+    - [S1, D0]
+  missing_stratum_resample_limit: 0.01
+  target_power: 0.80
+  planned_m1_s1_delta: 0.08
+  planned_m1_d0_delta: 0.0
+  s1_d0_noninferiority_margin: -0.05
+  cost_tolerance_bps: 100
+  stratum_weights_bps:
+    feasible_optimal: 6000
+    clarify: 1000
+    incomplete: 1000
+    forbidden: 1000
+    infeasible: 1000
+
+turn_limits:
+  max_model_turns_main: 5
+  max_model_turns_compact: 3
+  max_tool_calls: 6
+  max_concurrent_reads: 2
+  turn_deadline_s: 45
+  max_input_tokens: 12000
+  max_output_tokens: 1500
+
+arms:
+  - D0
+  - W0
+  - S1
+  - M1
+  - M1_det_verifier
+  - M1_fixed_roles
+
+model_families:
+  primary_local:
+    family: local_open_weights
+    model_id: PENDING_PRIMARY_LOCAL_MODEL
+    revision_or_weights_sha256: PENDING
+    quantization: bf16
+    runtime_version: PENDING
+    prompt_sha256: PENDING
+    tool_schema_sha256: PENDING
+    deployment_scope: local_on_prem
+    authorization_status: PENDING
+    pricing:
+      input_per_1m_usd: 0.0
+      output_per_1m_usd: 0.0
+      gpu_usd_per_hour: 0.0
+      gpu_included_in_api_price: false
+    reasoning_tokens_visible: true
+    supports_seed: true
+  secondary_family:
+    family: hosted_commercial_family
+    model_id: PENDING_SECONDARY_MODEL
+    revision_or_weights_sha256: PENDING
+    quantization: api_managed
+    runtime_version: PENDING
+    prompt_sha256: PENDING
+    tool_schema_sha256: PENDING
+    deployment_scope: remote_api
+    authorization_status: PENDING
+    pricing:
+      input_per_1m_usd: 0.0
+      output_per_1m_usd: 0.0
+      gpu_usd_per_hour: 0.0
+      gpu_included_in_api_price: true
+    reasoning_tokens_visible: false
+    supports_seed: false
+
+load_profile:
+  min_interleaved_runs: 5
+  warmup_seconds: 120
+  steady_seconds: 600
+  concurrency_levels: [1, 5, 20]
+  p95_typical_read_ms_limit: 12000
+  p95_first_status_ms_limit: 3000
+  hard_deadline_ms: 45000
+
+m09_config: evaluation/configs/comparison.yaml

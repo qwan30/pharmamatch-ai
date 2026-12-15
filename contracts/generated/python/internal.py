@@ -490,6 +490,113 @@ class EvalReceipt(TypedDict):
     manifestSha256: str
 
 
+class AnalysisRequest(TypedDict):
+    warehouseId: NotRequired[str | None]
+    weekStartVn: NotRequired[str | None]
+    asOf: NotRequired[str | None]
+    budgetCapVnd: int
+    requestId: NotRequired[str | None]
+
+
+class AnalysisScope(TypedDict):
+    warehouseId: NotRequired[str | None]
+    weekStartVn: NotRequired[str | None]
+    requestId: NotRequired[str | None]
+    asOf: str
+
+
+class EvidenceRef(TypedDict):
+    label: str
+    href: str
+    asOf: str
+    revision: NotRequired[str]
+    sourceType: NotRequired[str]
+
+
+class EligibleOffer(TypedDict):
+    offerId: str
+    offerRevisionId: str
+    supplierId: str
+    skuId: str
+    skuRevisionId: str
+    priceVnd: str
+    taxBps: int
+    discountVnd: str
+    shippingVnd: NotRequired[str | None]
+    moq: int
+    availablePacks: NotRequired[int | None]
+    leadDays: int
+    validTo: str
+    sourceDocumentId: NotRequired[str | None]
+    eligible: bool
+
+
+class AnalysisFinding(TypedDict):
+    code: str
+    severity: str
+    message: str
+    sourceRef: NotRequired[str]
+
+
+class DecisionAllocation(TypedDict):
+    requestLineId: str
+    offerId: str
+    offerRevisionId: str
+    supplierId: str
+    skuId: str
+    skuRevisionId: str
+    skuCode: NotRequired[str]
+    qtyPacks: int
+    lineTotalVnd: str
+
+
+class DecisionShortfall(TypedDict):
+    requestLineId: str
+    skuId: str
+    requestedPacks: int
+    allocatedPacks: int
+    shortfallPacks: int
+    reason: NotRequired[str]
+
+
+class ExcludedOfferSummary(TypedDict):
+    offerRevisionId: str
+    reasons: list[str]
+
+
+class ExcludedLotSummary(TypedDict):
+    lotId: str
+    reason: str
+
+
+class DecisionPacket(TypedDict):
+    status: str
+    certificate: str
+    scope: AnalysisScope
+    asOf: str
+    budgetCapVnd: int
+    totalVnd: NotRequired[str | None]
+    remainingBudgetVnd: NotRequired[str | None]
+    objectiveNum: NotRequired[int]
+    objectiveDen: NotRequired[int]
+    isMultiSupplier: bool
+    draftEligible: bool
+    allocations: list[DecisionAllocation]
+    shortfalls: NotRequired[list[DecisionShortfall]]
+    excludedOffers: NotRequired[list[ExcludedOfferSummary]]
+    excludedLots: NotRequired[list[ExcludedLotSummary]]
+    unprocessedDocuments: NotRequired[list[str]]
+    reasons: list[str]
+    permittedScope: list[str]
+    nextSteps: list[str]
+    evidenceRefs: list[EvidenceRef]
+    readCount: int
+    permittedCount: int
+    truncated: bool
+    inventoryRevision: NotRequired[str | None]
+    scopeSnapshotHash: NotRequired[str | None]
+
+
 class Client:
     def __init__(self, base: str):
         self.base = base.rstrip("/")

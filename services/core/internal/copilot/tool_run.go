@@ -132,8 +132,15 @@ func RunTool(ctx context.Context, tx *db.TenantTx, grant TurnGrant, name, key, r
 	if denied == nil {
 		finished.Sources = reply.SourceRefs
 		finished.ProposalID, _ = reply.Data["proposalId"].(string)
-		if spec.Operation != "" {
+		if spec.Operation != "" || name == "optimize_weekly_procurement" {
 			finished.Result = reply.Data
+		}
+		if name == "optimize_weekly_procurement" && reply.Data != nil {
+			if rawPkt, ok := reply.Data["packet"]; ok {
+				if pktBytes, merr := json.Marshal(rawPkt); merr == nil {
+					finished.DecisionPacket = pktBytes
+				}
+			}
 		}
 	}
 	event, err = json.Marshal(finished)

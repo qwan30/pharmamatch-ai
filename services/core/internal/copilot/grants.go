@@ -57,7 +57,7 @@ func VerifyGrant(key []byte, bearer string, now time.Time) (TurnGrant, error) {
 	if grant.Expires <= now.Unix() || grant.Expires > now.Unix()+45 {
 		return TurnGrant{}, invalid
 	}
-	if len(grant.Tools) > len(tools) {
+	if len(grant.Tools) > maxGrantTools(grant.Tools) {
 		return TurnGrant{}, invalid
 	}
 	for _, tool := range grant.Tools {

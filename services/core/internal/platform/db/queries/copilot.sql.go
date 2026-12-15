@@ -600,6 +600,55 @@ func (q *Queries) GetCurrentCopilotOffer(ctx context.Context, arg GetCurrentCopi
 	return i, err
 }
 
+const getWeeklyInventoryDigest = `-- name: GetWeeklyInventoryDigest :many
+SELECT il.id AS lot_id, il.sku_id, il.disposition, il.expiry_date::text AS expiry_date,
+       il.version AS lot_version,
+       COALESCE(sb.version, 0)::bigint AS balance_version,
+       COALESCE(sb.physical_base_units, 0)::bigint AS physical_base_units
+FROM inventory_lots il
+LEFT JOIN stock_balances sb ON sb.tenant_id = il.tenant_id AND sb.lot_id = il.id
+WHERE il.warehouse_id = $1
+ORDER BY il.id ASC
+`
+
+type GetWeeklyInventoryDigestRow struct {
+	LotID             string
+	SkuID             string
+	Disposition       string
+	ExpiryDate        string
+	LotVersion        int64
+	BalanceVersion    int64
+	PhysicalBaseUnits int64
+}
+
+func (q *Queries) GetWeeklyInventoryDigest(ctx context.Context, warehouseID string) ([]GetWeeklyInventoryDigestRow, error) {
+	rows, err := q.db.Query(ctx, getWeeklyInventoryDigest, warehouseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetWeeklyInventoryDigestRow{}
+	for rows.Next() {
+		var i GetWeeklyInventoryDigestRow
+		if err := rows.Scan(
+			&i.LotID,
+			&i.SkuID,
+			&i.Disposition,
+			&i.ExpiryDate,
+			&i.LotVersion,
+			&i.BalanceVersion,
+			&i.PhysicalBaseUnits,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertCopilotToolRun = `-- name: InsertCopilotToolRun :one
 INSERT INTO copilot_tool_runs (tenant_id, turn_id, tool_name, request_key, input_hash)
 VALUES ($1, $2, $3, $4, $5)
@@ -720,6 +769,249 @@ func (q *Queries) ListCopilotThreads(ctx context.Context, arg ListCopilotThreads
 			&i.Version,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWeeklyActiveOffers = `-- name: ListWeeklyActiveOffers :many
+SELECT o.id AS offer_id, r.id AS offer_revision_id, o.supplier_id, o.status AS offer_status,
+       v.status AS supplier_status, s.status AS sku_status, s.sku_code,
+       o.sku_id, r.sku_revision_id, s.current_revision_id AS sku_current_revision_id,
+       r.order_unit, r.base_units_per_order_pack,
+       r.price_vnd_per_order_pack, r.tax_bps, r.discount_vnd, r.shipping_vnd,
+       r.moq, r.available_qty_snapshot, r.valid_from::text AS valid_from, r.valid_to::text AS valid_to,
+       r.lead_days, r.source_document_id, r.source_row_id,
+       (NOT EXISTS(SELECT 1 FROM supplier_warehouses sw WHERE sw.tenant_id = o.tenant_id AND sw.supplier_id = o.supplier_id)
+        OR EXISTS(SELECT 1 FROM supplier_warehouses sw WHERE sw.tenant_id = o.tenant_id AND sw.supplier_id = o.supplier_id AND sw.warehouse_id = $1::uuid))::bool AS warehouse_eligible,
+       (sr.identity_signature NOT IN ('', 'UNKNOWN')
+        AND s.current_revision_id = r.sku_revision_id
+        AND sr.order_unit = r.order_unit
+        AND sr.base_units_per_order_pack = r.base_units_per_order_pack
+        AND NOT EXISTS(SELECT 1 FROM supplier_sku_mappings m WHERE m.tenant_id = o.tenant_id AND m.supplier_id = o.supplier_id AND m.status = 'VERIFIED' AND upper(m.supplier_sku_code) = upper(o.offer_key) AND (m.sku_id <> o.sku_id OR m.identity_signature <> sr.identity_signature)))::bool AS gates_passed
+FROM supplier_offers o
+JOIN offer_revisions r ON r.tenant_id = o.tenant_id AND r.id = o.current_revision_id
+JOIN suppliers v ON v.tenant_id = o.tenant_id AND v.id = o.supplier_id
+JOIN product_skus s ON s.tenant_id = o.tenant_id AND s.id = o.sku_id
+JOIN sku_revisions sr ON sr.tenant_id = o.tenant_id AND sr.id = r.sku_revision_id
+WHERE o.sku_id = ANY($2::uuid[])
+ORDER BY o.sku_id ASC, r.price_vnd_per_order_pack ASC, r.id ASC
+LIMIT $3::int
+`
+
+type ListWeeklyActiveOffersParams struct {
+	WarehouseID string
+	SkuIds      []string
+	PageLimit   int32
+}
+
+type ListWeeklyActiveOffersRow struct {
+	OfferID               string
+	OfferRevisionID       string
+	SupplierID            string
+	OfferStatus           string
+	SupplierStatus        string
+	SkuStatus             string
+	SkuCode               string
+	SkuID                 string
+	SkuRevisionID         string
+	SkuCurrentRevisionID  string
+	OrderUnit             string
+	BaseUnitsPerOrderPack int64
+	PriceVndPerOrderPack  int64
+	TaxBps                int32
+	DiscountVnd           int64
+	ShippingVnd           pgtype.Int8
+	Moq                   int32
+	AvailableQtySnapshot  pgtype.Int4
+	ValidFrom             string
+	ValidTo               string
+	LeadDays              int32
+	SourceDocumentID      pgtype.UUID
+	SourceRowID           pgtype.UUID
+	WarehouseEligible     bool
+	GatesPassed           bool
+}
+
+func (q *Queries) ListWeeklyActiveOffers(ctx context.Context, arg ListWeeklyActiveOffersParams) ([]ListWeeklyActiveOffersRow, error) {
+	rows, err := q.db.Query(ctx, listWeeklyActiveOffers, arg.WarehouseID, arg.SkuIds, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWeeklyActiveOffersRow{}
+	for rows.Next() {
+		var i ListWeeklyActiveOffersRow
+		if err := rows.Scan(
+			&i.OfferID,
+			&i.OfferRevisionID,
+			&i.SupplierID,
+			&i.OfferStatus,
+			&i.SupplierStatus,
+			&i.SkuStatus,
+			&i.SkuCode,
+			&i.SkuID,
+			&i.SkuRevisionID,
+			&i.SkuCurrentRevisionID,
+			&i.OrderUnit,
+			&i.BaseUnitsPerOrderPack,
+			&i.PriceVndPerOrderPack,
+			&i.TaxBps,
+			&i.DiscountVnd,
+			&i.ShippingVnd,
+			&i.Moq,
+			&i.AvailableQtySnapshot,
+			&i.ValidFrom,
+			&i.ValidTo,
+			&i.LeadDays,
+			&i.SourceDocumentID,
+			&i.SourceRowID,
+			&i.WarehouseEligible,
+			&i.GatesPassed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWeeklyOpenPurchaseRequestLines = `-- name: ListWeeklyOpenPurchaseRequestLines :many
+SELECT pr.id AS request_id, pr.request_no, pr.version AS request_version, pr.status AS request_status,
+       pr.warehouse_id, COALESCE(COALESCE(prl.need_by_date, pr.need_by_date)::text, '')::text AS effective_need_by_date,
+       prl.id AS request_line_id, prl.line_no, prl.sku_id, prl.sku_revision_id,
+       p.sku_code, prl.order_unit, prl.base_units_per_order_pack,
+       prl.requested_packs, prl.allocated_packs,
+       (prl.requested_packs - prl.allocated_packs)::int AS remaining_packs
+FROM purchase_requests pr
+JOIN purchase_request_lines prl ON prl.tenant_id = pr.tenant_id AND prl.request_id = pr.id
+JOIN product_skus p ON p.tenant_id = prl.tenant_id AND p.id = prl.sku_id
+WHERE pr.warehouse_id = $1
+  AND pr.status IN ('OPEN', 'PARTIALLY_ALLOCATED')
+  AND prl.requested_packs > prl.allocated_packs
+ORDER BY pr.created_at ASC, pr.id ASC, prl.line_no ASC
+LIMIT $2::int
+`
+
+type ListWeeklyOpenPurchaseRequestLinesParams struct {
+	WarehouseID string
+	PageLimit   int32
+}
+
+type ListWeeklyOpenPurchaseRequestLinesRow struct {
+	RequestID             string
+	RequestNo             string
+	RequestVersion        int64
+	RequestStatus         string
+	WarehouseID           string
+	EffectiveNeedByDate   string
+	RequestLineID         string
+	LineNo                int32
+	SkuID                 string
+	SkuRevisionID         string
+	SkuCode               string
+	OrderUnit             string
+	BaseUnitsPerOrderPack int64
+	RequestedPacks        int32
+	AllocatedPacks        int32
+	RemainingPacks        int32
+}
+
+func (q *Queries) ListWeeklyOpenPurchaseRequestLines(ctx context.Context, arg ListWeeklyOpenPurchaseRequestLinesParams) ([]ListWeeklyOpenPurchaseRequestLinesRow, error) {
+	rows, err := q.db.Query(ctx, listWeeklyOpenPurchaseRequestLines, arg.WarehouseID, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWeeklyOpenPurchaseRequestLinesRow{}
+	for rows.Next() {
+		var i ListWeeklyOpenPurchaseRequestLinesRow
+		if err := rows.Scan(
+			&i.RequestID,
+			&i.RequestNo,
+			&i.RequestVersion,
+			&i.RequestStatus,
+			&i.WarehouseID,
+			&i.EffectiveNeedByDate,
+			&i.RequestLineID,
+			&i.LineNo,
+			&i.SkuID,
+			&i.SkuRevisionID,
+			&i.SkuCode,
+			&i.OrderUnit,
+			&i.BaseUnitsPerOrderPack,
+			&i.RequestedPacks,
+			&i.AllocatedPacks,
+			&i.RemainingPacks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWeeklyQuoteDocuments = `-- name: ListWeeklyQuoteDocuments :many
+SELECT d.id AS document_id, d.supplier_id, d.status, d.version,
+       d.created_at AS recorded_at,
+       COALESCE(dh.issue_date, '')::text AS issue_date
+FROM documents d
+LEFT JOIN LATERAL (
+  SELECT h.issue_date
+  FROM document_runs dr
+  JOIN document_headers h ON h.tenant_id = dr.tenant_id AND h.run_id = dr.id
+  WHERE dr.tenant_id = d.tenant_id AND dr.document_id = d.id AND dr.is_current = true
+  ORDER BY h.revision_no DESC
+  LIMIT 1
+) dh ON true
+WHERE d.declared_type = 'SUPPLIER_QUOTE'
+  AND d.created_at <= $1::timestamptz
+ORDER BY d.created_at ASC, d.id ASC
+LIMIT $2::int
+`
+
+type ListWeeklyQuoteDocumentsParams struct {
+	AsOf      pgtype.Timestamptz
+	PageLimit int32
+}
+
+type ListWeeklyQuoteDocumentsRow struct {
+	DocumentID string
+	SupplierID pgtype.UUID
+	Status     string
+	Version    int64
+	RecordedAt pgtype.Timestamptz
+	IssueDate  string
+}
+
+func (q *Queries) ListWeeklyQuoteDocuments(ctx context.Context, arg ListWeeklyQuoteDocumentsParams) ([]ListWeeklyQuoteDocumentsRow, error) {
+	rows, err := q.db.Query(ctx, listWeeklyQuoteDocuments, arg.AsOf, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWeeklyQuoteDocumentsRow{}
+	for rows.Next() {
+		var i ListWeeklyQuoteDocumentsRow
+		if err := rows.Scan(
+			&i.DocumentID,
+			&i.SupplierID,
+			&i.Status,
+			&i.Version,
+			&i.RecordedAt,
+			&i.IssueDate,
 		); err != nil {
 			return nil, err
 		}

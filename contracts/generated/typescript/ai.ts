@@ -292,6 +292,126 @@ export type CopilotPlanResult = {
   outcome: string
   steps: number
 }
+export type AnalysisRequest = {
+  warehouseId?: string | null
+  weekStartVn?: string | null
+  asOf?: string | null
+  budgetCapVnd: number
+  requestId?: string | null
+}
+export type AnalysisScope = {
+  warehouseId?: string | null
+  weekStartVn?: string | null
+  requestId?: string | null
+  asOf: string
+}
+export type EvidenceRef = {
+  label: string
+  href: string
+  asOf: string
+  revision?: string
+  sourceType?: string
+}
+export type EligibleOffer = {
+  offerId: string
+  offerRevisionId: string
+  supplierId: string
+  skuId: string
+  skuRevisionId: string
+  priceVnd: string
+  taxBps: number
+  discountVnd: string
+  shippingVnd?: string | null
+  moq: number
+  availablePacks?: number | null
+  leadDays: number
+  validTo: string
+  sourceDocumentId?: string | null
+  eligible: boolean
+}
+export type AnalysisFinding = {
+  code: string
+  severity: string
+  message: string
+  sourceRef?: string
+}
+export type DecisionAllocation = {
+  requestLineId: string
+  offerId: string
+  offerRevisionId: string
+  supplierId: string
+  skuId: string
+  skuRevisionId: string
+  skuCode?: string
+  qtyPacks: number
+  lineTotalVnd: string
+}
+export type DecisionShortfall = {
+  requestLineId: string
+  skuId: string
+  requestedPacks: number
+  allocatedPacks: number
+  shortfallPacks: number
+  reason?: string
+}
+export type ExcludedOfferSummary = {
+  offerRevisionId: string
+  reasons: Array<string>
+}
+export type ExcludedLotSummary = {
+  lotId: string
+  reason: string
+}
+export type DecisionPacket = {
+  status: string
+  certificate: string
+  scope: AnalysisScope
+  asOf: string
+  budgetCapVnd: number
+  totalVnd?: string | null
+  remainingBudgetVnd?: string | null
+  objectiveNum?: number
+  objectiveDen?: number
+  isMultiSupplier: boolean
+  draftEligible: boolean
+  allocations: Array<DecisionAllocation>
+  shortfalls?: Array<DecisionShortfall>
+  excludedOffers?: Array<ExcludedOfferSummary>
+  excludedLots?: Array<ExcludedLotSummary>
+  unprocessedDocuments?: Array<string>
+  reasons: Array<string>
+  permittedScope: Array<string>
+  nextSteps: Array<string>
+  evidenceRefs: Array<EvidenceRef>
+  readCount: number
+  permittedCount: number
+  truncated: boolean
+  inventoryRevision?: string | null
+  scopeSnapshotHash?: string | null
+}
+export type RunResearchCopilotTurnInput = {
+  turnId: string
+  message: string
+  locale: string
+  toolGrant: string
+  allowedTools: Array<string>
+  deadline: string
+  architecture: string
+  maxModelTurns: number
+  analysisRequest?: AnalysisRequest
+}
+export type ResearchCopilotPlanResult = {
+  outcome: string
+  architecture: string
+  modelTurns: number
+  toolCalls: number
+  graphSteps: number
+  inputTokens: number
+  outputTokens: number
+  decisionPacket?: DecisionPacket
+  findings: Array<AnalysisFinding>
+  evidenceRefs: Array<EvidenceRef>
+}
 export class Client {
   constructor(private base: string) {}
   ailive(options:Options={}) {
@@ -343,6 +463,13 @@ export class Client {
   }
   runCopilotTurn(body:RunCopilotTurnInput, options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/internal/v1/copilot/turn`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  runResearchCopilotTurn(body:RunResearchCopilotTurnInput, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/internal/v1/copilot/research/turn`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     headers.set("Content-Type","application/json")

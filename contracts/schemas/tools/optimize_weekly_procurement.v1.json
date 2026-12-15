@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "optimize_weekly_procurement",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "warehouseId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "weekStartVn": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "budgetCapVnd": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500000000
+    },
+    "asOf": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "warehouseId",
+    "weekStartVn"
+  ]
+}

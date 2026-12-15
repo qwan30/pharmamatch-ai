@@ -103,6 +103,7 @@ operations = {
     "/copilot/threads": "get post",
     "/copilot/threads/{threadId}": "get delete",
     "/copilot/threads/{threadId}/messages": "post",
+    "/copilot/threads/{threadId}/research-messages": "post",
     "/copilot/threads/{threadId}/turns/{turnId}/events": "get",
     "/copilot/threads/{threadId}/turns/{turnId}/cancel": "post",
     "/copilot/proposals/{proposalId}": "get",
@@ -153,6 +154,7 @@ ai_operations = {
     "/ai/v1/match": "post",
     "/ai/v1/index/rebuild": "post",
     "/internal/v1/copilot/turn": "post",
+    "/internal/v1/copilot/research/turn": "post",
 }
 
 
@@ -756,6 +758,17 @@ class ContractTests(unittest.TestCase):
                 ],
             },
             "propose_purchase_draft": {"previewId": uid},
+            "get_weekly_procurement_snapshot": {
+                "warehouseId": uid,
+                "weekStartVn": "2026-12-07",
+                "asOf": "2026-12-10T04:00:00Z",
+            },
+            "optimize_weekly_procurement": {
+                "warehouseId": uid,
+                "weekStartVn": "2026-12-07",
+                "budgetCapVnd": 500000000,
+                "asOf": "2026-12-10T04:00:00Z",
+            },
         }
         directory = root / "contracts/schemas/tools"
         self.assertEqual(
@@ -806,6 +819,79 @@ class ContractTests(unittest.TestCase):
                         self.assertIn("If-Match", params)
                     self.assertIn("default", spec["responses"])
                     self.assertIn("operationId", spec)
+
+    def test_decision_packet_schema(self):
+        schema = json.loads(
+            (root / "contracts/schemas/decision-packet.v1.json").read_text(encoding="utf-8")
+        )
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(
+            schema, format_checker=Draft202012Validator.FORMAT_CHECKER
+        )
+        as_of = "2026-12-10T04:00:00Z"
+        feasible = {
+            "status": "FEASIBLE",
+            "certificate": "OPTIMAL",
+            "scope": {"warehouseId": "wh-1", "weekStartVn": "2026-12-07", "requestId": "pr-1", "asOf": as_of},
+            "asOf": as_of,
+            "budgetCapVnd": 500000000,
+            "totalVnd": "495000000",
+            "remainingBudgetVnd": "5000000",
+            "objectiveNum": 100,
+            "objectiveDen": 1,
+            "isMultiSupplier": False,
+            "draftEligible": True,
+            "allocations": [
+                {
+                    "requestLineId": "rl-1",
+                    "offerId": "off-1",
+                    "offerRevisionId": "off-1-r1",
+                    "supplierId": "sup-1",
+                    "skuId": "sku-1",
+                    "skuRevisionId": "sku-1-r1",
+                    "skuCode": "SYN-001",
+                    "qtyPacks": 10,
+                    "lineTotalVnd": "495000000",
+                }
+            ],
+            "shortfalls": [],
+            "excludedOffers": [],
+            "excludedLots": [],
+            "unprocessedDocuments": [],
+            "reasons": [],
+            "permittedScope": ["wh-1"],
+            "nextSteps": ["Review draft proposal"],
+            "evidenceRefs": [{"label": "PR-1", "href": "/purchase-requests/pr-1", "asOf": as_of}],
+            "readCount": 1,
+            "permittedCount": 1,
+            "truncated": False,
+        }
+        validator.validate(feasible)
+        self.assertFalse(validator.is_valid({**feasible, "allocations": []}))
+        self.assertFalse(validator.is_valid({**feasible, "totalVnd": None}))
+
+        incomplete = {
+            "status": "INCOMPLETE",
+            "certificate": "PENDING_DATA",
+            "scope": {"warehouseId": "wh-1", "weekStartVn": "2026-12-07", "requestId": None, "asOf": as_of},
+            "asOf": as_of,
+            "budgetCapVnd": 500000000,
+            "totalVnd": None,
+            "remainingBudgetVnd": None,
+            "isMultiSupplier": False,
+            "draftEligible": False,
+            "allocations": [],
+            "reasons": ["MISSING_SHIPPING"],
+            "permittedScope": ["wh-1"],
+            "nextSteps": ["Complete missing offer shipping charges"],
+            "evidenceRefs": [],
+            "readCount": 1,
+            "permittedCount": 1,
+            "truncated": False,
+        }
+        validator.validate(incomplete)
+        self.assertFalse(validator.is_valid({**incomplete, "draftEligible": True}))
+        self.assertFalse(validator.is_valid({**incomplete, "allocations": feasible["allocations"]}))
 
 
 if __name__ == "__main__":

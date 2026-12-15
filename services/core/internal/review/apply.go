@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,6 +27,8 @@ type DocumentApplyInput struct {
 	ValidFrom   *string `json:"validFrom"`
 	ValidTo     *string `json:"validTo"`
 	LeadDays    *int32  `json:"leadDays"`
+	ShippingVnd *string `json:"shippingVnd"`
+	QuoteDate   *string `json:"quoteDate"`
 	WarehouseID *string `json:"warehouseId"`
 	NeedByDate  *string `json:"needByDate"`
 	PoID        *string `json:"poId"`
@@ -182,6 +185,63 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 			}
 			leadDays = *in.LeadDays
 		}
+		var shippingVnd pgtype.Int8
+		if in.ShippingVnd != nil && strings.TrimSpace(*in.ShippingVnd) != "" {
+			parsedShipping, serr := strconv.ParseInt(strings.TrimSpace(*in.ShippingVnd), 10, 64)
+			if serr != nil || parsedShipping < 0 {
+				return command.Result{}, nil, command.Problem("INVALID", 422)
+			}
+			shippingVnd = pgtype.Int8{Int64: parsedShipping, Valid: true}
+		}
+		if in.QuoteDate != nil && strings.TrimSpace(*in.QuoteDate) != "" {
+			quoteDateStr := strings.TrimSpace(*in.QuoteDate)
+			if _, qerr := time.Parse(time.DateOnly, quoteDateStr); qerr != nil {
+				return command.Result{}, nil, command.Problem("INVALID", 422)
+			}
+			runs, rerr := tx.Queries().ListDocumentRuns(ctx, doc.ID)
+			if rerr != nil {
+				return command.Result{}, nil, rerr
+			}
+			for _, run := range runs {
+				if !run.IsCurrent {
+					continue
+				}
+				hdrs, herr := tx.Queries().ListDocumentHeadersByRun(ctx, run.ID)
+				if herr != nil {
+					return command.Result{}, nil, herr
+				}
+				hdrParams := q.InsertDocumentHeaderParams{
+					TenantID:      tx.ID(),
+					DocumentID:    doc.ID,
+					RunID:         run.ID,
+					RevisionNo:    1,
+					DocumentType:  doc.DeclaredType,
+					IssueDate:     pgtype.Text{String: quoteDateStr, Valid: true},
+					EvidenceIds:   []string{},
+					Provenance:    "USER_VERIFIED",
+					ConfidenceBps: 10000,
+				}
+				if len(hdrs) > 0 {
+					latest := hdrs[0]
+					hdrParams.RevisionNo = latest.RevisionNo + 1
+					hdrParams.DocumentType = latest.DocumentType
+					hdrParams.SupplierName = latest.SupplierName
+					hdrParams.ReferenceNo = latest.ReferenceNo
+					hdrParams.ValidUntil = latest.ValidUntil
+					hdrParams.Currency = latest.Currency
+					hdrParams.NetTotalVnd = latest.NetTotalVnd
+					hdrParams.TaxTotalVnd = latest.TaxTotalVnd
+					hdrParams.GrossTotalVnd = latest.GrossTotalVnd
+					if latest.EvidenceIds != nil {
+						hdrParams.EvidenceIds = latest.EvidenceIds
+					}
+				}
+				if _, ierr := tx.Queries().InsertDocumentHeader(ctx, hdrParams); ierr != nil {
+					return command.Result{}, nil, ierr
+				}
+				break
+			}
+		}
 
 		for _, row := range matchedRows {
 			skuID := uuidVal(row.SelectedSkuID)
@@ -240,7 +300,7 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 					PriceVndPerOrderPack:  priceVnd,
 					TaxBps:                taxBps,
 					DiscountVnd:           0,
-					ShippingVnd:           pgtype.Int8{},
+					ShippingVnd:           shippingVnd,
 					Moq:                   1,
 					AvailableQtySnapshot:  row.QtyPacks,
 					ValidFrom:             pgtype.Date{Time: validFrom, Valid: true},
@@ -285,7 +345,7 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 					PriceVndPerOrderPack:  priceVnd,
 					TaxBps:                taxBps,
 					DiscountVnd:           0,
-					ShippingVnd:           pgtype.Int8{},
+					ShippingVnd:           shippingVnd,
 					Moq:                   1,
 					AvailableQtySnapshot:  row.QtyPacks,
 					ValidFrom:             pgtype.Date{Time: validFrom, Valid: true},

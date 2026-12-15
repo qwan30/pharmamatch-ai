@@ -456,6 +456,103 @@ type EvalReceipt struct {
 	Version        int64  `json:"version"`
 	ManifestSha256 string `json:"manifestSha256"`
 }
+type AnalysisRequest struct {
+	WarehouseId  *string `json:"warehouseId,omitempty"`
+	WeekStartVn  *string `json:"weekStartVn,omitempty"`
+	AsOf         *string `json:"asOf,omitempty"`
+	BudgetCapVnd int64   `json:"budgetCapVnd"`
+	RequestId    *string `json:"requestId,omitempty"`
+}
+type AnalysisScope struct {
+	WarehouseId *string `json:"warehouseId,omitempty"`
+	WeekStartVn *string `json:"weekStartVn,omitempty"`
+	RequestId   *string `json:"requestId,omitempty"`
+	AsOf        string  `json:"asOf"`
+}
+type EvidenceRef struct {
+	Label      string `json:"label"`
+	Href       string `json:"href"`
+	AsOf       string `json:"asOf"`
+	Revision   string `json:"revision,omitempty"`
+	SourceType string `json:"sourceType,omitempty"`
+}
+type EligibleOffer struct {
+	OfferId          string  `json:"offerId"`
+	OfferRevisionId  string  `json:"offerRevisionId"`
+	SupplierId       string  `json:"supplierId"`
+	SkuId            string  `json:"skuId"`
+	SkuRevisionId    string  `json:"skuRevisionId"`
+	PriceVnd         string  `json:"priceVnd"`
+	TaxBps           int64   `json:"taxBps"`
+	DiscountVnd      string  `json:"discountVnd"`
+	ShippingVnd      *string `json:"shippingVnd,omitempty"`
+	Moq              int64   `json:"moq"`
+	AvailablePacks   *int64  `json:"availablePacks,omitempty"`
+	LeadDays         int64   `json:"leadDays"`
+	ValidTo          string  `json:"validTo"`
+	SourceDocumentId *string `json:"sourceDocumentId,omitempty"`
+	Eligible         bool    `json:"eligible"`
+}
+type AnalysisFinding struct {
+	Code      string `json:"code"`
+	Severity  string `json:"severity"`
+	Message   string `json:"message"`
+	SourceRef string `json:"sourceRef,omitempty"`
+}
+type DecisionAllocation struct {
+	RequestLineId   string `json:"requestLineId"`
+	OfferId         string `json:"offerId"`
+	OfferRevisionId string `json:"offerRevisionId"`
+	SupplierId      string `json:"supplierId"`
+	SkuId           string `json:"skuId"`
+	SkuRevisionId   string `json:"skuRevisionId"`
+	SkuCode         string `json:"skuCode,omitempty"`
+	QtyPacks        int64  `json:"qtyPacks"`
+	LineTotalVnd    string `json:"lineTotalVnd"`
+}
+type DecisionShortfall struct {
+	RequestLineId  string `json:"requestLineId"`
+	SkuId          string `json:"skuId"`
+	RequestedPacks int64  `json:"requestedPacks"`
+	AllocatedPacks int64  `json:"allocatedPacks"`
+	ShortfallPacks int64  `json:"shortfallPacks"`
+	Reason         string `json:"reason,omitempty"`
+}
+type ExcludedOfferSummary struct {
+	OfferRevisionId string   `json:"offerRevisionId"`
+	Reasons         []string `json:"reasons"`
+}
+type ExcludedLotSummary struct {
+	LotId  string `json:"lotId"`
+	Reason string `json:"reason"`
+}
+type DecisionPacket struct {
+	Status               string                 `json:"status"`
+	Certificate          string                 `json:"certificate"`
+	Scope                AnalysisScope          `json:"scope"`
+	AsOf                 string                 `json:"asOf"`
+	BudgetCapVnd         int64                  `json:"budgetCapVnd"`
+	TotalVnd             *string                `json:"totalVnd,omitempty"`
+	RemainingBudgetVnd   *string                `json:"remainingBudgetVnd,omitempty"`
+	ObjectiveNum         int64                  `json:"objectiveNum,omitempty"`
+	ObjectiveDen         int64                  `json:"objectiveDen,omitempty"`
+	IsMultiSupplier      bool                   `json:"isMultiSupplier"`
+	DraftEligible        bool                   `json:"draftEligible"`
+	Allocations          []DecisionAllocation   `json:"allocations"`
+	Shortfalls           []DecisionShortfall    `json:"shortfalls,omitempty"`
+	ExcludedOffers       []ExcludedOfferSummary `json:"excludedOffers,omitempty"`
+	ExcludedLots         []ExcludedLotSummary   `json:"excludedLots,omitempty"`
+	UnprocessedDocuments []string               `json:"unprocessedDocuments,omitempty"`
+	Reasons              []string               `json:"reasons"`
+	PermittedScope       []string               `json:"permittedScope"`
+	NextSteps            []string               `json:"nextSteps"`
+	EvidenceRefs         []EvidenceRef          `json:"evidenceRefs"`
+	ReadCount            int64                  `json:"readCount"`
+	PermittedCount       int64                  `json:"permittedCount"`
+	Truncated            bool                   `json:"truncated"`
+	InventoryRevision    *string                `json:"inventoryRevision,omitempty"`
+	ScopeSnapshotHash    *string                `json:"scopeSnapshotHash,omitempty"`
+}
 type Client struct {
 	Base string
 	HTTP *http.Client

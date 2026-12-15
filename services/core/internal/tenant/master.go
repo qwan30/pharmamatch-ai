@@ -150,6 +150,7 @@ var MasterRoutes = []Route{
 	{"GET", "/copilot/threads/{id}", "getCopilotThread", "copilot.read", "", 200, false},
 	{"DELETE", "/copilot/threads/{id}", "deleteCopilotThread", "copilot.read", "", 200, true},
 	{"POST", "/copilot/threads/{id}/messages", "startCopilotTurn", "copilot.read", "", 202, false},
+	{"POST", "/copilot/threads/{id}/research-messages", "startResearchCopilotTurn", "copilot.read", "", 202, false},
 	{"GET", "/copilot/threads/{id}/turns/{mappingId}/events", "streamCopilotTurnEvents", "copilot.read", "", 200, false},
 	{"POST", "/copilot/threads/{id}/turns/{mappingId}/cancel", "cancelCopilotTurn", "copilot.read", "", 200, true},
 	{"GET", "/copilot/proposals/{id}", "getCopilotProposal", "copilot.read", "", 200, false},

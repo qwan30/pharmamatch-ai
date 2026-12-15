@@ -61,6 +61,10 @@ HEADER_SYNONYMS: dict[str, tuple[str, ...]] = {
 }
 
 CELL_REF_RE = re.compile(r"^([A-Z]+)(\d+)$")
+QUOTE_DATE_RE = re.compile(
+    r"(?:quote\s*date|issue\s*date|ng[aà]y\s*b[aá]o\s*gi[aá])\s*[:\-]\s*(\d{4}-\d{2}-\d{2})",
+    re.IGNORECASE,
+)
 HEADER_FIELDS = {
     alias: key for key, aliases in HEADER_SYNONYMS.items() for alias in aliases
 }
@@ -146,6 +150,7 @@ def _parse_tabular_rows(
     preamble_lines: list[str] = []
     header_evidence_ids: list[str] = []
     supplier_name: str | None = None
+    issue_date: str | None = None
     ordinal = 0
 
     for sheet_idx, sheet_name, grid in sheets:
@@ -225,6 +230,11 @@ def _parse_tabular_rows(
                     continue
                 preamble_lines.append(joined_text)
                 header_evidence_ids.append(ev_id)
+                if issue_date is None and (
+                    date_match := QUOTE_DATE_RE.search(joined_text)
+                ):
+                    issue_date = date_match.group(1)
+                    continue
                 if supplier_name is None and (
                     ":" in joined_text
                     or "công ty" in joined_text.lower()
@@ -401,7 +411,7 @@ def _parse_tabular_rows(
         document_type=doc_type,
         supplier_name=supplier_name,
         reference_no=None,
-        issue_date=None,
+        issue_date=issue_date,
         valid_until=None,
         currency="VND",
         net_total_vnd=None,

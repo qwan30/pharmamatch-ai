@@ -26,3 +26,16 @@
 .copilot-link {
   scroll-margin-block: 80px;
 }
+
+.decision-packet {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 12px;
+}
+
+.copilot-banner-warning {
+  background: var(--warning-bg);
+  color: var(--warning);
+  border-radius: var(--radius-control);
+  padding: 8px 12px;
+}
