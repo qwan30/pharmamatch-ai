@@ -34,8 +34,20 @@ var tools = map[string]ToolSpec{
 }
 
 func Tool(name string) (ToolSpec, bool) {
-	spec, ok := tools[name]
+	if spec, ok := tools[name]; ok {
+		return spec, true
+	}
+	spec, ok := researchTools[name]
 	return spec, ok
+}
+
+func maxGrantTools(granted []string) int {
+	for _, name := range granted {
+		if _, ok := researchTools[name]; ok {
+			return len(tools) + len(researchTools)
+		}
+	}
+	return len(tools)
 }
 
 func toolNames(permissions []string) []string {
@@ -146,6 +158,9 @@ func parseTool(name string, spec ToolSpec, actor string, arguments json.RawMessa
 
 func executeDomainTool(ctx context.Context, tx *db.TenantTx, name string, spec ToolSpec, actor string, arguments json.RawMessage, read ExecuteRead) (ToolReply, error) {
 	reply := ToolReply{AsOf: time.Now().UTC(), SourceRefs: []Source{}, Warnings: []string{}}
+	if _, isResearch := researchTools[name]; isResearch {
+		return executeResearchTool(ctx, tx, name, actor, arguments)
+	}
 	if name == "preview_purchase_draft" {
 		var in procurement.CopilotDraftInput
 		if err := command.Decode(arguments, &in); err != nil {

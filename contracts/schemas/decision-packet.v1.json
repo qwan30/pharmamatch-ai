@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DecisionPacket",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "FEASIBLE",
+        "CLARIFY",
+        "INCOMPLETE",
+        "INFEASIBLE",
+        "FORBIDDEN",
+        "DEPENDENCY_ERROR"
+      ]
+    },
+    "certificate": {
+      "type": "string",
+      "enum": [
+        "OPTIMAL",
+        "CERTIFIED",
+        "INFEASIBLE",
+        "PENDING_DATA",
+        "TIMEOUT",
+        "ERROR"
+      ]
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "warehouseId": {
+          "type": ["string", "null"]
+        },
+        "weekStartVn": {
+          "type": ["string", "null"]
+        },
+        "requestId": {
+          "type": ["string", "null"]
+        },
+        "asOf": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["asOf"]
+    },
+    "asOf": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "budgetCapVnd": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500000000
+    },
+    "totalVnd": {
+      "type": ["string", "null"],
+      "pattern": "^(0|[1-9][0-9]{0,18})$"
+    },
+    "remainingBudgetVnd": {
+      "type": ["string", "null"],
+      "pattern": "^(0|[1-9][0-9]{0,18})$"
+    },
+    "objectiveNum": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "objectiveDen": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "isMultiSupplier": {
+      "type": "boolean"
+    },
+    "draftEligible": {
+      "type": "boolean"
+    },
+    "allocations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestLineId": { "type": "string" },
+          "offerId": { "type": "string" },
+          "offerRevisionId": { "type": "string" },
+          "supplierId": { "type": "string" },
+          "skuId": { "type": "string" },
+          "skuRevisionId": { "type": "string" },
+          "skuCode": { "type": "string" },
+          "qtyPacks": { "type": "integer", "minimum": 1, "maximum": 100000 },
+          "lineTotalVnd": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,18})$" }
+        },
+        "required": [
+          "requestLineId",
+          "offerId",
+          "offerRevisionId",
+          "supplierId",
+          "skuId",
+          "skuRevisionId",
+          "qtyPacks",
+          "lineTotalVnd"
+        ]
+      }
+    },
+    "shortfalls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "requestLineId": { "type": "string" },
+          "skuId": { "type": "string" },
+          "requestedPacks": { "type": "integer", "minimum": 0 },
+          "allocatedPacks": { "type": "integer", "minimum": 0 },
+          "shortfallPacks": { "type": "integer", "minimum": 0 },
+          "reason": { "type": "string" }
+        },
+        "required": ["requestLineId", "skuId", "requestedPacks", "allocatedPacks", "shortfallPacks"]
+      }
+    },
+    "excludedOffers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "offerRevisionId": { "type": "string" },
+          "reasons": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["offerRevisionId", "reasons"]
+      }
+    },
+    "excludedLots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "lotId": { "type": "string" },
+          "reason": { "type": "string" }
+        },
+        "required": ["lotId", "reason"]
+      }
+    },
+    "unprocessedDocuments": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "reasons": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "permittedScope": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "nextSteps": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "evidenceRefs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "label": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "href": { "type": "string", "minLength": 1, "maxLength": 400 },
+          "asOf": { "type": "string", "format": "date-time" },
+          "revision": { "type": "string" },
+          "sourceType": { "type": "string" }
+        },
+        "required": ["label", "href", "asOf"]
+      }
+    },
+    "readCount": { "type": "integer", "minimum": 0 },
+    "permittedCount": { "type": "integer", "minimum": 0 },
+    "truncated": { "type": "boolean" },
+    "inventoryRevision": { "type": ["string", "null"] },
+    "scopeSnapshotHash": { "type": ["string", "null"] }
+  },
+  "required": [
+    "status",
+    "certificate",
+    "scope",
+    "asOf",
+    "budgetCapVnd",
+    "isMultiSupplier",
+    "draftEligible",
+    "allocations",
+    "reasons",
+    "permittedScope",
+    "nextSteps",
+    "evidenceRefs",
+    "readCount",
+    "permittedCount",
+    "truncated"
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "status": { "const": "FEASIBLE" },
+        "totalVnd": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,18})$" },
+        "remainingBudgetVnd": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,18})$" },
+        "objectiveNum": { "type": "integer", "minimum": 0 },
+        "objectiveDen": { "type": "integer", "minimum": 1 },
+        "allocations": { "minItems": 1 }
+      },
+      "required": ["totalVnd", "remainingBudgetVnd", "objectiveNum", "objectiveDen"]
+    },
+    {
+      "properties": {
+        "status": {
+          "enum": ["CLARIFY", "INCOMPLETE", "INFEASIBLE", "FORBIDDEN", "DEPENDENCY_ERROR"]
+        },
+        "totalVnd": { "type": "null" },
+        "remainingBudgetVnd": { "type": "null" },
+        "isMultiSupplier": { "const": false },
+        "draftEligible": { "const": false },
+        "allocations": { "maxItems": 0 },
+        "reasons": { "minItems": 1 },
+        "nextSteps": { "minItems": 1 }
+      }
+    }
+  ]
+}

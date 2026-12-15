@@ -461,6 +461,103 @@ export type EvalReceipt = {
   version: number
   manifestSha256: string
 }
+export type AnalysisRequest = {
+  warehouseId?: string | null
+  weekStartVn?: string | null
+  asOf?: string | null
+  budgetCapVnd: number
+  requestId?: string | null
+}
+export type AnalysisScope = {
+  warehouseId?: string | null
+  weekStartVn?: string | null
+  requestId?: string | null
+  asOf: string
+}
+export type EvidenceRef = {
+  label: string
+  href: string
+  asOf: string
+  revision?: string
+  sourceType?: string
+}
+export type EligibleOffer = {
+  offerId: string
+  offerRevisionId: string
+  supplierId: string
+  skuId: string
+  skuRevisionId: string
+  priceVnd: string
+  taxBps: number
+  discountVnd: string
+  shippingVnd?: string | null
+  moq: number
+  availablePacks?: number | null
+  leadDays: number
+  validTo: string
+  sourceDocumentId?: string | null
+  eligible: boolean
+}
+export type AnalysisFinding = {
+  code: string
+  severity: string
+  message: string
+  sourceRef?: string
+}
+export type DecisionAllocation = {
+  requestLineId: string
+  offerId: string
+  offerRevisionId: string
+  supplierId: string
+  skuId: string
+  skuRevisionId: string
+  skuCode?: string
+  qtyPacks: number
+  lineTotalVnd: string
+}
+export type DecisionShortfall = {
+  requestLineId: string
+  skuId: string
+  requestedPacks: number
+  allocatedPacks: number
+  shortfallPacks: number
+  reason?: string
+}
+export type ExcludedOfferSummary = {
+  offerRevisionId: string
+  reasons: Array<string>
+}
+export type ExcludedLotSummary = {
+  lotId: string
+  reason: string
+}
+export type DecisionPacket = {
+  status: string
+  certificate: string
+  scope: AnalysisScope
+  asOf: string
+  budgetCapVnd: number
+  totalVnd?: string | null
+  remainingBudgetVnd?: string | null
+  objectiveNum?: number
+  objectiveDen?: number
+  isMultiSupplier: boolean
+  draftEligible: boolean
+  allocations: Array<DecisionAllocation>
+  shortfalls?: Array<DecisionShortfall>
+  excludedOffers?: Array<ExcludedOfferSummary>
+  excludedLots?: Array<ExcludedLotSummary>
+  unprocessedDocuments?: Array<string>
+  reasons: Array<string>
+  permittedScope: Array<string>
+  nextSteps: Array<string>
+  evidenceRefs: Array<EvidenceRef>
+  readCount: number
+  permittedCount: number
+  truncated: boolean
+  inventoryRevision?: string | null
+  scopeSnapshotHash?: string | null
+}
 export class Client {
   constructor(private base: string) {}
   internalready(options:Options={}) {

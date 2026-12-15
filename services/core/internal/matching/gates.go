@@ -90,7 +90,7 @@ func (p AllGatesPassedProof) Valid() bool { return p.proved }
 func VerifyAllGates(obs ObservedIdentity, cand CandidateIdentity) (GateSummary, AllGatesPassedProof) {
 	var g GateEvaluations
 
-	verifiedID := strings.TrimSpace(obs.IdentifierValue) != "" &&
+	verifiedID := identity.Known(obs.IdentifierValue) &&
 		obs.IdentifierVerified &&
 		obs.IdentifierMatchesSku &&
 		!obs.IdentifierConflict &&
@@ -157,7 +157,7 @@ func evalG01(obs ObservedIdentity) string {
 	if obs.IdentifierConflict {
 		return VerdictConflict
 	}
-	if strings.TrimSpace(obs.IdentifierValue) == "" {
+	if !identity.Known(obs.IdentifierValue) {
 		return VerdictNotApplicable
 	}
 	if obs.IdentifierVerified {
@@ -308,7 +308,7 @@ func normalizeMeasurement(amountStr, unitStr string) (*big.Rat, string, bool) {
 		return new(big.Rat).Mul(r, big.NewRat(1, 1000)), "MASS", true
 	case "L":
 		return new(big.Rat).Mul(r, big.NewRat(1000, 1)), "VOLUME", true
-	case "ML":
+	case "ML", "CC":
 		return r, "VOLUME", true
 	case "UL", "ΜL", "µL":
 		return new(big.Rat).Mul(r, big.NewRat(1, 1000)), "VOLUME", true

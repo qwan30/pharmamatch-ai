@@ -108,6 +108,19 @@ func inferFromRawName(rawName, field string) string {
 	return ""
 }
 
+func hasCriticalRowIssue(issues, promptInjectionFlags []string) bool {
+	if len(promptInjectionFlags) > 0 {
+		return true
+	}
+	for _, code := range issues {
+		switch code {
+		case "EVIDENCE_MISSING", "OCR_LOW_QUALITY", "PROMPT_INJECTION_DETECTED", "UNSUPPORTED_FORMULA":
+			return true
+		}
+	}
+	return false
+}
+
 // VerifyRowAgainstSKUFromSQL independently evaluates all 11 deterministic gates (G01-G11)
 // using authoritative SQL sku_revisions, components, verified identifiers/aliases, and row_revisions.
 func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRowIdentity, skuID, expectedRevisionID string, allowUnverifiedID bool) (GateSummary, q.GetCurrentSkuForGateEvalRow, error) {
@@ -206,13 +219,7 @@ func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRow
 		brandVal = observedBrand(row.RawName)
 	}
 
-	hasCritical := len(row.PromptInjectionFlags) > 0
-	for _, code := range row.Issues {
-		switch code {
-		case "EVIDENCE_MISSING", "OCR_LOW_QUALITY", "PROMPT_INJECTION_DETECTED", "UNSUPPORTED_FORMULA":
-			hasCritical = true
-		}
-	}
+	hasCritical := hasCriticalRowIssue(row.Issues, row.PromptInjectionFlags)
 
 	components, componentConflict := observedComponents(row, ingredientCodes)
 	obs := ObservedIdentity{

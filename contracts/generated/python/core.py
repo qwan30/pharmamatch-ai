@@ -989,6 +989,8 @@ class DocumentApplyInput(TypedDict):
     validFrom: NotRequired[str | None]
     validTo: NotRequired[str | None]
     leadDays: NotRequired[int | None]
+    shippingVnd: NotRequired[str | None]
+    quoteDate: NotRequired[str | None]
     warehouseId: NotRequired[str | None]
     needByDate: NotRequired[str | None]
     poId: NotRequired[str | None]
@@ -1707,6 +1709,7 @@ class CopilotTurnEvent(TypedDict):
     sources: NotRequired[list[CopilotSource]]
     proposalId: NotRequired[str]
     result: NotRequired[dict[str, object]]
+    decisionPacket: NotRequired[DecisionPacket]
 
 
 class CopilotTurn(TypedDict):
@@ -1754,6 +1757,10 @@ class CopilotDraftPreview(TypedDict):
     discountVnd: str
     netTotalVnd: str
     shippingVnd: str
+    weekStartVn: NotRequired[str]
+    budgetCapVnd: NotRequired[str]
+    scopeSnapshotHash: NotRequired[str]
+    inventoryRevision: NotRequired[str]
 
 
 class CopilotProposal(TypedDict):
@@ -1806,6 +1813,121 @@ class EvalRun(TypedDict):
     manifestSha256: str
     recordedAt: NotRequired[str]
     manifest: NotRequired[dict[str, object]]
+
+
+class AnalysisRequest(TypedDict):
+    warehouseId: NotRequired[str | None]
+    weekStartVn: NotRequired[str | None]
+    asOf: NotRequired[str | None]
+    budgetCapVnd: int
+    requestId: NotRequired[str | None]
+
+
+class AnalysisScope(TypedDict):
+    warehouseId: NotRequired[str | None]
+    weekStartVn: NotRequired[str | None]
+    requestId: NotRequired[str | None]
+    asOf: str
+
+
+class EvidenceRef(TypedDict):
+    label: str
+    href: str
+    asOf: str
+    revision: NotRequired[str]
+    sourceType: NotRequired[str]
+
+
+class EligibleOffer(TypedDict):
+    offerId: str
+    offerRevisionId: str
+    supplierId: str
+    skuId: str
+    skuRevisionId: str
+    priceVnd: str
+    taxBps: int
+    discountVnd: str
+    shippingVnd: NotRequired[str | None]
+    moq: int
+    availablePacks: NotRequired[int | None]
+    leadDays: int
+    validTo: str
+    sourceDocumentId: NotRequired[str | None]
+    eligible: bool
+
+
+class AnalysisFinding(TypedDict):
+    code: str
+    severity: str
+    message: str
+    sourceRef: NotRequired[str]
+
+
+class DecisionAllocation(TypedDict):
+    requestLineId: str
+    offerId: str
+    offerRevisionId: str
+    supplierId: str
+    skuId: str
+    skuRevisionId: str
+    skuCode: NotRequired[str]
+    qtyPacks: int
+    lineTotalVnd: str
+
+
+class DecisionShortfall(TypedDict):
+    requestLineId: str
+    skuId: str
+    requestedPacks: int
+    allocatedPacks: int
+    shortfallPacks: int
+    reason: NotRequired[str]
+
+
+class ExcludedOfferSummary(TypedDict):
+    offerRevisionId: str
+    reasons: list[str]
+
+
+class ExcludedLotSummary(TypedDict):
+    lotId: str
+    reason: str
+
+
+class DecisionPacket(TypedDict):
+    status: str
+    certificate: str
+    scope: AnalysisScope
+    asOf: str
+    budgetCapVnd: int
+    totalVnd: NotRequired[str | None]
+    remainingBudgetVnd: NotRequired[str | None]
+    objectiveNum: NotRequired[int]
+    objectiveDen: NotRequired[int]
+    isMultiSupplier: bool
+    draftEligible: bool
+    allocations: list[DecisionAllocation]
+    shortfalls: NotRequired[list[DecisionShortfall]]
+    excludedOffers: NotRequired[list[ExcludedOfferSummary]]
+    excludedLots: NotRequired[list[ExcludedLotSummary]]
+    unprocessedDocuments: NotRequired[list[str]]
+    reasons: list[str]
+    permittedScope: list[str]
+    nextSteps: list[str]
+    evidenceRefs: list[EvidenceRef]
+    readCount: int
+    permittedCount: int
+    truncated: bool
+    inventoryRevision: NotRequired[str | None]
+    scopeSnapshotHash: NotRequired[str | None]
+
+
+class StartResearchCopilotTurnInput(TypedDict):
+    message: str
+    locale: str
+    architecture: str
+    maxModelTurns: NotRequired[int]
+    analysisRequest: NotRequired[AnalysisRequest]
 
 
 class Client:
@@ -4675,6 +4797,28 @@ class Client:
         request = Request(
             url,
             method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def startResearchCopilotTurn(
+        self,
+        threadId: str,
+        body: StartResearchCopilotTurnInput,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/copilot/threads/{threadId}/research-messages".replace(
+            "{threadId}", quote(threadId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
             data=data,
             headers={"Content-Type": "application/json", **(headers or {})},
         )

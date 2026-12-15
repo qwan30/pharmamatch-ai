@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ import (
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
 	q "pharmamatch/core/internal/platform/db/queries"
+	"pharmamatch/core/internal/procurement"
 )
 
 type Thread struct {
@@ -36,14 +38,31 @@ type Turn struct {
 }
 
 type TurnEvent struct {
-	ID         int            `json:"id,omitempty"`
-	Type       string         `json:"type"`
-	At         time.Time      `json:"at"`
-	Text       string         `json:"text,omitempty"`
-	ToolName   string         `json:"toolName,omitempty"`
-	Sources    []Source       `json:"sources,omitempty"`
-	ProposalID string         `json:"proposalId,omitempty"`
-	Result     map[string]any `json:"result,omitempty"`
+	ID             int             `json:"id,omitempty"`
+	Type           string          `json:"type"`
+	At             time.Time       `json:"at"`
+	Text           string          `json:"text,omitempty"`
+	ToolName       string          `json:"toolName,omitempty"`
+	Sources        []Source        `json:"sources,omitempty"`
+	ProposalID     string          `json:"proposalId,omitempty"`
+	Result         map[string]any  `json:"result,omitempty"`
+	DecisionPacket json.RawMessage `json:"decisionPacket,omitempty"`
+}
+
+type ResearchAnalysisRequest struct {
+	WarehouseID  *string `json:"warehouseId,omitempty"`
+	WeekStartVN  *string `json:"weekStartVn,omitempty"`
+	AsOf         *string `json:"asOf,omitempty"`
+	BudgetCapVnd int64   `json:"budgetCapVnd"`
+	RequestID    *string `json:"requestId,omitempty"`
+}
+
+type ResearchTurnInput struct {
+	Message         string                   `json:"message"`
+	Locale          string                   `json:"locale"`
+	Architecture    string                   `json:"architecture"`
+	MaxModelTurns   *int64                   `json:"maxModelTurns,omitempty"`
+	AnalysisRequest *ResearchAnalysisRequest `json:"analysisRequest,omitempty"`
 }
 
 func threadView(row q.GetCopilotThreadRow) Thread {
@@ -82,6 +101,8 @@ func ThreadCommand(ctx context.Context, tx *db.TenantTx, req command.Request) (c
 		return deleteThread(ctx, tx, req)
 	case "startCopilotTurn":
 		return startTurn(ctx, tx, req)
+	case "startResearchCopilotTurn":
+		return startResearchTurn(ctx, tx, req)
 	case "cancelCopilotTurn":
 		return cancelTurn(ctx, tx, req)
 	case "streamCopilotTurnEvents":
@@ -179,6 +200,51 @@ func startTurn(ctx context.Context, tx *db.TenantTx, req command.Request) (comma
 	}
 	message := strings.TrimSpace(in.Message)
 	if message == "" || utf8.RuneCountInString(message) > 4000 || strings.ContainsRune(message, 0) || (in.Locale != "vi" && in.Locale != "en") {
+		return command.Result{}, command.Problem("INVALID", 422)
+	}
+	if _, err := tx.Queries().GetCopilotThread(ctx, q.GetCopilotThreadParams{ID: req.ID, OwnerID: req.Actor}); err != nil {
+		return command.Result{}, err
+	}
+	event, err := json.Marshal([]TurnEvent{{ID: 1, Type: "turn.started", At: time.Now().UTC()}})
+	if err != nil {
+		return command.Result{}, err
+	}
+	row, err := tx.Queries().CreateCopilotMessage(ctx, q.CreateCopilotMessageParams{
+		ThreadID: req.ID, ActorID: req.Actor, Message: message, Locale: in.Locale, Events: event,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return command.Result{}, command.Problem("COPILOT_TURN_LIMIT", 429)
+	}
+	if err != nil {
+		return command.Result{}, err
+	}
+	view := turnView(q.GetCopilotMessageRow(row))
+	return command.Item(view.ID, view.Version, view)
+}
+
+func startResearchTurn(ctx context.Context, tx *db.TenantTx, req command.Request) (command.Result, error) {
+	if os.Getenv("PM_RESEARCH_COPILOT_ENABLED") != "true" {
+		return command.Result{}, command.Problem("RESEARCH_COPILOT_DISABLED", 403)
+	}
+	var in ResearchTurnInput
+	if err := command.Decode(req.Body, &in); err != nil {
+		return command.Result{}, err
+	}
+	message := strings.TrimSpace(in.Message)
+	if message == "" || utf8.RuneCountInString(message) > 4000 || strings.ContainsRune(message, 0) || (in.Locale != "vi" && in.Locale != "en") {
+		return command.Result{}, command.Problem("INVALID", 422)
+	}
+	switch in.Architecture {
+	case "WP09", "S1", "M1", "M1_3TURN", "M1_DET_VERIFIER", "M1_FIXED_ROLES":
+	default:
+		return command.Result{}, command.Problem("INVALID", 422)
+	}
+	if in.MaxModelTurns != nil {
+		if *in.MaxModelTurns < 1 || *in.MaxModelTurns > 5 || (in.Architecture == "WP09" && *in.MaxModelTurns > 3) {
+			return command.Result{}, command.Problem("INVALID", 422)
+		}
+	}
+	if in.AnalysisRequest != nil && (in.AnalysisRequest.BudgetCapVnd < 1 || in.AnalysisRequest.BudgetCapVnd > procurement.MaxWeeklyBudgetVnd) {
 		return command.Result{}, command.Problem("INVALID", 422)
 	}
 	if _, err := tx.Queries().GetCopilotThread(ctx, q.GetCopilotThreadParams{ID: req.ID, OwnerID: req.Actor}); err != nil {

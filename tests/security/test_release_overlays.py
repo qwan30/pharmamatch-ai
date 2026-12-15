@@ -113,3 +113,28 @@ class ReleaseOverlays(unittest.TestCase):
                             template.replace("core-api:unconfigured", "other:latest"),
                             "pm-" + env,
                         )
+
+    def test_base_k8s_secret_refs_exist_in_terraform(self):
+        import re
+
+        tf = (ROOT / "infra/terraform/storage.tf").read_text(encoding="utf-8")
+        declared = set(re.findall(r'"(pm-[a-z0-9-]+)"', tf))
+        self.assertIn("pm-retrieval", declared)
+
+        def secret_refs(node):
+            if isinstance(node, dict):
+                ref = node.get("secretKeyRef")
+                if isinstance(ref, dict) and "name" in ref:
+                    yield ref["name"]
+                for value in node.values():
+                    yield from secret_refs(value)
+            elif isinstance(node, list):
+                for item in node:
+                    yield from secret_refs(item)
+
+        for manifest in sorted((ROOT / "infra/k8s/base").glob("*.yaml")):
+            for doc in yaml.safe_load_all(manifest.read_text(encoding="utf-8")):
+                if not doc:
+                    continue
+                for name in secret_refs(doc):
+                    self.assertIn(name, declared, f"{manifest.name}: {name}")

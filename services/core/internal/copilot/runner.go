@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"pharmamatch/core/internal/auth"
@@ -63,6 +64,122 @@ func (r *Runner) Start(actor db.Identity, tenant, thread, turn, requestID, trace
 			slog.Warn("copilot turn completion unavailable", "request_id", requestID)
 		}
 	}()
+}
+
+func (r *Runner) StartResearch(actor db.Identity, tenant, thread, turn, requestID, traceID, traceparent string, in ResearchTurnInput) {
+	if os.Getenv("PM_COPILOT_FORCE_WP09") == "true" || in.Architecture == "WP09" {
+		r.Start(actor, tenant, thread, turn, requestID, traceID, traceparent)
+		return
+	}
+	go func() {
+		outcome, state := "GAP", Failed
+		var locale string
+		var packet json.RawMessage
+		select {
+		case r.active <- struct{}{}:
+			defer func() { <-r.active }()
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			var err error
+			outcome, locale, packet, err = r.executeResearch(ctx, actor, tenant, thread, turn, requestID, traceparent, in)
+			if err != nil {
+				slog.Warn("research copilot turn interrupted", "request_id", requestID)
+			} else {
+				state = Complete
+			}
+		default:
+			slog.Warn("copilot runner capacity exceeded", "request_id", requestID)
+		}
+		if err := r.finishResearch(actor, tenant, turn, state, outcome, locale, requestID, traceID, packet); err != nil {
+			slog.Warn("research copilot completion unavailable", "request_id", requestID)
+		}
+	}()
+}
+
+func (r *Runner) executeResearch(ctx context.Context, actor db.Identity, tenant, thread, turn, requestID, traceparent string, in ResearchTurnInput) (string, string, json.RawMessage, error) {
+	var row q.GetCopilotMessageRow
+	var allowed []string
+	err := r.store.InTenant(ctx, actor, tenant, "copilot.read", false,
+		func(tx *db.TenantTx) error {
+			member, err := tx.Queries().CheckMember(ctx, actor.ID)
+			if err != nil {
+				return err
+			}
+			allowed = researchToolNames(db.Permissions(member.Roles))
+			row, err = tx.Queries().GetCopilotMessage(ctx, q.GetCopilotMessageParams{
+				ID: turn, ThreadID: thread, ActorID: actor.ID,
+			})
+			return err
+		}, denied,
+	)
+	if err != nil || row.State != "RUNNING" || !row.Deadline.Time.After(time.Now()) {
+		return "GAP", row.Locale, nil, errors.New("turn unavailable")
+	}
+	maxTurns := int64(5)
+	if in.Architecture == "M1_3TURN" {
+		maxTurns = 3
+	}
+	if in.MaxModelTurns != nil && *in.MaxModelTurns >= 1 && *in.MaxModelTurns <= 5 {
+		maxTurns = *in.MaxModelTurns
+	}
+	grant, err := signGrant(r.grantKey, TurnGrant{
+		TenantID: tenant, ActorID: actor.ID, ThreadID: thread, TurnID: turn, Expires: row.Deadline.Time.Unix(),
+		Tools: allowed,
+	})
+	if err != nil {
+		return "GAP", row.Locale, nil, err
+	}
+	payloadMap := map[string]any{
+		"turnId": turn, "message": row.Message, "locale": row.Locale,
+		"allowedTools": allowed, "toolGrant": grant, "deadline": row.Deadline.Time,
+		"architecture": in.Architecture, "maxModelTurns": maxTurns,
+	}
+	if in.AnalysisRequest != nil {
+		payloadMap["analysisRequest"] = in.AnalysisRequest
+	}
+	input, err := json.Marshal(payloadMap)
+	if err != nil {
+		return "GAP", row.Locale, nil, err
+	}
+	token, err := auth.SignWorkload(r.workloadKey, "core", "pm-ai", "copilot.turn")
+	if err != nil {
+		return "GAP", row.Locale, nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.origin+"/internal/v1/copilot/research/turn", bytes.NewReader(input))
+	if err != nil {
+		return "GAP", row.Locale, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Idempotency-Key", turn)
+	req.Header.Set("X-Request-Id", requestID)
+	req.Header.Set("traceparent", traceparent)
+	response, err := r.http.Do(req)
+	if err != nil {
+		return "GAP", row.Locale, nil, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return "GAP", row.Locale, nil, errors.New("research orchestrator unavailable")
+	}
+	var output struct {
+		Data struct {
+			Outcome        string          `json:"outcome"`
+			ModelTurns     int64           `json:"modelTurns"`
+			ToolCalls      int64           `json:"toolCalls"`
+			DecisionPacket json.RawMessage `json:"decisionPacket,omitempty"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 128*1024)).Decode(&output); err != nil {
+		return "GAP", row.Locale, nil, err
+	}
+	switch output.Data.Outcome {
+	case "BOUNDARY", "CLARIFY", "READ_RESULTS", "GAP", "PROPOSAL", "DECISION_PACKET":
+		if output.Data.ModelTurns >= 0 && output.Data.ModelTurns <= maxTurns && output.Data.ToolCalls <= 6 {
+			return output.Data.Outcome, row.Locale, output.Data.DecisionPacket, nil
+		}
+	}
+	return "GAP", row.Locale, nil, errors.New("invalid research orchestrator outcome")
 }
 
 func (r *Runner) execute(ctx context.Context, actor db.Identity, tenant, thread, turn, requestID, traceparent string) (string, string, error) {
@@ -138,13 +255,21 @@ func (r *Runner) execute(ctx context.Context, actor db.Identity, tenant, thread,
 }
 
 func (r *Runner) finish(actor db.Identity, tenant, turn, state, outcome, locale, requestID, traceID string) error {
+	return r.finishResearch(actor, tenant, turn, state, outcome, locale, requestID, traceID, nil)
+}
+
+func (r *Runner) finishResearch(actor db.Identity, tenant, turn, state, outcome, locale, requestID, traceID string, packet json.RawMessage) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	eventType := "turn.completed"
 	if state == Failed {
 		eventType = "turn.error"
 	}
-	event, err := json.Marshal(TurnEvent{Type: eventType, At: time.Now().UTC(), Text: summary(outcome, locale)})
+	ev := TurnEvent{Type: eventType, At: time.Now().UTC(), Text: summary(outcome, locale)}
+	if len(packet) > 0 && string(packet) != "null" {
+		ev.DecisionPacket = packet
+	}
+	event, err := json.Marshal(ev)
 	if err != nil {
 		return err
 	}
@@ -182,6 +307,8 @@ func summary(outcome, locale string) string {
 		en, vi = "Review the verified records from this turn.", "Xem các hồ sơ đã xác minh trong lượt này."
 	case "PROPOSAL":
 		en, vi = "Review the draft proposal and its expiry before confirming.", "Hãy xem đề xuất đơn nháp và thời hạn trước khi xác nhận."
+	case "DECISION_PACKET":
+		en, vi = "Review the verified procurement decision packet and source references.", "Hãy xem gói quyết định thu mua đã xác minh cùng các tài liệu dẫn chứng."
 	}
 	if locale == "vi" {
 		return vi

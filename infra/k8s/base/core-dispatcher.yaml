@@ -81,7 +81,7 @@ spec:
         - name: QDRANT_URL
           valueFrom:
             secretKeyRef:
-              name: pm-ai
+              name: pm-retrieval
               key: QDRANT_URL
         - name: CACHE_ADDRESS
           valueFrom:

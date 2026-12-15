@@ -3,6 +3,7 @@ package matching
 import (
 	"testing"
 
+	q "pharmamatch/core/internal/platform/db/queries"
 	"pharmamatch/core/internal/platform/identity"
 )
 
@@ -239,5 +240,64 @@ func TestPackTrailingPeriodMatchesPython(t *testing.T) {
 	order, unit, count, _ = extractObservedPack("", "Example Hộp 100.5")
 	if order != "" || unit != "" || count != 0 {
 		t.Fatalf("expected decimal not parsed as pack, got %s/%s/%d", order, unit, count)
+	}
+}
+
+func TestReviewRound1GoParityFixes(t *testing.T) {
+	candML := CandidateIdentity{Components: []identity.Component{{
+		IngredientCode: "ING-X", Amount: "5", Unit: "ml", DenominatorAmount: "1", DenominatorUnit: "tablet",
+	}}}
+	ccComps, ccConflict := observedComponents(SQLRowIdentity{
+		RawName:        "Dung dich 5 cc/1 viên",
+		IngredientsRaw: []string{"ING-X"},
+	}, nil)
+	if ccConflict {
+		t.Fatalf("unexpected component conflict for 5 cc: %+v", ccComps)
+	}
+	if g03, g04 := evalG03G04(ObservedIdentity{Components: ccComps}, candML, false); g03 != VerdictPass || g04 != VerdictPass {
+		t.Fatalf("5 cc vs 5 ml => %s/%s, want PASS/PASS", g03, g04)
+	}
+
+	for _, tt := range []struct {
+		raw, want string
+	}{
+		{"Panadol vien nen", "Panadol"},
+		{"Efferalgan effervescent tablet", "Efferalgan"},
+		{"Mega500mg", "Mega500mg"},
+	} {
+		if got := observedBrand(tt.raw); got != tt.want {
+			t.Errorf("observedBrand(%q) = %q, want %q", tt.raw, got, tt.want)
+		}
+	}
+
+	dashComps, dashConflict := readStrengths("Paracetamol-500mg", true)
+	if dashConflict || len(dashComps) != 1 || dashComps[0].Amount != "500" || dashComps[0].Unit != "mg" {
+		t.Fatalf("readStrengths(Paracetamol-500mg) = %+v, conflict=%t", dashComps, dashConflict)
+	}
+	for _, rejected := range []string{"Drug .5mg", "Mega500mg"} {
+		if got, _ := readStrengths(rejected, true); len(got) != 0 {
+			t.Fatalf("readStrengths(%q) = %+v, want empty", rejected, got)
+		}
+	}
+
+	order, unit, count, conflict := extractObservedPack("", "Hop 100 vienXYZ")
+	if order != "BOX" || unit != "" || count != 100 || conflict {
+		t.Fatalf("extractObservedPack(Hop 100 vienXYZ) = %s/%s/%d conflict=%t", order, unit, count, conflict)
+	}
+
+	if got := evalG01(ObservedIdentity{IdentifierValue: "UNKNOWN"}); got != VerdictNotApplicable {
+		t.Fatalf("evalG01(UNKNOWN) = %s, want NOT_APPLICABLE", got)
+	}
+	if got := evalG01(ObservedIdentity{IdentifierValue: "", IdentifierConflict: true}); got != VerdictConflict {
+		t.Fatalf("evalG01(empty+conflict) = %s, want CONFLICT", got)
+	}
+
+	rowRev := q.ListExtractedRowsByRunRow{PromptInjectionFlags: []string{"INJECTION_ROLE_OVERRIDE"}}
+	gSum, proof := VerifyAllGates(
+		ObservedIdentity{HasCriticalIssue: hasCriticalRowIssue(nil, rowRev.PromptInjectionFlags), EvidenceSupported: true},
+		CandidateIdentity{Status: "ACTIVE", CompleteIdentity: true, IndexCurrent: true},
+	)
+	if gSum.Gates.G11 != VerdictUnknown || proof.Valid() {
+		t.Fatalf("expected G11 UNKNOWN on critical issue flag, got %s valid=%t", gSum.Gates.G11, proof.Valid())
 	}
 }
