@@ -55,6 +55,7 @@ def test_native_table_headers_and_empty_fields(
     ]
     assert [r.source_row_key for r in rows] == ["P1!L2", "P1!L3", "P1!L5"]
     assert {r.evidence_ids[0] for r in rows} <= {a.evidence_id for a in anchors}
+    assert anchors and all(anchor.bbox_milli == [] for anchor in anchors)
 
 
 def test_merged_footer_is_evidence_and_keeps_sparse_product_rows() -> None:

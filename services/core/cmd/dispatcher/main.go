@@ -22,6 +22,7 @@ import (
 	"pharmamatch/core/internal/auth"
 	"pharmamatch/core/internal/events"
 	"pharmamatch/core/internal/jobs"
+	"pharmamatch/core/internal/matching"
 	"pharmamatch/core/internal/outbox"
 	"pharmamatch/core/internal/platform/cache"
 	"pharmamatch/core/internal/platform/db"
@@ -84,6 +85,13 @@ func run() error {
 	reconcileSec := envInt("DISPATCHER_RECONCILE_SEC", 30)
 	graceSec := int32(envInt("DISPATCHER_REDRIVE_GRACE_SEC", 15))
 	cooldownSec := int32(envInt("DISPATCHER_REDRIVE_COOLDOWN_SEC", 15))
+	var catalogProjection *matching.CatalogProjectionClient
+	if address := strings.TrimSpace(os.Getenv("QDRANT_URL")); address != "" {
+		catalogProjection, err = matching.NewCatalogProjectionClient(address)
+		if err != nil {
+			return err
+		}
+	}
 
 	store, err := db.Open(ctx, dsn)
 	if err != nil {
@@ -163,6 +171,14 @@ func run() error {
 		d.processExports(ctx)
 	}()
 	defer func() { cancel(); <-stopped }()
+	if catalogProjection != nil {
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			d.reconcileCatalogProjections(ctx, catalogProjection, time.Duration(reconcileSec)*time.Second)
+		}()
+		defer func() { cancel(); <-stopped }()
+	}
 	d.relayAll(ctx)
 	d.reconcileAll(ctx)
 
@@ -317,6 +333,30 @@ func (d *dispatcher) reconcileAll(ctx context.Context) {
 		}
 		if stats.ExpiredReclaimed > 0 || stats.RetriesPromoted > 0 || stats.PendingRedriven > 0 {
 			slog.Info("reconciled tenant", "tenant_id", tid, "expired", stats.ExpiredReclaimed, "promoted", stats.RetriesPromoted, "redriven", stats.PendingRedriven)
+		}
+	}
+}
+
+func (d *dispatcher) reconcileCatalogProjections(ctx context.Context, client *matching.CatalogProjectionClient, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		tenants, err := d.store.CatalogProjectionTenants(ctx)
+		if err != nil {
+			slog.Warn("catalog projection tenants query failed", "err", err)
+		}
+		for _, tenantID := range tenants {
+			if ctx.Err() != nil {
+				return
+			}
+			if err := client.Reconcile(ctx, d.store, tenantID); err != nil {
+				slog.Warn("catalog projection reconciliation failed", "tenant_id", tenantID, "err", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
 		}
 	}
 }

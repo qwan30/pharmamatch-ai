@@ -330,7 +330,11 @@ export async function copilotJourney(out: string, locale: "vi" | "en", headed: b
         await expect(link).toBeVisible()
         await link.click()
         await expect(page.getByText(digest, { exact: true })).toBeVisible()
-        await expect(page.getByText(report.candidate_gate, { exact: true })).toBeVisible()
+        const releaseNotice = page.getByRole("paragraph").filter({ hasText: t(
+          "Synthetic test data. Ineligible for release.",
+          "Dữ liệu kiểm thử mô phỏng. Không đủ điều kiện phát hành.",
+        ) })
+        await expect(releaseNotice.getByText(report.candidate_gate, { exact: true })).toBeVisible()
         const table = page.getByRole("table", { name: t("Method comparison", "So sánh phương pháp") })
         await expect(table.locator("tbody tr")).toHaveCount(8)
         const selector = page.getByLabel(t("Data slice", "Nhóm dữ liệu"))

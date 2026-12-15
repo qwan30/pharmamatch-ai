@@ -19,6 +19,7 @@ MASS_FACTORS_TO_MCG: dict[str, Decimal] = {
 VOLUME_FACTORS_TO_UL: dict[str, Decimal] = {
     "l": Decimal(1000000),
     "ml": Decimal(1000),
+    "cc": Decimal(1000),
     "ul": Decimal(1),
     "µl": Decimal(1),
     "μl": Decimal(1),
@@ -53,7 +54,7 @@ def _is_missing_token(value: str | None) -> bool:
     return not norm or norm == "unknown"
 
 
-def _normalize_quantity(amount_str: str, unit_str: str) -> tuple[str, Decimal] | None:
+def normalize_quantity(amount_str: str, unit_str: str) -> tuple[str, Decimal] | None:
     amount_clean = normalize_identity_text(amount_str).replace(",", ".")
     unit_clean = normalize_identity_text(unit_str)
     if (
@@ -91,11 +92,88 @@ def _parse_components(raw_list: Any) -> list[ComponentSpec]:
                 ),
                 amount=str(item.get("amount") or ""),
                 unit=str(item.get("unit") or ""),
-                denominator_amount=str(item.get("denominatorAmount") or "1"),
+                denominator_amount=str(item.get("denominatorAmount") or ""),
                 denominator_unit=str(item.get("denominatorUnit") or ""),
             )
         )
     return out
+
+
+def _compare_strength(observed: ComponentSpec, candidate: ComponentSpec) -> str:
+    pairs = (
+        (
+            normalize_quantity(observed.amount, observed.unit),
+            normalize_quantity(candidate.amount, candidate.unit),
+        ),
+        (
+            normalize_quantity(observed.denominator_amount, observed.denominator_unit),
+            normalize_quantity(
+                candidate.denominator_amount, candidate.denominator_unit
+            ),
+        ),
+    )
+    if any(
+        left is not None and right is not None and left != right
+        for left, right in pairs
+    ):
+        return "CONFLICT"
+    return "UNKNOWN" if any(None in pair for pair in pairs) else "PASS"
+
+
+def _component_gates(
+    observed: list[ComponentSpec], candidate: list[ComponentSpec], verified: bool
+) -> tuple[str, str]:
+    if not candidate:
+        return "UNKNOWN", "UNKNOWN"
+    if not observed:
+        verdict = "PASS" if verified else "UNKNOWN"
+        return verdict, verdict
+
+    known = [
+        component
+        for component in observed
+        if not _is_missing_token(component.ingredient_code)
+    ]
+    anonymous = [
+        component
+        for component in observed
+        if _is_missing_token(component.ingredient_code)
+    ]
+    by_code = {component.ingredient_code: component for component in candidate}
+    codes = {component.ingredient_code for component in known}
+    if len(codes) != len(known) or not codes <= by_code.keys():
+        return "CONFLICT", "CONFLICT"
+    if not anonymous and codes != by_code.keys():
+        return "CONFLICT", "CONFLICT"
+
+    g03 = "UNKNOWN" if anonymous else "PASS"
+    g04 = "PASS"
+    for component in known:
+        verdict = _compare_strength(component, by_code[component.ingredient_code])
+        if verdict == "CONFLICT":
+            return g03, verdict
+        if verdict == "UNKNOWN" and not verified:
+            g04 = verdict
+    if not anonymous:
+        return g03, g04
+
+    remaining = by_code.keys() - codes
+    matched: set[str] = set()
+    for component in anonymous:
+        compatible = {
+            code
+            for code in (remaining or by_code.keys())
+            if _compare_strength(component, by_code[code]) != "CONFLICT"
+        }
+        if not compatible:
+            return "UNKNOWN", "CONFLICT"
+        if len(compatible) == 1 and normalize_quantity(
+            component.amount, component.unit
+        ):
+            matched.update(compatible)
+    if verified and len(anonymous) == len(remaining) and matched == remaining:
+        return "PASS", g04
+    return "UNKNOWN", "UNKNOWN"
 
 
 def evaluate_gates_from_dict(
@@ -107,10 +185,10 @@ def evaluate_gates_from_dict(
     id_conflict = bool(observed.get("identifierConflict", False))
     cand_mapping_verified = bool(candidate.get("mappingVerified", False))
 
-    if not id_val:
-        g01 = "NOT_APPLICABLE"
-    elif id_conflict:
+    if id_conflict:
         g01 = "CONFLICT"
+    elif _is_missing_token(id_val):
+        g01 = "NOT_APPLICABLE"
     elif id_verified:
         g01 = "PASS" if id_matches else "CONFLICT"
     else:
@@ -148,56 +226,10 @@ def evaluate_gates_from_dict(
     obs_comps = _parse_components(observed.get("components"))
     cand_comps = _parse_components(candidate.get("components"))
 
-    obs_by_code = {c.ingredient_code: c for c in obs_comps if c.ingredient_code}
-    cand_by_code = {c.ingredient_code: c for c in cand_comps if c.ingredient_code}
-
-    if not obs_by_code:
-        g03 = "PASS" if verified_mapping_supplies else "UNKNOWN"
-    elif set(obs_by_code) == set(cand_by_code) and len(obs_comps) == len(cand_comps):
-        g03 = "PASS"
+    if observed.get("componentEvidenceConflict"):
+        g03 = g04 = "CONFLICT"
     else:
-        g03 = "CONFLICT"
-
-    if g03 == "CONFLICT":
-        g04 = "CONFLICT"
-    elif not obs_by_code:
-        g04 = "PASS" if verified_mapping_supplies else "UNKNOWN"
-    else:
-        g04_status = "PASS"
-        for code, obs_c in obs_by_code.items():
-            cand_c = cand_by_code.get(code)
-            if cand_c is None:
-                g04_status = "CONFLICT"
-                break
-            obs_num = _normalize_quantity(obs_c.amount, obs_c.unit)
-            cand_num = _normalize_quantity(cand_c.amount, cand_c.unit)
-            if obs_num is None:
-                if not verified_mapping_supplies:
-                    g04_status = "UNKNOWN"
-                continue
-            if cand_num is None:
-                g04_status = "UNKNOWN"
-                continue
-            if obs_num != cand_num:
-                g04_status = "CONFLICT"
-                break
-            obs_den = _normalize_quantity(
-                obs_c.denominator_amount, obs_c.denominator_unit
-            )
-            cand_den = _normalize_quantity(
-                cand_c.denominator_amount, cand_c.denominator_unit
-            )
-            if obs_den is None:
-                if not verified_mapping_supplies:
-                    g04_status = "UNKNOWN"
-                continue
-            if cand_den is None:
-                g04_status = "UNKNOWN"
-                continue
-            if obs_den != cand_den:
-                g04_status = "CONFLICT"
-                break
-        g04 = g04_status
+        g03, g04 = _component_gates(obs_comps, cand_comps, verified_mapping_supplies)
 
     def _eval_attr(obs_key: str, cand_key: str) -> str:
         obs_v = normalize_identity_text(str(observed.get(obs_key) or ""))
@@ -210,7 +242,11 @@ def evaluate_gates_from_dict(
 
     g05 = _eval_attr("dosageForm", "dosageForm")
     g06 = _eval_attr("route", "route")
-    g07 = _eval_attr("releaseType", "releaseType")
+    g07 = (
+        "CONFLICT"
+        if observed.get("releaseEvidenceConflict")
+        else _eval_attr("releaseType", "releaseType")
+    )
     g08 = _eval_attr("manufacturerCode", "manufacturerCode")
 
     obs_order = normalize_identity_text(str(observed.get("packOrderUnit") or ""))
@@ -220,16 +256,28 @@ def evaluate_gates_from_dict(
     cand_base = normalize_identity_text(str(candidate.get("packBaseUnit") or ""))
     cand_count = int(candidate.get("packBaseUnitsPerOrderPack") or 0)
 
-    if _is_missing_token(obs_order) or _is_missing_token(obs_base) or obs_count <= 0:
-        g09 = "PASS" if verified_mapping_supplies else "UNKNOWN"
-    elif (
-        _is_missing_token(cand_order) or _is_missing_token(cand_base) or cand_count <= 0
+    pack_pairs = (
+        (
+            obs_order if not _is_missing_token(obs_order) else None,
+            cand_order if not _is_missing_token(cand_order) else None,
+        ),
+        (
+            obs_base if not _is_missing_token(obs_base) else None,
+            cand_base if not _is_missing_token(cand_base) else None,
+        ),
+        (obs_count if obs_count > 0 else None, cand_count if cand_count > 0 else None),
+    )
+    if observed.get("packEvidenceConflict") or any(
+        left is not None and right is not None and left != right
+        for left, right in pack_pairs
     ):
+        g09 = "CONFLICT"
+    elif any(left is not None and right is None for left, right in pack_pairs):
         g09 = "UNKNOWN"
-    elif (obs_order, obs_base, obs_count) == (cand_order, cand_base, cand_count):
+    elif verified_mapping_supplies or all(left is not None for left, _ in pack_pairs):
         g09 = "PASS"
     else:
-        g09 = "CONFLICT"
+        g09 = "UNKNOWN"
 
     cand_status = normalize_identity_text(str(candidate.get("status") or ""))
     cand_complete = bool(candidate.get("completeIdentity", True))

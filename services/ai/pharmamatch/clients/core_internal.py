@@ -202,6 +202,20 @@ class CoreInternalProtocol(Protocol):
     ) -> dict[str, Any]: ...
 
 
+class MatchCoreProtocol(CoreInternalProtocol, Protocol):
+    def resolve_match_candidates(
+        self,
+        *,
+        job_id: str,
+        worker_id: str,
+        fence_token: int,
+        request_id: str,
+        traceparent: str,
+        row_offset: int | None = None,
+        sku_ids: list[str] | None = None,
+    ) -> dict[str, Any]: ...
+
+
 def _extract_problem(response: httpx.Response) -> tuple[str, str]:
     try:
         raw: object = response.json()
@@ -656,6 +670,46 @@ class CoreInternalClient:
             _raise_for_status(resp)
             data: dict[str, Any] = resp.json()["data"]
             return data
+
+    def resolve_match_candidates(
+        self,
+        *,
+        job_id: str,
+        worker_id: str,
+        fence_token: int,
+        request_id: str,
+        traceparent: str,
+        row_offset: int | None = None,
+        sku_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        if (row_offset is None) == (not sku_ids):
+            raise ValueError("Specify a row offset or SKU ids")
+        payload: dict[str, Any] = {"workerId": worker_id, "fenceToken": fence_token}
+        if row_offset is not None:
+            payload["rowOffset"] = row_offset
+            key_scope = f"offset:{row_offset}"
+        else:
+            payload["skuIds"] = sku_ids
+            sku_digest = hashlib.sha256(
+                ",".join(sku_ids or []).encode("utf-8")
+            ).hexdigest()[:16]
+            key_scope = f"skus:{sku_digest}"
+        url = f"{self.base_url}/internal/v1/jobs/{quote(job_id, safe='')}/match-candidates"
+        with httpx.Client(
+            timeout=max(self.timeout_seconds, 12.0), trust_env=False
+        ) as client:
+            resp = client.post(
+                url,
+                headers=self._headers(
+                    scope="documents.match",
+                    request_id=request_id,
+                    traceparent=traceparent,
+                    idempotency_key=f"candidates:{job_id}:{fence_token}:{key_scope}",
+                ),
+                json=payload,
+            )
+            _raise_for_status(resp)
+            return cast(dict[str, Any], resp.json()["data"])
 
     def get_catalog_index_snapshot(
         self,

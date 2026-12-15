@@ -69,8 +69,8 @@ func seed(ctx context.Context) error {
 			}
 		}
 		if _, err = tx.Exec(ctx, `WITH actor AS (SELECT user_id FROM memberships WHERE tenant_id=$1 AND 'Admin'=ANY(roles) ORDER BY user_id LIMIT 1),
-    ingredients_seed AS (INSERT INTO ingredients(tenant_id,code,canonical_name,created_by)
-      SELECT $1,code,name,user_id FROM actor CROSS JOIN (VALUES ('ING-A','Paracetamol (synthetic)'),('ING-B','Caffeine (synthetic)')) v(code,name)
+    ingredients_seed AS (INSERT INTO ingredients(tenant_id,code,canonical_name,aliases,created_by)
+      SELECT $1,code,name,aliases,user_id FROM actor CROSS JOIN (VALUES ('ING-A','Paracetamol (synthetic)', ARRAY['Paracetamol', 'Acetaminophen']),('ING-B','Caffeine (synthetic)', ARRAY['Caffeine'])) v(code,name,aliases)
       ON CONFLICT DO NOTHING)
     INSERT INTO manufacturers(tenant_id,code,canonical_name,created_by) SELECT $1,'SYN-MFR-01','Synthetic Labs',user_id FROM actor ON CONFLICT DO NOTHING`, org.id); err != nil {
 			return err

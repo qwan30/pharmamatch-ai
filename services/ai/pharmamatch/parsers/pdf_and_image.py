@@ -91,7 +91,6 @@ def _parse_text_lines_to_rows(
     ref_no: str | None = None
     ordinal = start_ordinal
     offset = 0
-    total_lines = max(len(lines), 1)
     col_map: dict[str, int] = {}
 
     for line_idx, raw_line in enumerate(lines):
@@ -122,8 +121,6 @@ def _parse_text_lines_to_rows(
             continue
 
         ordinal += 1
-        y0 = min(int((line_idx / total_lines) * 900) + 50, 950)
-        y1 = min(y0 + max(int(900 / total_lines), 25), 995)
         ev_id = f"ev-p{page_no}-r{ordinal}"
         anchors.append(
             EvidenceAnchorData(
@@ -131,7 +128,7 @@ def _parse_text_lines_to_rows(
                 artifact_id=None,
                 source_type=source_type,
                 page_no=page_no,
-                bbox_milli=[40, y0, 960, y1],
+                bbox_milli=[],
                 sheet_name=None,
                 cell_ref=None,
                 span_start=span_start,
@@ -201,7 +198,7 @@ def _parse_text_lines_to_rows(
                 supplier_sku=sku,
                 barcode=attrs.barcode,
                 brand=None,
-                ingredients_raw=[],
+                ingredients_raw=attrs.ingredients_raw,
                 strength_raw=list(attrs.strength_raw),
                 dosage_form=attrs.dosage_form,
                 route=None,
@@ -335,7 +332,7 @@ def parse_pdf(
                     artifact_id=None,
                     source_type=source_type,
                     page_no=page_no,
-                    bbox_milli=[40, 40, 960, 220],
+                    bbox_milli=[],
                     sheet_name=None,
                     cell_ref=None,
                     span_start=0,

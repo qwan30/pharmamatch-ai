@@ -143,6 +143,7 @@ def _rebuild_and_wait_active(token: str, tenant: str, reason: str) -> dict[str, 
         expected_status=202,
     )
     job_id = reb["data"]["id"]
+    generation = reb["data"]["entityId"]
     wait_for_job_state(token, tenant, job_id, ("SUCCEEDED",), timeout_s=90.0)
     deadline = time.monotonic() + 30.0
     last: dict[str, Any] = {}
@@ -155,7 +156,7 @@ def _rebuild_and_wait_active(token: str, tenant: str, reason: str) -> dict[str, 
             expected_status=200,
         )
         last = st["data"]
-        if last.get("status") == "ACTIVE" and last.get("activeGenerationId"):
+        if last.get("status") == "ACTIVE" and last.get("activeGenerationId") == generation:
             return last
         time.sleep(0.5)
     raise TimeoutError(f"Catalog index did not become ACTIVE for {tenant}: {last!r}")
@@ -321,13 +322,15 @@ def test_at34_and_at01_catalog_index_rebuild_mismatch_preservation_and_qdrant_is
         )
         assert claim["data"]["claimed"] is True
         generation = claim["data"]["entityId"]
+        fence = claim["data"]["fenceToken"]
         count = first["data"]["activeSkuCount"]
         _, _, rejected = api_request(
             "POST", f"/internal/v1/catalog/index/generations/{generation}/promote",
             token=workload_jwt(env, "catalog.index"),
             body={
                 "tenantId": TENANT_A, "jobId": job_id, "workerId": "verify-index-probe",
-                "fenceToken": claim["data"]["fenceToken"], "collectionName": f"stale_{tag}",
+                "fenceToken": fence,
+                "collectionName": f"pm_catalog_v2_gen_{uuid.UUID(generation).hex}_{fence}",
                 "expectedActiveCount": count, "indexedCount": count, "checksum": "0" * 64,
             },
             expected_status=200,
@@ -404,12 +407,15 @@ def test_at07_exact_verified_identifier_fast_path() -> None:
     manager = oidc_token("manager", env)
     tag = uuid.uuid4().hex[:8].upper()
     logs: list[str] = [f"=== AT-07 EXACT VERIFIED IDENTIFIER FAST-PATH (run={tag}) ==="]
+    barcode = str(uuid.uuid4().int % 10**13 + 10**13)
+    other_barcode = str(int(barcode) + 1)
+    brand = f"Pana Fast Extra {tag}"
 
     sku = _create_sku(
         admin,
         TENANT_A,
         sku_code=f"FAST-{tag}",
-        brand=f"Pana Fast Extra {tag}",
+        brand=brand,
         components=[
             {
                 "ingredientCode": "ING-A",
@@ -428,7 +434,18 @@ def test_at07_exact_verified_identifier_fast_path() -> None:
         ],
         base_units_per_pack=100,
         blisters=10,
-        identifier_value=f"GTIN-FAST-{tag}",
+        identifier_value=barcode,
+    )
+    _create_sku(
+        admin,
+        TENANT_A,
+        sku_code=f"OTHER-FAST-{tag}",
+        brand=f"Other verified {tag}",
+        components=[{
+            "ingredientCode": "ING-A", "amount": "500", "unit": "mg",
+            "denominatorAmount": "1", "denominatorUnit": "tablet",
+        }],
+        identifier_value=other_barcode,
     )
     sup_code = f"SUP-FAST-{tag}"
     supplier, _ = _create_verified_supplier_mapping(
@@ -441,7 +458,11 @@ def test_at07_exact_verified_identifier_fast_path() -> None:
         supplier_sku_code=sup_code,
     )
 
-    csv_bytes = _csv_quote([(sup_code, f"Pana Fast Extra {tag}", "20", "95000")])
+    csv_bytes = _csv_quote([
+        (sup_code, brand, "20", "95000"),
+        (f"UNMAPPED-{tag}", f"{brand} 500mg/tablet + 65mg/tablet {barcode}", "20", "95000"),
+        (sup_code, f"{brand} 500mg/tablet + 65mg/tablet {other_barcode}", "20", "95000"),
+    ])
     _, _, fin = upload_and_finalize(
         admin,
         TENANT_A,
@@ -452,14 +473,17 @@ def test_at07_exact_verified_identifier_fast_path() -> None:
     )
     doc_id = fin[2]["data"]["document"]["id"]
     matches = wait_for_document_matches(admin, TENANT_A, doc_id, timeout_s=90.0)
-    assert len(matches["rows"]) == 1, matches
-    row = matches["rows"][0]
-    assert row["decision"] == "AUTO_MATCHED", row
-    assert row["selectedSkuId"] == sku["id"], row
-    assert row["selectedSkuRevisionId"] == sku["revisionId"], row
-    assert row["usedExactFastPath"] is True, row
-    assert row["usedSemanticRetrieval"] is False, row
-    assert row["calibratedPBps"] is None, f"INV-12: exact rule path must have calibratedPBps=null: {row}"
+    assert len(matches["rows"]) == 3, matches
+    mapped, gtin, conflicting = sorted(matches["rows"], key=lambda row: row["sourceRowKey"])
+    for row in (mapped, gtin):
+        assert row["decision"] == "AUTO_MATCHED", row
+        assert row["selectedSkuId"] == sku["id"], row
+        assert row["selectedSkuRevisionId"] == sku["revisionId"], row
+        assert row["usedExactFastPath"] is True, row
+        assert row["usedSemanticRetrieval"] is False, row
+        assert row["calibratedPBps"] is None, f"INV-12: exact rule path must have calibratedPBps=null: {row}"
+    assert conflicting["decision"] == "REJECTED_CONFLICT", conflicting
+    assert conflicting["selectedSkuId"] is None, conflicting
 
     logs.append(
         f"PASS AT-07 doc={doc_id} sku={sku['id']} decision=AUTO_MATCHED "

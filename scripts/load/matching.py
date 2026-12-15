@@ -22,7 +22,11 @@ def probe(engine, items, sku, exact):
         "dosageForm": sku["dosageForm"],
         "route": sku["route"],
         "releaseType": sku["releaseType"],
-        "strengthRaw": [item["amount"] + item["unit"] for item in sku["components"]],
+        "ingredientsRaw": [item["ingredientCode"] for item in sku["components"]],
+        "strengthRaw": [
+            f"{item['amount']}{item['unit']}/{item['denominatorAmount']} {item['denominatorUnit']}"
+            for item in sku["components"]
+        ],
         "manufacturer": sku["manufacturerCode"],
         "packRaw": f"{sku['packOrderUnit']} {sku['packBaseUnitsPerOrderPack']} {sku['packBaseUnit']}",
         "evidenceIds": ["synthetic"],
@@ -68,7 +72,14 @@ def main():
 
     pins, tables = load_corpus(ROOT / "artifacts/data/development-v4")
     items = [
-        dict(sku_fields(row), skuRevisionId=row["sku_id"] + "-1", skuRevisionNo=1)
+        dict(
+            sku_fields(row),
+            skuRevisionId=row["sku_id"] + "-1",
+            skuRevisionNo=1,
+            identitySignature=hashlib.sha256(
+                json.dumps(row, sort_keys=True).encode("utf-8")
+            ).hexdigest(),
+        )
         for row in tables["catalog.jsonl"]
     ]
     selected = [

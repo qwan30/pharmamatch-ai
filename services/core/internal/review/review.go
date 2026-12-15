@@ -590,7 +590,12 @@ func decideReviewTask(ctx context.Context, tx *db.TenantTx, req command.Request,
 		if rerr != nil {
 			return command.Result{}, nil, rerr
 		}
+		doc, err := tx.Queries().GetDocument(ctx, curRow.DocumentID)
+		if err != nil {
+			return command.Result{}, nil, err
+		}
 		gateSum, skuRow, gerr := matching.VerifyRowAgainstSKUFromSQL(ctx, tx, matching.SQLRowIdentity{
+			SupplierID:           doc.SupplierID.String(),
 			RawName:              textVal(curRow.RawName),
 			SupplierSku:          textVal(curRow.SupplierSku),
 			Barcode:              textVal(curRow.Barcode),

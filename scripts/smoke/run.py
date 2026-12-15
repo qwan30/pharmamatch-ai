@@ -205,7 +205,7 @@ def restore_probe(mode):
             if status["status"] != "ACTIVE" or status["indexedSkuCount"] < 1:
                 raise RuntimeError("Index did not become active")
             generation = UUID(status["activeGenerationId"])
-            collection = "pm_catalog_v1_gen_" + generation.hex[:12]
+            collection = status["collectionName"]
             points = json.loads(
                 checked("http://qdrant:6333/collections/" + collection)
             )["result"]["points_count"]

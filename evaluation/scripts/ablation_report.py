@@ -70,7 +70,9 @@ def read_report(folder: Path):
     return (folder / "report.md").read_text("utf-8")
 
 
-def write_report(folder: Path, manifest: dict, ledgers: dict):
+def write_report(
+    folder: Path, manifest: dict, ledgers: dict, *, oracle: dict | None = None
+):
     check_profile(manifest)
     if (folder / "checksums.json").exists():
         raise FileExistsError("comparison already finalized")
@@ -116,6 +118,11 @@ def write_report(folder: Path, manifest: dict, ledgers: dict):
                     json.dumps({"method": name, "row_id": row["row_id"], "kind": kind})
                     + "\n"
                 )
+        if oracle is not None:
+            for key, metrics in sorted(oracle["slices"].items()):
+                writer.writerow(
+                    {"method": "oracle_structured_gates", "slice": key, **metrics}
+                )
     exact = manifest["decision_paths"]["VERIFIED_IDENTIFIER"]
     summary = (
         "# Synthetic matching comparison\n\n"
@@ -130,15 +137,34 @@ def write_report(folder: Path, manifest: dict, ledgers: dict):
         "Latency measures local comparison computation across all methods together.\n\n"
     )
     comparison = "\n".join(table) + "\n"
+    metrics = {"variants": variants, "decision_paths": manifest["decision_paths"]}
+    if oracle is not None:
+        comparison = (
+            "## End-to-End Extraction + Matching\n\n"
+            "The CSV row parser receives the description and supplier code. Supplier scope "
+            "only selects eligible code mappings. Automatic decisions require the "
+            "verified identifier and all applicable identity gates.\n\n" + comparison
+        )
+        values = oracle["overall"]
+        comparison += (
+            "\n## Oracle-Structured Gates\n\n"
+            "This diagnostic applies G02–G11 using structured catalog-like input fields "
+            "on the same ranked candidates. It measures gate behavior given those fields.\n\n"
+            "| Rows | Uniquely matchable | Top 1 | Recall at K | MRR |\n"
+            "|---:|---:|---:|---:|---:|\n| "
+            + " | ".join(
+                "—" if values[k] is None else str(round(values[k], 5))
+                for k in ("rows", "uniquely_matchable", "top_1", "recall_at_k", "mrr")
+            )
+            + " |\n"
+        )
+        metrics["oracle_structured_gates"] = oracle
     (folder / "ablation-8variants.md").write_text(
         "# Method comparison\n\n" + comparison, encoding="utf-8"
     )
     (folder / "report.md").write_text(summary + comparison, encoding="utf-8")
     for name, data in (
-        (
-            "metrics",
-            {"variants": variants, "decision_paths": manifest["decision_paths"]},
-        ),
+        ("metrics", metrics),
         ("latency", {"compute_latency_ms": manifest["compute_latency_ms"]}),
         ("cost", {k: manifest[k] for k in ("tokens", "provider_calls")}),
     ):

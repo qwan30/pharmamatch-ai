@@ -230,7 +230,15 @@ func (s *Store) Provision(ctx context.Context, user Identity, id string, fn Oper
 }
 
 func (s *Store) DueTenants(ctx context.Context) ([]string, error) {
-	rows, err := s.pool.Query(ctx, "SELECT tenant_id::text FROM pm_due_tenants()")
+	return s.systemTenantIDs(ctx, "SELECT tenant_id::text FROM pm_due_tenants()")
+}
+
+func (s *Store) CatalogProjectionTenants(ctx context.Context) ([]string, error) {
+	return s.systemTenantIDs(ctx, "SELECT tenant_id::text FROM pm_catalog_projection_tenants()")
+}
+
+func (s *Store) systemTenantIDs(ctx context.Context, sql string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, sql)
 	if err != nil {
 		return nil, err
 	}

@@ -31,6 +31,9 @@ type GateEvaluations struct {
 }
 
 type ObservedIdentity struct {
+	ReleaseEvidenceConflict   bool                 `json:"releaseEvidenceConflict"`
+	PackEvidenceConflict      bool                 `json:"packEvidenceConflict"`
+	ComponentEvidenceConflict bool                 `json:"componentEvidenceConflict"`
 	IdentifierKind            string               `json:"identifierKind"`
 	IdentifierValue           string               `json:"identifierValue"`
 	IdentifierVerified        bool                 `json:"identifierVerified"`
@@ -86,7 +89,7 @@ func (p AllGatesPassedProof) Valid() bool { return p.proved }
 func VerifyAllGates(obs ObservedIdentity, cand CandidateIdentity) (GateSummary, AllGatesPassedProof) {
 	var g GateEvaluations
 
-	verifiedID := strings.TrimSpace(obs.IdentifierValue) != "" &&
+	verifiedID := identity.Known(obs.IdentifierValue) &&
 		obs.IdentifierVerified &&
 		obs.IdentifierMatchesSku &&
 		!obs.IdentifierConflict &&
@@ -98,6 +101,9 @@ func VerifyAllGates(obs ObservedIdentity, cand CandidateIdentity) (GateSummary, 
 	g.G05 = evalScalar(obs.DosageForm, cand.DosageForm, verifiedID)
 	g.G06 = evalScalar(obs.Route, cand.Route, verifiedID)
 	g.G07 = evalScalar(obs.ReleaseType, cand.ReleaseType, verifiedID)
+	if obs.ReleaseEvidenceConflict {
+		g.G07 = VerdictConflict
+	}
 	g.G08 = evalScalar(obs.ManufacturerCode, cand.ManufacturerCode, verifiedID)
 	g.G09 = evalG09(obs, cand, verifiedID)
 	g.G10 = evalG10(cand)
@@ -147,7 +153,7 @@ func evalG01(obs ObservedIdentity) string {
 	if obs.IdentifierConflict {
 		return VerdictConflict
 	}
-	if strings.TrimSpace(obs.IdentifierValue) == "" {
+	if !identity.Known(obs.IdentifierValue) {
 		return VerdictNotApplicable
 	}
 	if obs.IdentifierVerified {
@@ -179,92 +185,111 @@ func evalG02(obs ObservedIdentity, cand CandidateIdentity, verifiedID bool) stri
 }
 
 func evalG03G04(obs ObservedIdentity, cand CandidateIdentity, verifiedID bool) (string, string) {
+	if obs.ComponentEvidenceConflict {
+		return VerdictConflict, VerdictConflict
+	}
+	if len(cand.Components) == 0 {
+		return VerdictUnknown, VerdictUnknown
+	}
 	if len(obs.Components) == 0 {
 		if verifiedID {
 			return VerdictPass, VerdictPass
 		}
 		return VerdictUnknown, VerdictUnknown
 	}
-	if len(cand.Components) == 0 {
-		return VerdictUnknown, VerdictUnknown
+	byCode := make(map[string]identity.Component, len(cand.Components))
+	for _, component := range cand.Components {
+		byCode[identity.Canonical(component.IngredientCode)] = component
 	}
-	obsMap := make(map[string]identity.Component, len(obs.Components))
-	for _, c := range obs.Components {
-		code := identity.Canonical(c.IngredientCode)
+	known := make(map[string]identity.Component, len(obs.Components))
+	var anonymous []identity.Component
+	for _, component := range obs.Components {
+		code := identity.Canonical(component.IngredientCode)
 		if !identity.Known(code) {
-			if verifiedID {
-				return VerdictPass, VerdictPass
-			}
-			return VerdictUnknown, VerdictUnknown
+			anonymous = append(anonymous, component)
+			continue
 		}
-		obsMap[code] = c
-	}
-	candMap := make(map[string]identity.Component, len(cand.Components))
-	for _, c := range cand.Components {
-		code := identity.Canonical(c.IngredientCode)
-		candMap[code] = c
-	}
-	if len(obsMap) != len(candMap) {
-		return VerdictConflict, VerdictConflict
-	}
-	for code := range obsMap {
-		if _, ok := candMap[code]; !ok {
+		if _, exists := known[code]; exists {
 			return VerdictConflict, VerdictConflict
 		}
-	}
-	g04 := VerdictPass
-	for code, oc := range obsMap {
-		cc := candMap[code]
-		cmp := compareStrength(oc, cc)
-		if cmp == VerdictConflict {
-			return VerdictPass, VerdictConflict
+		if _, exists := byCode[code]; !exists {
+			return VerdictConflict, VerdictConflict
 		}
-		if cmp == VerdictUnknown {
-			if !verifiedID {
-				g04 = VerdictUnknown
+		known[code] = component
+	}
+	if len(anonymous) == 0 && len(known) != len(byCode) {
+		return VerdictConflict, VerdictConflict
+	}
+	g03, g04 := VerdictPass, VerdictPass
+	if len(anonymous) > 0 {
+		g03 = VerdictUnknown
+	}
+	for code, component := range known {
+		verdict := compareStrength(component, byCode[code])
+		if verdict == VerdictConflict {
+			return g03, verdict
+		}
+		if verdict == VerdictUnknown && !verifiedID {
+			g04 = verdict
+		}
+	}
+	if len(anonymous) == 0 {
+		return g03, g04
+	}
+
+	remaining := len(byCode) - len(known)
+	matched := make(map[string]struct{}, remaining)
+	for _, component := range anonymous {
+		count, matchedCode := 0, ""
+		for code, candidate := range byCode {
+			if _, alreadyKnown := known[code]; alreadyKnown && remaining != 0 {
+				continue
+			}
+			if compareStrength(component, candidate) != VerdictConflict {
+				count++
+				matchedCode = code
 			}
 		}
+		if count == 0 {
+			return VerdictUnknown, VerdictConflict
+		}
+		if _, _, observed := normalizeMeasurement(component.Amount, component.Unit); count == 1 && observed {
+			matched[matchedCode] = struct{}{}
+		}
 	}
-	return VerdictPass, g04
+	if verifiedID && len(anonymous) == remaining && len(matched) == remaining {
+		return VerdictPass, g04
+	}
+	return VerdictUnknown, VerdictUnknown
 }
 
 func compareStrength(obs, cand identity.Component) string {
-	if !identity.Known(obs.Amount) || !identity.Known(obs.Unit) || !identity.Known(obs.DenominatorAmount) || !identity.Known(obs.DenominatorUnit) {
-		return VerdictUnknown
-	}
-	if !identity.Known(cand.Amount) || !identity.Known(cand.Unit) || !identity.Known(cand.DenominatorAmount) || !identity.Known(cand.DenominatorUnit) {
-		return VerdictUnknown
-	}
-	obsNum, obsNumDim, ok1 := normalizeMeasurement(obs.Amount, obs.Unit)
-	candNum, candNumDim, ok2 := normalizeMeasurement(cand.Amount, cand.Unit)
-	if !ok1 || !ok2 {
-		return VerdictUnknown
-	}
-	if obsNumDim != candNumDim {
+	numerator := compareMeasurement(obs.Amount, obs.Unit, cand.Amount, cand.Unit)
+	denominator := compareMeasurement(obs.DenominatorAmount, obs.DenominatorUnit, cand.DenominatorAmount, cand.DenominatorUnit)
+	if numerator == VerdictConflict || denominator == VerdictConflict {
 		return VerdictConflict
 	}
-	obsDen, obsDenDim, ok3 := normalizeMeasurement(obs.DenominatorAmount, obs.DenominatorUnit)
-	candDen, candDenDim, ok4 := normalizeMeasurement(cand.DenominatorAmount, cand.DenominatorUnit)
-	if !ok3 || !ok4 {
+	if numerator == VerdictUnknown || denominator == VerdictUnknown {
 		return VerdictUnknown
 	}
-	if obsDenDim != candDenDim {
+	return VerdictPass
+}
+
+func compareMeasurement(amount1, unit1, amount2, unit2 string) string {
+	left, leftDimension, leftKnown := normalizeMeasurement(amount1, unit1)
+	right, rightDimension, rightKnown := normalizeMeasurement(amount2, unit2)
+	if !leftKnown || !rightKnown {
+		return VerdictUnknown
+	}
+	if leftDimension != rightDimension || left.Cmp(right) != 0 {
 		return VerdictConflict
 	}
-	if obsDen.Sign() == 0 || candDen.Sign() == 0 {
-		return VerdictUnknown
-	}
-	obsRatio := new(big.Rat).Quo(obsNum, obsDen)
-	candRatio := new(big.Rat).Quo(candNum, candDen)
-	if obsRatio.Cmp(candRatio) == 0 {
-		return VerdictPass
-	}
-	return VerdictConflict
+	return VerdictPass
 }
 
 func normalizeMeasurement(amountStr, unitStr string) (*big.Rat, string, bool) {
 	r, ok := new(big.Rat).SetString(strings.TrimSpace(amountStr))
-	if !ok || r.Sign() <= 0 {
+	if !ok || r.Sign() <= 0 || !identity.Known(unitStr) {
 		return nil, "", false
 	}
 	u := identity.Canonical(unitStr)
@@ -279,8 +304,10 @@ func normalizeMeasurement(amountStr, unitStr string) (*big.Rat, string, bool) {
 		return new(big.Rat).Mul(r, big.NewRat(1, 1000)), "MASS", true
 	case "L":
 		return new(big.Rat).Mul(r, big.NewRat(1000, 1)), "VOLUME", true
-	case "ML":
+	case "ML", "CC":
 		return r, "VOLUME", true
+	case "UL", "ΜL", "µL":
+		return new(big.Rat).Mul(r, big.NewRat(1, 1000)), "VOLUME", true
 	default:
 		return r, "UNIT:" + u, true
 	}
@@ -303,6 +330,9 @@ func evalScalar(obs, cand string, verifiedID bool) string {
 }
 
 func evalG09(obs ObservedIdentity, cand CandidateIdentity, verifiedID bool) string {
+	if obs.PackEvidenceConflict {
+		return VerdictConflict
+	}
 	obsOrderKnown := identity.Known(obs.PackOrderUnit)
 	obsBaseKnown := identity.Known(obs.PackBaseUnit)
 	obsCountKnown := obs.PackBaseUnitsPerOrderPack > 0
@@ -321,6 +351,11 @@ func evalG09(obs ObservedIdentity, cand CandidateIdentity, verifiedID bool) stri
 	}
 	if obsCountKnown && cand.PackBaseUnitsPerOrderPack > 0 && obs.PackBaseUnitsPerOrderPack != cand.PackBaseUnitsPerOrderPack {
 		return VerdictConflict
+	}
+	if (obsOrderKnown && !identity.Known(cand.PackOrderUnit)) ||
+		(obsBaseKnown && !identity.Known(cand.PackBaseUnit)) ||
+		(obsCountKnown && cand.PackBaseUnitsPerOrderPack <= 0) {
+		return VerdictUnknown
 	}
 	if obsOrderKnown && obsBaseKnown && obsCountKnown {
 		return VerdictPass

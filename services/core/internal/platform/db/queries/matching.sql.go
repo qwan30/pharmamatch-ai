@@ -20,11 +20,12 @@ SET status = 'ACTIVE',
     embedding_model = $4,
     sparse_model = $5,
     reranker_model = $6,
+    collection_name = $7,
     failure_reason = NULL,
     activated_at = clock_timestamp(),
     updated_at = clock_timestamp(),
     version = version + 1
-WHERE id = $7
+WHERE id = $8
 RETURNING id, generation_no, collection_name, status, expected_count, indexed_count, checksum, activated_at, version
 `
 
@@ -35,6 +36,7 @@ type ActivateCatalogIndexGenerationParams struct {
 	EmbeddingModel string
 	SparseModel    string
 	RerankerModel  string
+	CollectionName string
 	ID             string
 }
 
@@ -58,6 +60,7 @@ func (q *Queries) ActivateCatalogIndexGeneration(ctx context.Context, arg Activa
 		arg.EmbeddingModel,
 		arg.SparseModel,
 		arg.RerankerModel,
+		arg.CollectionName,
 		arg.ID,
 	)
 	var i ActivateCatalogIndexGenerationRow
@@ -257,40 +260,43 @@ SELECT
  v.pack_raw,
  v.order_unit,
  v.evidence_ids,
- v.issues
+ v.issues,
+ v.prompt_injection_flags
 FROM extracted_rows r
 JOIN row_revisions v ON v.tenant_id = r.tenant_id AND v.row_id = r.id AND v.revision_no = r.current_revision_no
-WHERE r.id = $1 AND v.id = $2
+WHERE r.id = $1 AND v.id = $2 AND r.document_id = $3::uuid
 `
 
 type GetCurrentExtractedRowRevisionParams struct {
-	ID   string
-	ID_2 string
+	ID         string
+	ID_2       string
+	DocumentID string
 }
 
 type GetCurrentExtractedRowRevisionRow struct {
-	RowID          string
-	RowRevisionID  string
-	SourceRowKey   string
-	RawName        pgtype.Text
-	NormalizedName pgtype.Text
-	SupplierSku    pgtype.Text
-	Barcode        pgtype.Text
-	Brand          pgtype.Text
-	IngredientsRaw []string
-	StrengthRaw    []string
-	DosageForm     pgtype.Text
-	Route          pgtype.Text
-	ReleaseType    pgtype.Text
-	Manufacturer   pgtype.Text
-	PackRaw        pgtype.Text
-	OrderUnit      pgtype.Text
-	EvidenceIds    []string
-	Issues         []string
+	RowID                string
+	RowRevisionID        string
+	SourceRowKey         string
+	RawName              pgtype.Text
+	NormalizedName       pgtype.Text
+	SupplierSku          pgtype.Text
+	Barcode              pgtype.Text
+	Brand                pgtype.Text
+	IngredientsRaw       []string
+	StrengthRaw          []string
+	DosageForm           pgtype.Text
+	Route                pgtype.Text
+	ReleaseType          pgtype.Text
+	Manufacturer         pgtype.Text
+	PackRaw              pgtype.Text
+	OrderUnit            pgtype.Text
+	EvidenceIds          []string
+	Issues               []string
+	PromptInjectionFlags []string
 }
 
 func (q *Queries) GetCurrentExtractedRowRevision(ctx context.Context, arg GetCurrentExtractedRowRevisionParams) (GetCurrentExtractedRowRevisionRow, error) {
-	row := q.db.QueryRow(ctx, getCurrentExtractedRowRevision, arg.ID, arg.ID_2)
+	row := q.db.QueryRow(ctx, getCurrentExtractedRowRevision, arg.ID, arg.ID_2, arg.DocumentID)
 	var i GetCurrentExtractedRowRevisionRow
 	err := row.Scan(
 		&i.RowID,
@@ -311,6 +317,7 @@ func (q *Queries) GetCurrentExtractedRowRevision(ctx context.Context, arg GetCur
 		&i.OrderUnit,
 		&i.EvidenceIds,
 		&i.Issues,
+		&i.PromptInjectionFlags,
 	)
 	return i, err
 }
@@ -1012,15 +1019,32 @@ func (q *Queries) ListMatchDecisionsByRun(ctx context.Context, matchRunID string
 }
 
 const listSkuComponentsForRevisions = `-- name: ListSkuComponentsForRevisions :many
+WITH labels AS (
+ SELECT i.tenant_id, i.id, upper(btrim(regexp_replace(normalize(label, NFKC), '[[:space:]]+', ' ', 'g'))) AS label
+ FROM ingredients i
+ CROSS JOIN LATERAL unnest(ARRAY[i.code, i.canonical_name] || i.aliases) AS l(label)
+ WHERE btrim(label) <> ''
+), unique_labels AS (
+ SELECT tenant_id, label, min(id::text)::uuid AS ingredient_id
+ FROM labels
+ GROUP BY tenant_id, label
+ HAVING count(DISTINCT id) = 1
+), by_ingredient AS (
+ SELECT tenant_id, ingredient_id, array_agg(label ORDER BY label) AS names
+ FROM unique_labels
+ GROUP BY tenant_id, ingredient_id
+)
 SELECT
  c.revision_id,
  i.code AS ingredient_code,
  c.amount::text AS amount,
  c.unit,
  c.denominator_amount::text AS denominator_amount,
- c.denominator_unit
+ c.denominator_unit,
+ COALESCE(n.names, '{}'::text[])::text[] AS ingredient_names
 FROM sku_components c
 JOIN ingredients i ON i.tenant_id = c.tenant_id AND i.id = c.ingredient_id
+LEFT JOIN by_ingredient n ON n.tenant_id = c.tenant_id AND n.ingredient_id = c.ingredient_id
 WHERE c.revision_id = ANY($1::uuid[])
 ORDER BY c.revision_id, c.ordinal ASC
 `
@@ -1032,6 +1056,7 @@ type ListSkuComponentsForRevisionsRow struct {
 	Unit              string
 	DenominatorAmount string
 	DenominatorUnit   string
+	IngredientNames   []string
 }
 
 func (q *Queries) ListSkuComponentsForRevisions(ctx context.Context, revisionIds []string) ([]ListSkuComponentsForRevisionsRow, error) {
@@ -1050,6 +1075,7 @@ func (q *Queries) ListSkuComponentsForRevisions(ctx context.Context, revisionIds
 			&i.Unit,
 			&i.DenominatorAmount,
 			&i.DenominatorUnit,
+			&i.IngredientNames,
 		); err != nil {
 			return nil, err
 		}
@@ -1100,9 +1126,15 @@ WHERE sku_id = ANY($1::uuid[])
   AND verified = true
   AND revoked_at IS NULL
 UNION
-SELECT sku_id, supplier_sku_code AS value FROM supplier_sku_mappings
-WHERE sku_id = ANY($1::uuid[])
-  AND status = 'VERIFIED'
+SELECT sm.sku_id, sm.supplier_sku_code AS value
+FROM supplier_sku_mappings sm
+JOIN product_skus p ON p.tenant_id = sm.tenant_id AND p.id = sm.sku_id
+JOIN sku_revisions r ON r.tenant_id = p.tenant_id AND r.id = p.current_revision_id
+WHERE sm.sku_id = ANY($1::uuid[])
+  AND sm.status = 'VERIFIED'
+  AND p.status = 'ACTIVE'
+  AND p.current_revision_id = sm.sku_revision_id
+  AND r.identity_signature = sm.identity_signature
 ORDER BY sku_id, value
 `
 

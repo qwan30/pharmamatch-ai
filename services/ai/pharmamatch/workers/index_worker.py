@@ -8,6 +8,7 @@ import uuid
 from typing import Any
 
 import httpx
+from celery.exceptions import SoftTimeLimitExceeded  # pyright: ignore[reportMissingTypeStubs]
 
 from pharmamatch.clients.core_internal import (
     CoreInternalClient,
@@ -124,11 +125,13 @@ def execute_index_rebuild_job(
                 simulate_interrupt=simulate_interrupt,
                 simulate_count_mismatch=simulate_mismatch,
                 qdrant_enabled=qdrant_enabled,
+                abort_event=abort_event,
             )
             return {"status": "RECORDED", "jobId": job_id, "report": report}
         except StaleFenceError:
             return {"status": "ABORTED_STALE_FENCE", "jobId": job_id}
         except (
+            SoftTimeLimitExceeded,
             CoreInternalError,
             httpx.HTTPError,
             OSError,
@@ -159,6 +162,8 @@ def execute_index_rebuild_job(
     queue="index",
     autoretry_for=(),
     max_retries=0,
+    soft_time_limit=540,
+    time_limit=600,
     acks_late=True,
     reject_on_worker_lost=True,
 )

@@ -78,6 +78,11 @@ spec:
             secretKeyRef:
               name: pm-core
               key: DATABASE_URL
+        - name: QDRANT_URL
+          valueFrom:
+            secretKeyRef:
+              name: pm-retrieval
+              key: QDRANT_URL
         - name: CACHE_ADDRESS
           valueFrom:
             secretKeyRef:

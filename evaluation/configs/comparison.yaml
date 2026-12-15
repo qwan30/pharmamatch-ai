@@ -2,6 +2,7 @@
   "suite": "matching-comparison",
   "profile": "development",
   "split": "test",
+  "input_mode": "text-only-csv",
   "model_mode": "stub",
   "calibrated_auto_enabled": false,
   "release_eligible": false,

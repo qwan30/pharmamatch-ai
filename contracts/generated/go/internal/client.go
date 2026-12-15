@@ -377,11 +377,30 @@ type DocumentMatchRecorded struct {
 	Summary        MatchSummary `json:"summary"`
 }
 type CatalogIndexComponent struct {
-	IngredientCode    string `json:"ingredientCode"`
-	Amount            string `json:"amount"`
-	Unit              string `json:"unit"`
-	DenominatorAmount string `json:"denominatorAmount"`
-	DenominatorUnit   string `json:"denominatorUnit"`
+	IngredientCode    string   `json:"ingredientCode"`
+	IngredientNames   []string `json:"ingredientNames,omitempty"`
+	Amount            string   `json:"amount"`
+	Unit              string   `json:"unit"`
+	DenominatorAmount string   `json:"denominatorAmount"`
+	DenominatorUnit   string   `json:"denominatorUnit"`
+}
+type MatchCandidateLookupInput struct {
+	WorkerId   string   `json:"workerId"`
+	FenceToken int64    `json:"fenceToken"`
+	RowOffset  int64    `json:"rowOffset,omitempty"`
+	SkuIds     []string `json:"skuIds,omitempty"`
+}
+type MatchCandidateLookupRow struct {
+	RowId         string   `json:"rowId"`
+	ExactSkuId    *string  `json:"exactSkuId"`
+	ExactConflict bool     `json:"exactConflict"`
+	FuzzySkuIds   []string `json:"fuzzySkuIds"`
+}
+type MatchCandidateLookup struct {
+	ActiveGenerationId *string                   `json:"activeGenerationId"`
+	CollectionName     *string                   `json:"collectionName"`
+	Rows               []MatchCandidateLookupRow `json:"rows"`
+	Items              []CatalogIndexSkuItem     `json:"items"`
 }
 type CatalogIndexSkuItem struct {
 	SkuId                     string                  `json:"skuId"`
@@ -718,6 +737,28 @@ func (c Client) GetCatalogIndexSnapshot(ctx context.Context, headers http.Header
 	}
 	var content io.Reader
 	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ResolveMatchCandidates(ctx context.Context, jobId string, body MatchCandidateLookupInput, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/internal/v1/jobs/{jobId}/match-candidates"
+	path = strings.Replace(path, "{jobId}", url.PathEscape(jobId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
 	if err != nil {
 		return nil, err
 	}

@@ -399,8 +399,9 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 			return DocumentMatchRecordedView{}, 0, nil, command.Problem("INVALID", 422)
 		}
 		rowRev, rerr := tx.Queries().GetCurrentExtractedRowRevision(ctx, q.GetCurrentExtractedRowRevisionParams{
-			ID:   r.RowID,
-			ID_2: r.RowRevisionID,
+			DocumentID: docID,
+			ID:         r.RowID,
+			ID_2:       r.RowRevisionID,
 		})
 		if rerr != nil {
 			if errors.Is(rerr, pgx.ErrNoRows) {
@@ -447,20 +448,22 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 				return DocumentMatchRecordedView{}, 0, nil, command.Problem("MATCH_POLICY_MISMATCH", 422)
 			}
 			sqlGateSum, _, sqlErr := VerifyRowAgainstSKUFromSQL(ctx, tx, SQLRowIdentity{
-				RawName:        textVal(rowRev.RawName),
-				SupplierSku:    textVal(rowRev.SupplierSku),
-				Barcode:        textVal(rowRev.Barcode),
-				Brand:          textVal(rowRev.Brand),
-				IngredientsRaw: rowRev.IngredientsRaw,
-				StrengthRaw:    rowRev.StrengthRaw,
-				DosageForm:     textVal(rowRev.DosageForm),
-				Route:          textVal(rowRev.Route),
-				ReleaseType:    textVal(rowRev.ReleaseType),
-				Manufacturer:   textVal(rowRev.Manufacturer),
-				PackRaw:        textVal(rowRev.PackRaw),
-				OrderUnit:      textVal(rowRev.OrderUnit),
-				EvidenceIds:    rowRev.EvidenceIds,
-				Issues:         rowRev.Issues,
+				SupplierID:           doc.SupplierID.String(),
+				RawName:              textVal(rowRev.RawName),
+				SupplierSku:          textVal(rowRev.SupplierSku),
+				Barcode:              textVal(rowRev.Barcode),
+				Brand:                textVal(rowRev.Brand),
+				IngredientsRaw:       rowRev.IngredientsRaw,
+				StrengthRaw:          rowRev.StrengthRaw,
+				DosageForm:           textVal(rowRev.DosageForm),
+				Route:                textVal(rowRev.Route),
+				ReleaseType:          textVal(rowRev.ReleaseType),
+				Manufacturer:         textVal(rowRev.Manufacturer),
+				PackRaw:              textVal(rowRev.PackRaw),
+				OrderUnit:            textVal(rowRev.OrderUnit),
+				EvidenceIds:          rowRev.EvidenceIds,
+				Issues:               rowRev.Issues,
+				PromptInjectionFlags: rowRev.PromptInjectionFlags,
 			}, *r.SelectedSkuID, *r.SelectedSkuRevisionID, false)
 			if sqlErr != nil || !sqlGateSum.AllPassed {
 				slog.Warn("match result rejected by SQL gate verification", "document_id", docID, "row_id", r.RowID, "sku_id", *r.SelectedSkuID, "err", sqlErr, "failed_gates", sqlGateSum.FailedGates, "gates", sqlGateSum.Gates)

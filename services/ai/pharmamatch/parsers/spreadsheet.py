@@ -365,7 +365,7 @@ def _parse_tabular_rows(
                     supplier_sku=sku_val,
                     barcode=attrs.barcode,
                     brand=None,
-                    ingredients_raw=[],
+                    ingredients_raw=attrs.ingredients_raw,
                     strength_raw=list(attrs.strength_raw),
                     dosage_form=attrs.dosage_form,
                     route=None,
@@ -452,7 +452,7 @@ def parse_xlsx(
 
 
 def parse_csv(
-    *, data: bytes, artifact_sha256: str, filename: str
+    *, data: bytes, artifact_sha256: str, filename: str, delimiter: str | None = None
 ) -> tuple[
     ExtractedHeaderData,
     list[ExtractedPageData],
@@ -469,12 +469,19 @@ def parse_csv(
             break
         except UnicodeDecodeError:
             continue
-    sample = text[:2048]
-    delimiter = ","
-    if sample.count(";") > sample.count(","):
-        delimiter = ";"
-    elif sample.count("\t") > sample.count(","):
-        delimiter = "\t"
+    if delimiter is None:
+        sample = text[:2048]
+        header_line = next((line for line in sample.splitlines() if line.strip()), "")
+        probe = (
+            header_line
+            if any(sep in header_line for sep in (",", ";", "\t"))
+            else sample
+        )
+        delimiter = ","
+        if probe.count(";") > probe.count(","):
+            delimiter = ";"
+        elif probe.count("\t") > probe.count(","):
+            delimiter = "\t"
     grid: list[list[object]] = [
         list(row) for row in csv.reader(io.StringIO(text), delimiter=delimiter)
     ]
