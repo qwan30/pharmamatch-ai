@@ -273,7 +273,7 @@ export function Foundation() {
                 )}
                 <fieldset className="fields">
                   <legend>{t("Roles", "Vai trò")}</legend>
-                  {(Object.keys(roles) as Role[]).map((role) => (
+                  {(Object.keys(roles) as Role[]).filter(role => (role === "SupplierPortal") === !!target?.roles.includes("SupplierPortal")).map((role) => (
                     <label key={role} className="row">
                       <input
                         name="roles"

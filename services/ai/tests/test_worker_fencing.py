@@ -137,6 +137,7 @@ class StubCoreClient:
         error_message: str,
         retryable: bool,
         retry_after_seconds: int | None,
+        observations: list[dict[str, object]] | None = None,
         request_id: str,
         traceparent: str,
     ) -> dict[str, Any]:

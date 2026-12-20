@@ -186,7 +186,7 @@ SELECT pr.id AS request_id, pr.request_no, pr.version AS request_version, pr.sta
 FROM purchase_requests pr
 JOIN purchase_request_lines prl ON prl.tenant_id = pr.tenant_id AND prl.request_id = pr.id
 JOIN product_skus p ON p.tenant_id = prl.tenant_id AND p.id = prl.sku_id
-WHERE pr.warehouse_id = $1
+WHERE pr.warehouse_id = $1 AND (sqlc.arg(scope_request)::text = '' OR pr.id::text = sqlc.arg(scope_request)::text)
   AND pr.status IN ('OPEN', 'PARTIALLY_ALLOCATED')
   AND prl.requested_packs > prl.allocated_packs
 ORDER BY pr.created_at ASC, pr.id ASC, prl.line_no ASC
@@ -206,7 +206,22 @@ LEFT JOIN LATERAL (
   LIMIT 1
 ) dh ON true
 WHERE d.declared_type = 'SUPPLIER_QUOTE'
+  AND d.status NOT IN ('REJECTED','CANCELLED','UPLOADING')
+  AND NOT EXISTS (SELECT 1 FROM portal_deliveries pd WHERE pd.tenant_id=d.tenant_id AND pd.document_id=d.id AND pd.state<>'RELEASED')
   AND d.created_at <= sqlc.arg(as_of)::timestamptz
+  AND (
+    EXISTS (
+      SELECT 1 FROM supplier_offers o
+      JOIN offer_revisions r ON r.tenant_id=o.tenant_id AND r.id=o.current_revision_id
+      WHERE o.tenant_id=d.tenant_id AND o.sku_id=ANY(sqlc.arg(sku_ids)::uuid[])
+        AND (r.source_document_id=d.id OR (d.status <> 'APPLIED' AND o.supplier_id=d.supplier_id))
+    ) OR EXISTS (
+      SELECT 1 FROM extracted_rows er
+      JOIN match_decisions md ON md.tenant_id=er.tenant_id AND md.row_id=er.id AND md.is_current
+      WHERE er.tenant_id=d.tenant_id AND er.document_id=d.id AND er.disposition <> 'EXCLUDED'
+        AND md.selected_sku_id=ANY(sqlc.arg(sku_ids)::uuid[])
+    )
+  )
 ORDER BY d.created_at ASC, d.id ASC
 LIMIT sqlc.arg(page_limit)::int;
 
@@ -220,7 +235,14 @@ SELECT o.id AS offer_id, r.id AS offer_revision_id, o.supplier_id, o.status AS o
        r.lead_days, r.source_document_id, r.source_row_id,
        (NOT EXISTS(SELECT 1 FROM supplier_warehouses sw WHERE sw.tenant_id = o.tenant_id AND sw.supplier_id = o.supplier_id)
         OR EXISTS(SELECT 1 FROM supplier_warehouses sw WHERE sw.tenant_id = o.tenant_id AND sw.supplier_id = o.supplier_id AND sw.warehouse_id = sqlc.arg(warehouse_id)::uuid))::bool AS warehouse_eligible,
-       (sr.identity_signature NOT IN ('', 'UNKNOWN')
+       (COALESCE(d.status = 'APPLIED' AND d.declared_type = 'SUPPLIER_QUOTE' AND d.supplier_id = o.supplier_id
+   AND dr.is_current AND er.disposition <> 'EXCLUDED'
+   AND md.decision IN ('AUTO_MATCHED','MANUAL_MATCHED')
+   AND md.selected_sku_id = o.sku_id AND md.selected_sku_revision_id = r.sku_revision_id
+   AND rr.unit_price_vnd > 0 AND rr.unit_price_vnd = r.price_vnd_per_order_pack
+   AND COALESCE(rr.tax_bps, r.confirmed_tax_bps) = r.tax_bps
+   AND rr.qty_packs = r.available_qty_snapshot, false)::bool
+        AND sr.active AND sr.identity_signature NOT IN ('', 'UNKNOWN')
         AND s.current_revision_id = r.sku_revision_id
         AND sr.order_unit = r.order_unit
         AND sr.base_units_per_order_pack = r.base_units_per_order_pack
@@ -230,6 +252,11 @@ JOIN offer_revisions r ON r.tenant_id = o.tenant_id AND r.id = o.current_revisio
 JOIN suppliers v ON v.tenant_id = o.tenant_id AND v.id = o.supplier_id
 JOIN product_skus s ON s.tenant_id = o.tenant_id AND s.id = o.sku_id
 JOIN sku_revisions sr ON sr.tenant_id = o.tenant_id AND sr.id = r.sku_revision_id
+LEFT JOIN documents d ON d.tenant_id=o.tenant_id AND d.id=r.source_document_id
+LEFT JOIN extracted_rows er ON er.tenant_id=d.tenant_id AND er.document_id=d.id AND er.id=r.source_row_id
+LEFT JOIN document_runs dr ON dr.tenant_id=er.tenant_id AND dr.id=er.run_id
+LEFT JOIN row_revisions rr ON rr.tenant_id=er.tenant_id AND rr.row_id=er.id AND rr.revision_no=er.current_revision_no
+LEFT JOIN match_decisions md ON md.tenant_id=er.tenant_id AND md.row_id=er.id AND md.row_revision_id=rr.id AND md.is_current
 WHERE o.sku_id = ANY(sqlc.arg(sku_ids)::uuid[])
 ORDER BY o.sku_id ASC, r.price_vnd_per_order_pack ASC, r.id ASC
 LIMIT sqlc.arg(page_limit)::int;

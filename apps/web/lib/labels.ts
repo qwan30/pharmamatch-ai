@@ -8,6 +8,7 @@ export const roles: Record<Role, string> = {
   Warehouse: "Kho",
   Catalog: "Danh mục",
   Auditor: "Kiểm toán",
+  SupplierPortal: "Nhà cung cấp",
   Operator: "Vận hành",
 }
 export const statuses: Record<

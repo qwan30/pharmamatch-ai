@@ -116,12 +116,23 @@ func change(ctx context.Context, t *db.TenantTx, r Request) ([]byte, error) {
 			Roles  []string
 			Active bool
 		}
-		if !parse(r.Body, &v, 2) || !validRoles(v.Roles) {
+		if !parse(r.Body, &v, 2) {
 			return nil, invalid
 		}
 		current, e := x.MemberVersion(ctx, r.ID)
 		if e = stale(r.Version, current.Version, e); e != nil {
 			return nil, e
+		}
+		target, e := x.CheckMember(ctx, current.UserID)
+		if e != nil {
+			return nil, e
+		}
+		if slices.Contains(target.Roles, "SupplierPortal") {
+			if !slices.Equal(v.Roles, target.Roles) {
+				return nil, Problem("FORBIDDEN", 403)
+			}
+		} else if !validRoles(v.Roles) {
+			return nil, invalid
 		}
 		if current.UserID == r.User.ID {
 			return nil, Problem("SELF_CHANGE", 409)

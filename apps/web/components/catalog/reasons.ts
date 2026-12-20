@@ -43,27 +43,54 @@ const reasons: Record<string, [string, string]> = {
   MOQ: ["Below the minimum quantity.", "Chưa đạt số lượng tối thiểu."],
   INSUFFICIENT_STOCK: ["Insufficient stock.", "Không đủ hàng."],
   FILE_INVALID: ["File format or contents are invalid.", "Định dạng hoặc nội dung tệp không hợp lệ."],
-  MALWARE_DETECTED: ["Quarantine blocked a suspicious signature.", "Hệ thống cách ly đã chặn tệp có dấu hiệu độc hại."],
-  LIMIT_EXCEEDED: ["File exceeds size, page or expansion limits.", "Tệp vượt quá giới hạn dung lượng, số trang hoặc giải nén."],
-  MIME_MISMATCH: ["File content does not match its declared type.", "Nội dung tệp không khớp với loại tệp khai báo."],
+  MALWARE_DETECTED: [
+    "Quarantine blocked a suspicious signature.",
+    "Hệ thống cách ly đã chặn tệp có dấu hiệu độc hại.",
+  ],
+  LIMIT_EXCEEDED: [
+    "File exceeds size, page or expansion limits.",
+    "Tệp vượt quá giới hạn dung lượng, số trang hoặc giải nén.",
+  ],
+  MIME_MISMATCH: [
+    "File content does not match its declared type.",
+    "Nội dung tệp không khớp với loại tệp khai báo.",
+  ],
   ZIP_BOMB: ["Archive expansion exceeded safety limits.", "Tệp nén vượt quá giới hạn an toàn khi giải nén."],
   MACRO_DETECTED: ["Spreadsheets with macros are not allowed.", "Không chấp nhận bảng tính có macro."],
-  EXTERNAL_LINKS: ["External workbook links are not allowed.", "Không chấp nhận liên kết ngoài trong bảng tính."],
+  EXTERNAL_LINKS: [
+    "External workbook links are not allowed.",
+    "Không chấp nhận liên kết ngoài trong bảng tính.",
+  ],
   XML_BOMB: ["Unsafe XML entities were rejected.", "Từ chối tệp chứa thực thể XML không an toàn."],
   PDF_ENCRYPTED: ["Password-protected PDFs are not supported.", "Không hỗ trợ tệp PDF có mật khẩu."],
-  PDF_ACTIVE_CONTENT: ["PDF contains active scripts or embedded actions.", "Tệp PDF chứa mã lệnh hoặc hành động nhúng không an toàn."],
+  PDF_ACTIVE_CONTENT: [
+    "PDF contains active scripts or embedded actions.",
+    "Tệp PDF chứa mã lệnh hoặc hành động nhúng không an toàn.",
+  ],
   PDF_MALFORMED: ["PDF structure could not be verified.", "Không thể xác minh cấu trúc tệp PDF."],
   PAGE_LIMIT_EXCEEDED: ["PDF exceeds the 50-page limit.", "Tệp PDF vượt quá giới hạn 50 trang."],
   IMAGE_PIXEL_BOMB: ["Image dimensions exceed the safety cap.", "Kích thước ảnh vượt quá giới hạn an toàn."],
   DUPLICATE_DOCUMENT: ["An identical file was already uploaded.", "Tệp giống hệt đã được tải lên trước đó."],
   SHA256_MISMATCH: ["Uploaded content checksum did not match.", "Mã kiểm tra SHA-256 của tệp không khớp."],
-  STALE_FENCE: ["Worker lease expired before commit.", "Phiên giữ tác vụ của worker đã hết hạn trước khi ghi nhận."],
+  STALE_FENCE: [
+    "Worker lease expired before commit.",
+    "Phiên giữ tác vụ của worker đã hết hạn trước khi ghi nhận.",
+  ],
   STALE_RUN: ["A newer processing run superseded this job.", "Một lần chạy mới hơn đã thay thế tác vụ này."],
-  UPLOAD_EXPIRED: ["Upload link expired. Start a new upload.", "Liên kết tải lên đã hết hạn. Hãy tải lên lại."],
-  CAPABILITY_INVALID: ["Upload or preview link is invalid or expired.", "Liên kết tải lên hoặc xem trước không hợp lệ hoặc đã hết hạn."],
+  UPLOAD_EXPIRED: [
+    "Upload link expired. Start a new upload.",
+    "Liên kết tải lên đã hết hạn. Hãy tải lên lại.",
+  ],
+  CAPABILITY_INVALID: [
+    "Upload or preview link is invalid or expired.",
+    "Liên kết tải lên hoặc xem trước không hợp lệ hoặc đã hết hạn.",
+  ],
   NOT_RETRYABLE: ["This state cannot be retried.", "Trạng thái hiện tại không thể thử lại."],
   NOT_CANCELLABLE: ["This state cannot be cancelled.", "Trạng thái hiện tại không thể hủy."],
-  INVALID_STATE: ["Action is not valid in the current state.", "Thao tác không hợp lệ ở trạng thái hiện tại."],
+  INVALID_STATE: [
+    "Action is not valid in the current state.",
+    "Thao tác không hợp lệ ở trạng thái hiện tại.",
+  ],
   FORMULA_MISSING_CACHED_VALUE: [
     "Spreadsheet formula had no cached value; left blank for review.",
     "Ô công thức không có giá trị lưu sẵn; để trống để kiểm duyệt.",
@@ -71,6 +98,49 @@ const reasons: Record<string, [string, string]> = {
   FORMULA_NOT_EXECUTED: [
     "Spreadsheet formulas are never executed; cached values only.",
     "Không thực thi công thức bảng tính; chỉ đọc giá trị lưu sẵn.",
+  ],
+  LINE_TOTAL_MISMATCH: [
+    "Check the quantity and unit price against the source total.",
+    "Kiểm tra số lượng và đơn giá theo thành tiền trên chứng từ.",
+  ],
+  AMBIGUOUS_COLUMNS: [
+    "Multiple columns describe the same field. Request a corrected file.",
+    "Nhiều cột cùng mô tả một trường. Hãy yêu cầu tệp đã chỉnh sửa.",
+  ],
+  COLUMN_COUNT_MISMATCH: [
+    "The row does not align with the header. Check delimiters and upload a corrected file.",
+    "Dòng không khớp tiêu đề. Kiểm tra dấu phân cách và tải lại tệp đã sửa.",
+  ],
+  UNSUPPORTED_TOTAL: [
+    "The summary total needs a separate check. Request an itemized source.",
+    "Cần kiểm tra riêng tổng tiền. Hãy yêu cầu chứng từ chi tiết từng dòng.",
+  ],
+  UNKNOWN_PRICE_BASIS: [
+    "The source does not establish the net price. Verify tax and discounts before re-uploading.",
+    "Chưa rõ đơn giá trước thuế. Xác minh thuế và chiết khấu trước khi tải lại.",
+  ],
+  AMBIGUOUS_LOCALE: [
+    "Verify the separators against the source and enter the exact amount in VND.",
+    "Đối chiếu dấu phân cách trên chứng từ và nhập đúng số tiền bằng VND.",
+  ],
+  ZERO_PRICE_UNVERIFIED: [
+    "A zero price needs an approved free sample policy. Verify the source price or exclude this row.",
+    "Giá bằng 0 cần chính sách hàng mẫu đã phê duyệt. Hãy kiểm tra giá gốc hoặc loại dòng này.",
+  ],
+  UNSUPPORTED_CURRENCY: ["Request a quote in VND.", "Yêu cầu báo giá bằng VND."],
+  INVALID_PRICE: ["Verify the integer VND amount.", "Kiểm tra số tiền nguyên bằng VND."],
+  INVALID_QUANTITY: ["Verify the number of whole packs.", "Kiểm tra số lượng nguyên theo quy cách đóng gói."],
+  MISSING_REQUIRED_FIELD: [
+    "A required value is missing. Check the source.",
+    "Thiếu giá trị bắt buộc. Hãy kiểm tra chứng từ.",
+  ],
+  INSUFFICIENT_EVIDENCE: [
+    "There is too little evidence to identify this product. Check the original row.",
+    "Chưa đủ bằng chứng để định danh sản phẩm. Hãy kiểm tra dòng gốc.",
+  ],
+  NO_CANDIDATES: [
+    "No catalog candidate was found. Check the identifiers before proposing a new SKU.",
+    "Không tìm thấy ứng viên trong danh mục. Kiểm tra mã định danh trước khi đề xuất SKU mới.",
   ],
   AMBIGUOUS_DECIMAL_SEPARATOR: [
     "Price separator is ambiguous and requires human confirmation.",
@@ -125,7 +195,10 @@ const reasons: Record<string, [string, string]> = {
     "Calibrated auto-match is disabled; human review required.",
     "Tự động khớp hiệu chuẩn đang tắt; cần kiểm duyệt thủ công.",
   ],
-  INDEX_STALE: ["Catalog index is behind latest SKU revisions.", "Chỉ mục danh mục chưa cập nhật phiên bản SKU mới nhất."],
+  INDEX_STALE: [
+    "Catalog index is behind latest SKU revisions.",
+    "Chỉ mục danh mục chưa cập nhật phiên bản SKU mới nhất.",
+  ],
   INDEX_UNAVAILABLE: [
     "Vector index unavailable; exact verified SQL path only.",
     "Chỉ mục vector tạm gián đoạn; chỉ dùng đối khớp SQL xác minh.",
@@ -155,6 +228,33 @@ const reasons: Record<string, [string, string]> = {
     "Document apply for this type is not enabled yet.",
     "Chưa hỗ trợ áp dụng cho loại chứng từ này.",
   ],
+  RECOMMENDATION_STALE: [
+    "The offers or stock changed. Preview sourcing again before creating drafts.",
+    "Báo giá hoặc tồn kho đã thay đổi. Xem lại phương án trước khi tạo đơn nháp.",
+  ],
+  WAREHOUSE_UNSUPPORTED: ["Warehouse outside delivery area.", "Kho nằm ngoài khu vực giao hàng."],
+  QUOTE_UNVERIFIED: ["No verified quote row.", "Thiếu dòng báo giá đã xác minh."],
+  TAX_UNKNOWN: ["Tax rate missing.", "Thiếu thuế suất."],
+  SHIPPING_UNKNOWN: ["Freight missing.", "Thiếu phí vận chuyển."],
+  AVAILABILITY_UNKNOWN: ["Supplier quantity unknown.", "Chưa rõ số lượng nhà cung cấp có thể giao."],
+  OFFER_ALREADY_USED: ["Offer allocated to another line.", "Báo giá đã phân bổ cho dòng khác."],
+  LATE_DELIVERY: ["Delivery would miss the required date.", "Giao hàng sau ngày cần."],
+  CHECK_DUPLICATE: ["Check for overlapping requests or orders.", "Kiểm tra yêu cầu hoặc đơn hàng trùng."],
+  CHECK_EXCESS: ["Open orders may already cover demand.", "Đơn đang mở có thể đã đủ nhu cầu."],
+  BUDGET_LIMIT: ["Remaining budget is insufficient.", "Hạn mức còn lại không đủ."],
+  STOCK_COVERS_DEMAND: [
+    "Available stock already covers demand. Check the request before ordering.",
+    "Tồn khả dụng đã đủ nhu cầu. Kiểm tra lại yêu cầu trước khi mua.",
+  ],
+  ALLOCATION_LIMIT: ["Allocation limit reached.", "Đã đạt giới hạn phân bổ."],
+  UNALLOCATED_DEMAND: ["Some demand remains open.", "Một phần nhu cầu chưa được phân bổ."],
+  PARTIAL_ALLOCATION: ["Demand cannot be filled by this plan.", "Phương án này chưa đáp ứng đủ nhu cầu."],
+  OFFER_INACTIVE: ["Inactive offer.", "Báo giá ngừng hiệu lực."],
+  SUPPLIER_INACTIVE: ["Inactive supplier.", "Nhà cung cấp đã ngừng hoạt động."],
+  SKU_INACTIVE_OR_STALE: ["SKU inactive or revised.", "SKU ngừng hoạt động hoặc đã thay đổi."],
+  OFFER_NOT_YET_VALID: ["Offer not yet valid.", "Báo giá chưa có hiệu lực."],
+  MOQ_EXCEEDS_DEMAND: ["Minimum exceeds demand.", "Số lượng tối thiểu vượt nhu cầu."],
+  OUT_OF_STOCK: ["Supplier out of stock.", "Nhà cung cấp hết hàng."],
   ALLOCATION_EXCEEDED: [
     "Allocated quantity exceeds remaining requested packs.",
     "Số lượng phân bổ vượt quá số hộp còn lại của yêu cầu mua.",
@@ -231,10 +331,7 @@ const reasons: Record<string, [string, string]> = {
     "Invoice total differs from the sum of reconciled lines.",
     "Tổng hóa đơn chênh lệch so với tổng các dòng đã đối soát.",
   ],
-  NO_PO_LINK: [
-    "Invoice has no linked purchase order.",
-    "Hóa đơn chưa được liên kết với đơn mua hàng.",
-  ],
+  NO_PO_LINK: ["Invoice has no linked purchase order.", "Hóa đơn chưa được liên kết với đơn mua hàng."],
   NO_ELIGIBLE_RECEIPT: [
     "No eligible posted goods receipt exists for this purchase order line.",
     "Chưa có phiếu nhập kho hợp lệ đã ghi sổ cho dòng đơn mua hàng này.",

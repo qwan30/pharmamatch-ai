@@ -158,12 +158,12 @@ func parseTool(name string, spec ToolSpec, actor string, arguments json.RawMessa
 
 func executeDomainTool(ctx context.Context, tx *db.TenantTx, name string, spec ToolSpec, actor string, arguments json.RawMessage, read ExecuteRead) (ToolReply, error) {
 	reply := ToolReply{AsOf: time.Now().UTC(), SourceRefs: []Source{}, Warnings: []string{}}
-	if _, isResearch := researchTools[name]; isResearch {
-		return executeResearchTool(ctx, tx, name, actor, arguments)
-	}
 	if name == "preview_purchase_draft" {
 		var in procurement.CopilotDraftInput
 		if err := command.Decode(arguments, &in); err != nil {
+			return reply, err
+		}
+		if err := validateWeeklyDraft(ctx, tx, actor, in); err != nil {
 			return reply, err
 		}
 		view, digest, err := procurement.PrepareCopilotDraft(ctx, tx, in)

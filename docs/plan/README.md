@@ -6,6 +6,16 @@
 
 ---
 
+## Current buyer workflow
+
+[Procurement intelligence, impact, weekly planning and local integration](28-procurement-intelligence.md) maps P2–P5 to the buyer workflow.
+
+[Admin AI traces](27-ai-observability.md) covers the job timeline, redacted evidence, usage and recovery.
+
+[Matching reliability and document extraction](26-p0-reliability.md) covers financial evidence, identity conflicts and review corrections.
+
+[Budgeted sourcing and reconciliation](25-buyer-sourcing.md) extends WP06–WP08 with verified quote evidence, request-level budget checks and a linked browser and API journey.
+
 ## 1. Document Precedence & Boundaries
 
 1. **Business Logic, APIs, Security & Invariants Authority:** [`docs/spec (5).md`](../spec%20(5).md) (M01-M10, X01, INV-01..INV-14, WP01-WP12, AT-01..AT-40, ADR-0001..ADR-0012).

@@ -51,7 +51,7 @@ TRACE = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 TEST_SECRET = "m" * 64
 
 
-def _sample_snapshot() -> dict[str, Any]:
+def sample_snapshot() -> dict[str, Any]:
     return {
         "tenantId": TENANT_ID,
         "activeSkuCount": 1,
@@ -126,7 +126,7 @@ def _sample_snapshot() -> dict[str, Any]:
     }
 
 
-def _sample_rows() -> list[dict[str, Any]]:
+def sample_rows() -> list[dict[str, Any]]:
     return [
         {
             "rowId": ROW1_ID,
@@ -217,7 +217,7 @@ class StubCoreForMatch:
                 "runId": RUN_ID,
                 "policyVersion": "policy-v1",
                 "calibratedAutoEnabled": False,
-                "rows": _sample_rows(),
+                "rows": sample_rows(),
             },
         )
 
@@ -320,7 +320,7 @@ class StubCoreForMatch:
         request_id: str,
         traceparent: str,
     ) -> dict[str, Any]:
-        return _sample_snapshot()
+        return sample_snapshot()
 
     def resolve_match_candidates(
         self,
@@ -330,11 +330,11 @@ class StubCoreForMatch:
         **kwargs: Any,
     ) -> dict[str, Any]:
         items = [
-            item for item in _sample_snapshot()["items"] if item["status"] == "ACTIVE"
+            item for item in sample_snapshot()["items"] if item["status"] == "ACTIVE"
         ]
         rows: list[dict[str, Any]] = []
         if row_offset is not None:
-            for row in _sample_rows()[row_offset : row_offset + 100]:
+            for row in sample_rows()[row_offset : row_offset + 100]:
                 exact = SKU1_ID if row["supplierSku"] == "SUP-0101" else None
                 rows.append(
                     {
@@ -412,10 +412,18 @@ class StubCoreForMatch:
         error_message: str,
         retryable: bool,
         retry_after_seconds: int | None,
+        observations: list[dict[str, object]] | None = None,
         request_id: str,
         traceparent: str,
     ) -> dict[str, Any]:
-        self.failures.append({"job_id": job_id, "error_code": error_code})
+        self.failures.append(
+            {
+                "job_id": job_id,
+                "error_code": error_code,
+                "error_message": error_message,
+                "observations": observations,
+            }
+        )
         return {"jobId": job_id, "state": "RETRY_WAIT"}
 
 
@@ -444,8 +452,8 @@ def test_at07_at08_at09_at10_at11_hybrid_matching_engine() -> None:
         tenant_id=TENANT_ID,
         policy_version="policy-v1",
         calibrated_auto_enabled=False,
-        rows=_sample_rows(),
-        snapshot=_sample_snapshot(),
+        rows=sample_rows(),
+        snapshot=sample_snapshot(),
         simulate_qdrant_outage=True,
     )
     assert report["retrievalDegraded"] is True
@@ -649,11 +657,11 @@ def test_hypothesis_unit_equivalence_and_inactive_sku_never_auto(
 
 
 def test_verified_and_explicit_empty_ranks_do_not_embed():
-    rows = _sample_rows()
+    rows = sample_rows()
     assert [
         row["rowId"]
         for row in rows
-        if verified_match(row, _sample_snapshot()["items"]) is None
+        if verified_match(row, sample_snapshot()["items"]) is None
     ] == [ROW3_ID]
     with patch(
         "pharmamatch.matching.engine._dense_tokens",
@@ -666,7 +674,7 @@ def test_verified_and_explicit_empty_ranks_do_not_embed():
             policy_version="policy-v1",
             calibrated_auto_enabled=False,
             rows=rows,
-            snapshot=_sample_snapshot(),
+            snapshot=sample_snapshot(),
             qdrant_dense_ranks={ROW3_ID: {}},
         )
     assert report["rows"][0]["decision"] == "AUTO_MATCHED"
@@ -688,8 +696,8 @@ def test_exact_and_hard_conflict_skip_retrieval_preparation():
             tenant_id=TENANT_ID,
             policy_version="policy-v1",
             calibrated_auto_enabled=False,
-            rows=_sample_rows()[:2],
-            snapshot=_sample_snapshot(),
+            rows=sample_rows()[:2],
+            snapshot=sample_snapshot(),
         )
     assert [row["decision"] for row in result["rows"]] == [
         "AUTO_MATCHED",

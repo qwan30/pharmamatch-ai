@@ -152,25 +152,26 @@ type DocumentExtractedView struct {
 }
 
 type ExtractionResultInput struct {
-	JobID                string            `json:"jobId"`
-	RunID                string            `json:"runId"`
-	WorkerID             string            `json:"workerId"`
-	FenceToken           int64             `json:"fenceToken"`
-	InputHash            string            `json:"inputHash"`
-	ExtractionMethod     string            `json:"extractionMethod"`
-	ExtractionStatus     string            `json:"extractionStatus"`
-	ConfidenceBps        int32             `json:"confidenceBps"`
-	ParserVersion        string            `json:"parserVersion"`
-	ModelVersion         string            `json:"modelVersion"`
-	PromptVersion        string            `json:"promptVersion"`
-	Header               ExtractedHeader   `json:"header"`
-	Pages                []ExtractedPage   `json:"pages"`
-	Rows                 []ExtractedRow    `json:"rows"`
-	EvidenceAnchors      []EvidenceAnchor  `json:"evidenceAnchors"`
-	Warnings             []string          `json:"warnings"`
-	PromptInjectionFlags []string          `json:"promptInjectionFlags"`
-	Issues               []ExtractionIssue `json:"issues"`
-	Retryable            bool              `json:"retryable"`
+	Observations         []jobs.StageObservation `json:"observations"`
+	JobID                string                  `json:"jobId"`
+	RunID                string                  `json:"runId"`
+	WorkerID             string                  `json:"workerId"`
+	FenceToken           int64                   `json:"fenceToken"`
+	InputHash            string                  `json:"inputHash"`
+	ExtractionMethod     string                  `json:"extractionMethod"`
+	ExtractionStatus     string                  `json:"extractionStatus"`
+	ConfidenceBps        int32                   `json:"confidenceBps"`
+	ParserVersion        string                  `json:"parserVersion"`
+	ModelVersion         string                  `json:"modelVersion"`
+	PromptVersion        string                  `json:"promptVersion"`
+	Header               ExtractedHeader         `json:"header"`
+	Pages                []ExtractedPage         `json:"pages"`
+	Rows                 []ExtractedRow          `json:"rows"`
+	EvidenceAnchors      []EvidenceAnchor        `json:"evidenceAnchors"`
+	Warnings             []string                `json:"warnings"`
+	PromptInjectionFlags []string                `json:"promptInjectionFlags"`
+	Issues               []ExtractionIssue       `json:"issues"`
+	Retryable            bool                    `json:"retryable"`
 }
 
 type ExtractionRecordedView struct {
@@ -635,6 +636,10 @@ func RecordExtractionResult(ctx context.Context, tx *db.TenantTx, docID, request
 	if fail := jobs.ValidateActiveLease(curJob.State, textVal(curJob.LeaseOwner), in.WorkerID, curJob.FenceToken, in.FenceToken, curJob.LeaseValid); fail != nil {
 		return ExtractionRecordedView{}, 0, nil, fail
 	}
+	metrics, bad := jobs.ObservationMetrics(curJob.Stage, in.Observations)
+	if bad != nil {
+		return ExtractionRecordedView{}, 0, nil, bad
+	}
 	if curJob.InputHash != in.InputHash {
 		return ExtractionRecordedView{}, 0, nil, command.Problem("INPUT_HASH_MISMATCH", 409)
 	}
@@ -674,6 +679,7 @@ func RecordExtractionResult(ctx context.Context, tx *db.TenantTx, docID, request
 			errCode = in.Issues[0].Code
 		}
 		failRec, _, sseEv, fail := jobs.Fail(ctx, tx, in.JobID, jobs.FailInput{
+			Observations: in.Observations,
 			WorkerID:     in.WorkerID,
 			FenceToken:   in.FenceToken,
 			ErrorCode:    errCode,
@@ -722,6 +728,10 @@ func RecordExtractionResult(ctx context.Context, tx *db.TenantTx, docID, request
 		}, docVersion, emitted, nil
 	}
 
+	fields, err := in.validateRows(doc.DeclaredType, textVal(doc.Sha256))
+	if err != nil {
+		return ExtractionRecordedView{}, 0, nil, command.Problem("INVALID", 422)
+	}
 	if err := tx.Queries().ClearCurrentDocumentRuns(ctx, docID); err != nil {
 		return ExtractionRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
@@ -808,18 +818,7 @@ func RecordExtractionResult(ctx context.Context, tx *db.TenantTx, docID, request
 		return ExtractionRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
 
-	for _, r := range in.Rows {
-		if strings.TrimSpace(r.SourceRowKey) == "" || r.Ordinal < 1 || !validProvenance(r.Provenance) {
-			return ExtractionRecordedView{}, 0, nil, command.Problem("INVALID", 422)
-		}
-		unitVnd, err := ParseOptionalVnd(r.UnitPriceVnd)
-		if err != nil {
-			return ExtractionRecordedView{}, 0, nil, command.Problem("INVALID", 422)
-		}
-		lineVnd, err := ParseOptionalVnd(r.LineTotalVnd)
-		if err != nil {
-			return ExtractionRecordedView{}, 0, nil, command.Problem("INVALID", 422)
-		}
+	for i, r := range in.Rows {
 		disp := "PENDING"
 		if len(r.Issues) > 0 || len(r.PromptInjectionFlags) > 0 {
 			disp = "NEEDS_REVIEW"
@@ -853,12 +852,12 @@ func RecordExtractionResult(ctx context.Context, tx *db.TenantTx, docID, request
 			PackRaw:              toPGText(r.PackRaw),
 			LotNumber:            toPGText(r.LotNumber),
 			ExpiryDate:           toPGText(r.ExpiryDate),
-			QtyPacks:             toPGInt4(r.QtyPacks),
+			QtyPacks:             fields[i].Qty,
 			OrderUnit:            toPGText(r.OrderUnit),
-			UnitPriceVnd:         unitVnd,
-			PriceBasis:           toPGText(r.PriceBasis),
+			UnitPriceVnd:         fields[i].Price,
+			PriceBasis:           fields[i].Basis,
 			TaxBps:               toPGInt4(r.TaxBps),
-			LineTotalVnd:         lineVnd,
+			LineTotalVnd:         fields[i].Total,
 			Notes:                toPGText(r.Notes),
 			Provenance:           r.Provenance,
 			ConfidenceBps:        r.ConfidenceBps,
@@ -910,6 +909,7 @@ func RecordExtractionResult(ctx context.Context, tx *db.TenantTx, docID, request
 	}
 	if err := tx.Queries().FinishJobAttempt(ctx, q.FinishJobAttemptParams{
 		Outcome:    "SUCCEEDED",
+		Metrics:    metrics,
 		JobID:      in.JobID,
 		FenceToken: in.FenceToken,
 	}); err != nil {

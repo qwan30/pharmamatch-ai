@@ -1,0 +1,12 @@
+# Synthetic local architecture comparison only. Apply with compose.yaml.
+services:
+  core:
+    environment:
+      PM_RESEARCH_COPILOT_ENABLED: "true"
+      MODEL_MODE: stub
+      CALIBRATED_AUTO_ENABLED: "false"
+  ai:
+    environment:
+      PM_RESEARCH_COPILOT_ENABLED: "true"
+      MODEL_MODE: stub
+      CALIBRATED_AUTO_ENABLED: "false"

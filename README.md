@@ -2,6 +2,18 @@
 
 Production-oriented B2B pharmaceutical document intelligence, hybrid product entity resolution, and auditable procurement platform.
 
+## Verify a document before sourcing
+
+Open **Documents** to check the extracted price, quantity, source and matching decision. The [reliability plan](docs/plan/26-p0-reliability.md) lists the hold conditions. For a row with a conflicting total, claim its task in **Review**, compare the original line with the recorded values and correct only what the source supports. Record the reason and keep rematching enabled. A new revision retains the original evidence. Unclear price basis, unsupported summaries or ambiguous column layouts require a corrected source. A zero price stays on hold without a free-sample policy.
+
+## Source a request within a spending limit
+
+In **Documents**, review a synthetic supplier quote and choose **Create offers**. Specify freight per selected row and verify the tax rate in basis points for rows missing tax. Enter zero only where confirmed. A blank value means unknown.
+
+In **Purchase requests**, open a request, choose **Within budget · verified quotes** and enter a limit in VND. The [buyer workflow](docs/plan/25-buyer-sourcing.md) compares delivered costs for the exact pack, shows available warehouse stock and flags remaining demand. Review the source rows before creating drafts. If evidence changes, recalculate. The limit covers this decision only. The approval, simulated dispatch, receiving and invoice steps remain separate.
+
+Run `make test-integration` for sourcing and `make test-e2e` for the buyer journey. On Windows, if the host reserves port 55431, set `$env:PM_POSTGRES_PORT = '35431'` in PowerShell before starting and testing the stack. The default port is unchanged.
+
 ## Watch the demos
 
 | [▶ Product showcase · 1:12](docs/media/product-showcase.mp4?raw=true) | [▶ Narrated walkthrough · 5:03](docs/media/product-walkthrough.mp4?raw=true) |
@@ -191,3 +203,7 @@ make down
 - **ADRs (`0001..0012`):** [0001 Boundaries](docs/adr/0001-service-boundaries.md), [0002 Dependencies](docs/adr/0002-dependency-matrix.md), [0003 Outbox/Jobs](docs/adr/0003-durable-jobs-and-outbox.md), [0004 Catalog](docs/adr/0004-catalog-identity.md), [0005 Copilot](docs/adr/0005-copilot-bounded-tool-execution.md), [0006 Extraction/Budgets](docs/adr/0006-document-extraction-and-budgets.md), [0007 Hybrid Matching](docs/adr/0007-hybrid-matching-and-identity-gates.md), [0008 HITL Review](docs/adr/0008-hitl-review-and-zero-override.md), [0009 Tenant AuthZ](docs/adr/0009-tenant-authorization.md), [0010 Procurement/SoD](docs/adr/0010-procurement-approvals-and-dispatch.md), [0011 Receiving/3-Way](docs/adr/0011-receiving-inventory-and-reconciliation.md), [0012 VND/Simulation](docs/adr/0012-money-and-simulation.md).
 - **Operational Runbooks (`01..07`):** [01 Worker Crash](docs/runbooks/01-worker-crash-restart.md), [02 Provider Outage](docs/runbooks/02-provider-outage-rate-limit.md), [03 Index Corrupt](docs/runbooks/03-index-stale-corrupt.md), [04 DB/Redis Outage](docs/runbooks/04-db-redis-outage.md), [05 Unsafe Match](docs/runbooks/05-suspected-incorrect-auto-match.md), [06 Data Exposure](docs/runbooks/06-suspected-data-exposure.md), [07 Backup/Restore](docs/runbooks/07-backup-restore.md).
 - **Open External Release Gates:** `preflight.py --strict-release` intentionally blocks release until `AT-38` completes outside the local stub sandbox (`>= 100` independently authored matching cases, `>= 30` independently audited documents, frozen `datasets/manifests/frozen-test.sha256`, `evaluation/configs/release.yaml`, `MODEL_MODE=real` evaluation), along with external Langfuse trace ingestion (populating the 5 live-traffic Grafana panels), manual assistive-technology WCAG 2.2 AA review, hosted GitHub Actions CI verdict on a pushed SHA, and separately authorized GCP/GKE deployment.
+
+## AI processing traces
+
+Open **Processing jobs** at `/operations/jobs` as an Admin or Auditor. Choose a document, job or request ID and submit its exact value. If an audited request ID belongs to multiple records, switch to the document or job ID. Expand a row to see confidence, source counts, candidate scores and blocking gates. Admins can open a dead-letter job and confirm a retry with a reason. See the [trace plan](docs/plan/27-ai-observability.md).

@@ -15,7 +15,6 @@ import (
 )
 
 var (
-	mfrCodeRe          = regexp.MustCompile(`(?i)\b(SYN-MFR-[A-Z0-9-]+|MFR-[A-Z0-9-]+)\b`)
 	releaseExtendedRe  = regexp.MustCompile(`(?i)phóng\s+thích\s+kéo\s+dài|giải\s+phóng\s+kéo\s+dài|phong\s+thich\s+keo\s+dai|giai\s+phong\s+keo\s+dai|\b(?:extended|xr|sr|er)\b`)
 	releaseDelayedRe   = regexp.MustCompile(`(?i)\b(?:delayed|dr)\b`)
 	releaseImmediateRe = regexp.MustCompile(`(?i)\b(?:immediate|ir)\b`)
@@ -109,16 +108,75 @@ func inferFromRawName(rawName, field string) string {
 }
 
 func hasCriticalRowIssue(issues, promptInjectionFlags []string) bool {
-	if len(promptInjectionFlags) > 0 {
-		return true
+	return len(issues) > 0 || len(promptInjectionFlags) > 0
+}
+
+func reconcile(raw, structured string) (string, bool) {
+	if !identity.Known(structured) {
+		return raw, false
 	}
-	for _, code := range issues {
-		switch code {
-		case "EVIDENCE_MISSING", "OCR_LOW_QUALITY", "PROMPT_INJECTION_DETECTED", "UNSUPPORTED_FORMULA":
-			return true
+	value := identity.Canonical(structured)
+	return value, raw != "" && raw != value
+}
+
+func (row SQLRowIdentity) observations(ingredientCodes map[string]string) ObservedIdentity {
+	text := normalizeRowText(row.RawName)
+	dosageForm := row.DosageForm
+	formConflict := false
+	remaining := text
+	for _, entry := range dosageFormPatterns {
+		if entry.pattern.MatchString(remaining) {
+			var conflict bool
+			dosageForm, conflict = reconcile(entry.form, dosageForm)
+			formConflict = formConflict || conflict
+			remaining = entry.pattern.ReplaceAllString(remaining, " ")
 		}
 	}
-	return false
+	route, routeConflict := observedRoute(row.RawName, row.Route)
+	releaseType, releaseConflict := reconcile(inferFromRawName(row.RawName, "releaseType"), row.ReleaseType)
+	mfr := row.Manufacturer
+	mfrConflict := false
+	for _, code := range mfrCodeRe.FindAllString(text, -1) {
+		var conflict bool
+		mfr, conflict = reconcile(identity.Canonical(code), mfr)
+		mfrConflict = mfrConflict || conflict
+	}
+	packOrder, packBase, packCount, packConflict := extractObservedPack(row.PackRaw, row.RawName)
+	if identity.Canonical(row.OrderUnit) != "PACK" {
+		var orderConflict bool
+		packOrder, orderConflict = reconcile(packOrder, row.OrderUnit)
+		packConflict = packConflict || orderConflict
+	}
+
+	rawBrand := observedBrand(text)
+	brandVal := strings.TrimSpace(row.Brand)
+	if brandVal == "" {
+		brandVal = rawBrand
+	}
+
+	hasCritical := hasCriticalRowIssue(row.Issues, row.PromptInjectionFlags)
+
+	components, componentConflict := observedComponents(row, ingredientCodes)
+	return ObservedIdentity{
+		RawBrand:                     rawBrand,
+		FormEvidenceConflict:         formConflict,
+		ManufacturerEvidenceConflict: mfrConflict,
+		ComponentEvidenceConflict:    componentConflict,
+		PackEvidenceConflict:         packConflict,
+		ReleaseEvidenceConflict:      releaseConflict,
+		Brand:                        brandVal,
+		Components:                   components,
+		DosageForm:                   dosageForm,
+		Route:                        route,
+		RouteEvidenceConflict:        routeConflict,
+		ReleaseType:                  releaseType,
+		ManufacturerCode:             mfr,
+		PackOrderUnit:                packOrder,
+		PackBaseUnit:                 packBase,
+		PackBaseUnitsPerOrderPack:    packCount,
+		EvidenceSupported:            len(row.EvidenceIds) > 0,
+		HasCriticalIssue:             hasCritical,
+	}
 }
 
 // VerifyRowAgainstSKUFromSQL independently evaluates all 11 deterministic gates (G01-G11)
@@ -197,53 +255,12 @@ func VerifyRowAgainstSKUFromSQL(ctx context.Context, tx *db.TenantTx, row SQLRow
 		}
 	}
 
-	dosageForm := strings.TrimSpace(row.DosageForm)
-	if !identity.Known(dosageForm) {
-		dosageForm = inferFromRawName(row.RawName, "dosageForm")
-	}
-	route, routeConflict := observedRoute(row.RawName, row.Route)
-	releaseType := identity.Canonical(row.ReleaseType)
-	rawReleaseType := inferFromRawName(row.RawName, "releaseType")
-	releaseConflict := identity.Known(releaseType) && rawReleaseType != "" && rawReleaseType != releaseType
-	if !identity.Known(releaseType) {
-		releaseType = rawReleaseType
-	}
-	mfr := strings.TrimSpace(row.Manufacturer)
-	if !identity.Known(mfr) {
-		mfr = inferFromRawName(row.RawName, "manufacturer")
-	}
-	packOrder, packBase, packCount, packConflict := extractObservedPack(row.PackRaw, row.RawName)
-
-	brandVal := strings.TrimSpace(row.Brand)
-	if brandVal == "" {
-		brandVal = observedBrand(row.RawName)
-	}
-
-	hasCritical := hasCriticalRowIssue(row.Issues, row.PromptInjectionFlags)
-
-	components, componentConflict := observedComponents(row, ingredientCodes)
-	obs := ObservedIdentity{
-		ComponentEvidenceConflict: componentConflict,
-		PackEvidenceConflict:      packConflict,
-		ReleaseEvidenceConflict:   releaseConflict,
-		IdentifierKind:            idKind,
-		IdentifierValue:           idVal,
-		IdentifierVerified:        idMatches,
-		IdentifierMatchesSku:      idMatches,
-		IdentifierConflict:        idConflict,
-		Brand:                     brandVal,
-		Components:                components,
-		DosageForm:                dosageForm,
-		Route:                     route,
-		RouteEvidenceConflict:     routeConflict,
-		ReleaseType:               releaseType,
-		ManufacturerCode:          mfr,
-		PackOrderUnit:             packOrder,
-		PackBaseUnit:              packBase,
-		PackBaseUnitsPerOrderPack: packCount,
-		EvidenceSupported:         len(row.EvidenceIds) > 0,
-		HasCriticalIssue:          hasCritical,
-	}
+	obs := row.observations(ingredientCodes)
+	obs.IdentifierKind = idKind
+	obs.IdentifierValue = idVal
+	obs.IdentifierVerified = idMatches
+	obs.IdentifierMatchesSku = idMatches
+	obs.IdentifierConflict = idConflict
 	cand := CandidateIdentity{
 		SkuCode:                   sku.SkuCode,
 		Status:                    sku.Status,

@@ -88,12 +88,13 @@ type JobCompletion struct {
 	CompletedAt string `json:"completedAt"`
 }
 type JobFailInput struct {
-	WorkerId          string `json:"workerId"`
-	FenceToken        int64  `json:"fenceToken"`
-	ErrorCode         string `json:"errorCode"`
-	ErrorMessage      string `json:"errorMessage"`
-	Retryable         bool   `json:"retryable"`
-	RetryAfterSeconds *int64 `json:"retryAfterSeconds,omitempty"`
+	WorkerId          string             `json:"workerId"`
+	FenceToken        int64              `json:"fenceToken"`
+	ErrorCode         string             `json:"errorCode"`
+	ErrorMessage      string             `json:"errorMessage"`
+	Retryable         bool               `json:"retryable"`
+	RetryAfterSeconds *int64             `json:"retryAfterSeconds,omitempty"`
+	Observations      []StageObservation `json:"observations,omitempty"`
 }
 type JobFailureRecorded struct {
 	JobId      string  `json:"jobId"`
@@ -224,25 +225,26 @@ type AiUsageEvent struct {
 	CreatedAt             string  `json:"createdAt"`
 }
 type DocumentExtractionResultInput struct {
-	JobId                string            `json:"jobId"`
-	RunId                string            `json:"runId"`
-	WorkerId             string            `json:"workerId"`
-	FenceToken           int64             `json:"fenceToken"`
-	InputHash            string            `json:"inputHash"`
-	ExtractionMethod     string            `json:"extractionMethod"`
-	ExtractionStatus     string            `json:"extractionStatus"`
-	ConfidenceBps        int64             `json:"confidenceBps"`
-	ParserVersion        string            `json:"parserVersion"`
-	ModelVersion         string            `json:"modelVersion"`
-	PromptVersion        string            `json:"promptVersion"`
-	Header               ExtractedHeader   `json:"header"`
-	Pages                []ExtractedPage   `json:"pages"`
-	Rows                 []ExtractedRow    `json:"rows"`
-	EvidenceAnchors      []EvidenceAnchor  `json:"evidenceAnchors"`
-	Warnings             []string          `json:"warnings"`
-	PromptInjectionFlags []string          `json:"promptInjectionFlags"`
-	Issues               []ExtractionIssue `json:"issues"`
-	Retryable            bool              `json:"retryable"`
+	JobId                string             `json:"jobId"`
+	RunId                string             `json:"runId"`
+	WorkerId             string             `json:"workerId"`
+	FenceToken           int64              `json:"fenceToken"`
+	InputHash            string             `json:"inputHash"`
+	ExtractionMethod     string             `json:"extractionMethod"`
+	ExtractionStatus     string             `json:"extractionStatus"`
+	ConfidenceBps        int64              `json:"confidenceBps"`
+	ParserVersion        string             `json:"parserVersion"`
+	ModelVersion         string             `json:"modelVersion"`
+	PromptVersion        string             `json:"promptVersion"`
+	Header               ExtractedHeader    `json:"header"`
+	Pages                []ExtractedPage    `json:"pages"`
+	Rows                 []ExtractedRow     `json:"rows"`
+	EvidenceAnchors      []EvidenceAnchor   `json:"evidenceAnchors"`
+	Warnings             []string           `json:"warnings"`
+	PromptInjectionFlags []string           `json:"promptInjectionFlags"`
+	Issues               []ExtractionIssue  `json:"issues"`
+	Retryable            bool               `json:"retryable"`
+	Observations         []StageObservation `json:"observations,omitempty"`
 }
 type DocumentExtractionRecorded struct {
 	DocumentId     string `json:"documentId"`
@@ -357,16 +359,17 @@ type MatchSummary struct {
 	RetrievalDegraded     bool  `json:"retrievalDegraded"`
 }
 type DocumentMatchResultInput struct {
-	JobId             string           `json:"jobId"`
-	RunId             string           `json:"runId"`
-	WorkerId          string           `json:"workerId"`
-	FenceToken        int64            `json:"fenceToken"`
-	InputHash         string           `json:"inputHash"`
-	PolicyVersion     string           `json:"policyVersion"`
-	IndexGeneration   *string          `json:"indexGeneration"`
-	RetrievalDegraded bool             `json:"retrievalDegraded"`
-	ModelVersion      string           `json:"modelVersion"`
-	Rows              []RowMatchResult `json:"rows"`
+	JobId             string             `json:"jobId"`
+	RunId             string             `json:"runId"`
+	WorkerId          string             `json:"workerId"`
+	FenceToken        int64              `json:"fenceToken"`
+	InputHash         string             `json:"inputHash"`
+	PolicyVersion     string             `json:"policyVersion"`
+	IndexGeneration   *string            `json:"indexGeneration"`
+	RetrievalDegraded bool               `json:"retrievalDegraded"`
+	ModelVersion      string             `json:"modelVersion"`
+	Rows              []RowMatchResult   `json:"rows"`
+	Observations      []StageObservation `json:"observations,omitempty"`
 }
 type DocumentMatchRecorded struct {
 	DocumentId     string       `json:"documentId"`
@@ -571,6 +574,12 @@ type DecisionPacket struct {
 	Truncated            bool                   `json:"truncated"`
 	InventoryRevision    *string                `json:"inventoryRevision,omitempty"`
 	ScopeSnapshotHash    *string                `json:"scopeSnapshotHash,omitempty"`
+}
+type StageObservation struct {
+	Stage      string `json:"stage"`
+	Status     string `json:"status"`
+	DurationMs int64  `json:"durationMs"`
+	Calls      int64  `json:"calls"`
 }
 type Client struct {
 	Base string

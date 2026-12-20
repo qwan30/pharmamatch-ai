@@ -18,6 +18,7 @@ from pharmamatch.matching.engine import (
 )
 from pharmamatch.providers.config import AIRuntimeConfig
 from pharmamatch.providers.retrieval_client import RetrievalProviderError, embed_texts
+from pharmamatch.stage_timings import measure
 
 PAGE_SIZE = 100
 MAX_CANDIDATES = 50
@@ -51,10 +52,11 @@ def query_qdrant_ranks(
             if cfg.missing_requirements("match"):
                 return {}, True
             ordered_keys = list(texts.keys())
-            embedded = embed_texts(
-                cfg=cfg, texts=[texts[k] for k in ordered_keys], batch_size=32
-            )
-            dense_vectors = dict(zip(ordered_keys, embedded, strict=True))
+            with measure("EMBEDDING"):
+                embedded = embed_texts(
+                    cfg=cfg, texts=[texts[k] for k in ordered_keys], batch_size=32
+                )
+                dense_vectors = dict(zip(ordered_keys, embedded, strict=True))
         extra: dict[str, Any] = (
             {"dense_vectors": dense_vectors} if dense_vectors is not None else {}
         )
@@ -123,25 +125,29 @@ def retrieve_match_rows(
     degraded = False
     generation = None
     for offset in range(0, len(rows), PAGE_SIZE):
-        page = rows[offset : offset + PAGE_SIZE]
-        response = lookup.resolve(row_offset=offset)
-        if [row["rowId"] for row in response["rows"]] != [row["rowId"] for row in page]:
-            raise ValueError("Core returned an inconsistent match row page")
-        current_gen = response["activeGenerationId"]
-        collection_name = response["collectionName"]
-        generation = current_gen if offset == 0 else generation
-        changed = generation != current_gen
-        resolved, page_degraded = _retrieve_page(
-            lookup,
-            page,
-            response,
-            tenant_id,
-            current_gen,
-            collection_name,
-            simulate_outage or changed,
-        )
-        all_results.update(resolved)
-        degraded = degraded or page_degraded or changed
+        with measure("RETRIEVAL") as retrieval:
+            page = rows[offset : offset + PAGE_SIZE]
+            response = lookup.resolve(row_offset=offset)
+            if [row["rowId"] for row in response["rows"]] != [
+                row["rowId"] for row in page
+            ]:
+                raise ValueError("Core returned an inconsistent match row page")
+            current_gen = response["activeGenerationId"]
+            collection_name = response["collectionName"]
+            generation = current_gen if offset == 0 else generation
+            changed = generation != current_gen
+            resolved, page_degraded = _retrieve_page(
+                lookup,
+                page,
+                response,
+                tenant_id,
+                current_gen,
+                collection_name,
+                simulate_outage or changed,
+            )
+            all_results.update(resolved)
+            degraded = degraded or page_degraded or changed
+            retrieval.degraded = degraded
     return all_results, degraded, generation
 
 

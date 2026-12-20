@@ -6,7 +6,7 @@ services:
       POSTGRES_DB: pharmamatch
       POSTGRES_PASSWORD: ${PM_DB_PASSWORD:?}
     volumes: [pgdata:/var/lib/postgresql/data]
-    ports: ["127.0.0.1:55431:5432"]
+    ports: ["127.0.0.1:${PM_POSTGRES_PORT:-55431}:5432"]
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres", "-d", "pharmamatch"]
       interval: 3s

@@ -16,9 +16,11 @@ from pharmamatch.matching.gates import (
 )
 from pharmamatch.matching.observations import component_evidence
 from pharmamatch.parsers.money_and_fields import (
+    DOSAGE_FORM_PATTERNS,
+    INGREDIENT_NAME_RE,
+    MANUFACTURER_CODE_RE,
+    normalize_text,
     observed_brand,
-    observed_dosage_form,
-    observed_manufacturer_code,
     observed_pack,
     observed_release_type,
     observed_route,
@@ -29,6 +31,7 @@ from pharmamatch.providers.retrieval_client import (
     embed_texts,
     rerank_documents,
 )
+from pharmamatch.stage_timings import measure
 
 MATCH_MODEL_VERSION = "stub-hybrid-bge-m3-reranker-v1"
 DENSE_DIM = 128
@@ -183,6 +186,30 @@ def _score_targets(q: str, item: dict[str, Any], ratios: dict[str, float]) -> fl
     return best
 
 
+def _reconcile(raw: str, structured: Any) -> tuple[str, bool]:
+    value = str(structured or "").strip().upper()
+    if value in {"", "UNKNOWN", "NOT_APPLICABLE"}:
+        return raw, False
+    return value, bool(raw and raw.upper() != value)
+
+
+def _evidence_blocked(row: dict[str, Any]) -> bool:
+    return bool(
+        row.get("issues")
+        or row.get("promptInjectionFlags")
+        or not _as_str_list(row.get("evidenceIds"))
+    )
+
+
+def _raw_forms(text: str) -> set[str]:
+    forms: set[str] = set()
+    for pattern, form in DOSAGE_FORM_PATTERNS:
+        if pattern.search(text):
+            forms.add(form)
+            text = pattern.sub(" ", text)
+    return forms
+
+
 def build_observed_for_candidate(
     row: dict[str, Any],
     candidate: dict[str, Any],
@@ -208,22 +235,14 @@ def build_observed_for_candidate(
     pack_order, pack_base, pack_count, pack_conflict = observed_pack(
         str(row.get("rawName") or ""), str(row.get("packRaw") or "")
     )
-    brand_val = str(row.get("brand") or "").strip()
-    if not brand_val and row.get("rawName"):
-        brand_val = observed_brand(str(row["rawName"]))
+    order_unit = str(row.get("orderUnit") or "").strip().upper()
+    if order_unit != "PACK":
+        pack_order, unit_conflict = _reconcile(pack_order, order_unit)
+        pack_conflict |= unit_conflict
+    raw_name = normalize_text(str(row.get("rawName") or "")) or ""
+    raw_brand = observed_brand(raw_name)
+    brand_val = str(row.get("brand") or "").strip() or raw_brand
 
-    evidence_ids = _as_str_list(row.get("evidenceIds"))
-    row_issues = _as_str_list(row.get("issues"))
-    has_critical = any(
-        code
-        in {
-            "EVIDENCE_MISSING",
-            "OCR_LOW_QUALITY",
-            "PROMPT_INJECTION_DETECTED",
-            "UNSUPPORTED_FORMULA",
-        }
-        for code in row_issues
-    )
     ingredient_codes = {
         normalize_identity_text(name): str(component["ingredientCode"])
         for component in _as_dict_list(candidate.get("components"))
@@ -231,21 +250,19 @@ def build_observed_for_candidate(
         for name in _as_str_list(component.get("ingredientNames"))
     }
     components, component_conflict = component_evidence(row, ingredient_codes)
-    raw_name = str(row.get("rawName") or "")
-    dosage_form = str(row.get("dosageForm") or "").strip()
-    if not dosage_form or dosage_form.upper() in {"UNKNOWN", "NOT_APPLICABLE"}:
-        dosage_form = observed_dosage_form(raw_name)
+    forms = _raw_forms(raw_name)
+    manufacturers = {m[1].upper() for m in MANUFACTURER_CODE_RE.finditer(raw_name)}
+    dosage_form, form_conflict = _reconcile(
+        next(iter(forms)) if len(forms) == 1 else "", row.get("dosageForm")
+    )
     route, route_conflict = observed_route(raw_name, str(row.get("route") or ""))
-    manufacturer_code = str(row.get("manufacturer") or "").strip()
-    if not manufacturer_code or manufacturer_code.upper() in {
-        "UNKNOWN",
-        "NOT_APPLICABLE",
-    }:
-        manufacturer_code = observed_manufacturer_code(raw_name)
-    raw_release = observed_release_type(raw_name)
-    extracted_release = str(row.get("releaseType") or "").strip().upper()
-    if extracted_release in {"UNKNOWN", "NOT_APPLICABLE"}:
-        extracted_release = ""
+    manufacturer_code, manufacturer_conflict = _reconcile(
+        next(iter(manufacturers)) if len(manufacturers) == 1 else "",
+        row.get("manufacturer"),
+    )
+    release, release_conflict = _reconcile(
+        observed_release_type(raw_name), row.get("releaseType")
+    )
     return {
         "identifierKind": id_kind,
         "identifierValue": id_val,
@@ -253,23 +270,27 @@ def build_observed_for_candidate(
         "identifierMatchesSku": id_matches,
         "identifierConflict": identifier_conflict,
         "brand": brand_val,
+        "rawBrand": raw_brand,
+        "brandWithoutIngredient": INGREDIENT_NAME_RE.sub(
+            "", MANUFACTURER_CODE_RE.sub("", raw_brand)
+        ).strip(),
         "genericOnly": bool(row.get("genericOnly", False)),
         "components": components,
         "componentEvidenceConflict": component_conflict,
         "dosageForm": dosage_form,
+        "formEvidenceConflict": form_conflict or len(forms) > 1,
         "route": route,
         "routeEvidenceConflict": route_conflict,
-        "releaseType": extracted_release or raw_release,
-        "releaseEvidenceConflict": bool(
-            raw_release and extracted_release and raw_release != extracted_release
-        ),
+        "releaseType": release,
+        "releaseEvidenceConflict": release_conflict,
         "manufacturerCode": manufacturer_code,
+        "manufacturerEvidenceConflict": manufacturer_conflict or len(manufacturers) > 1,
         "packOrderUnit": pack_order,
         "packEvidenceConflict": pack_conflict,
         "packBaseUnit": pack_base,
         "packBaseUnitsPerOrderPack": pack_count,
-        "evidenceSupported": len(evidence_ids) > 0,
-        "hasCriticalIssue": has_critical or bool(row.get("promptInjectionFlags")),
+        "evidenceSupported": bool(_as_str_list(row.get("evidenceIds"))),
+        "hasCriticalIssue": bool(row.get("issues") or row.get("promptInjectionFlags")),
     }
 
 
@@ -343,7 +364,11 @@ def evaluate_verified_candidate(
         "mappingVerified": True,
     }
     gate_eval = evaluate_gates_from_dict(obs, candidate)
-    if gate_eval["eligibleForAuto"] or gate_eval["hasConflict"]:
+    if (
+        gate_eval["eligibleForAuto"]
+        or gate_eval["hasConflict"]
+        or gate_eval["G11"] == "UNKNOWN"
+    ):
         return item, gate_eval
     return None
 
@@ -548,6 +573,7 @@ def match_document_rows(
 
     for row in rows:
         row_id = str(row["rowId"])
+        issues = _as_str_list(row.get("issues"))
         row_rev_id = str(row["rowRevisionId"])
         source_key = str(row["sourceRowKey"])
         retrieved = retrieved_rows[row_id] if retrieved_rows is not None else None
@@ -586,21 +612,25 @@ def match_document_rows(
                     }
                 )
                 continue
-            if gate_eval["hasConflict"]:
-                conflict_count += 1
+            if gate_eval["hasConflict"] or gate_eval["G11"] == "UNKNOWN":
+                conflict = bool(gate_eval["hasConflict"])
+                conflict_count += int(conflict)
+                review_count += int(not conflict)
                 row_results.append(
                     {
                         "rowId": row_id,
                         "rowRevisionId": row_rev_id,
                         "sourceRowKey": source_key,
-                        "decision": "REJECTED_CONFLICT",
-                        "decisionReason": "HARD_GATE_CONFLICT",
+                        "decision": "REJECTED_CONFLICT" if conflict else "NEEDS_REVIEW",
+                        "decisionReason": "HARD_GATE_CONFLICT"
+                        if conflict
+                        else "INSUFFICIENT_EVIDENCE",
                         "selectedSkuId": None,
                         "selectedSkuRevisionId": None,
                         "calibratedPBps": None,
                         "usedExactFastPath": True,
                         "usedSemanticRetrieval": False,
-                        "reasonCodes": cand["rejectionReasons"],
+                        "reasonCodes": cand["rejectionReasons"] + issues,
                         "candidates": [cand],
                     }
                 )
@@ -675,13 +705,15 @@ def match_document_rows(
         if is_real and not retrieval_degraded and ordered_indices:
             rerank_subset = ordered_indices[:20]
             try:
-                rerank_docs = [sku_search_text(items[idx]) for idx in rerank_subset]
-                rerank_map = rerank_documents(
-                    cfg=runtime_cfg, query=query_text, documents=rerank_docs
-                )
-                for pos, idx in enumerate(rerank_subset):
-                    if pos in rerank_map:
-                        rerank_scores_by_idx[idx] = rerank_map[pos]
+                with measure("RERANKING") as rerank:
+                    rerank_docs = [sku_search_text(items[idx]) for idx in rerank_subset]
+                    rerank_map = rerank_documents(
+                        cfg=runtime_cfg, query=query_text, documents=rerank_docs
+                    )
+                    for pos, idx in enumerate(rerank_subset):
+                        if pos in rerank_map:
+                            rerank_scores_by_idx[idx] = rerank_map[pos]
+                    rerank.degraded |= len(rerank_scores_by_idx) < len(rerank_subset)
             except (RetrievalProviderError, ValueError):
                 retrieval_degraded = True
 
@@ -741,39 +773,30 @@ def match_document_rows(
         top_cands = [t[3] for t in scored_candidates[:20]]
 
         if not scored_candidates:
+            reason_codes: list[str] = []
             if retrieved is not None and retrieved.exact_conflict:
+                reason_codes.append("G01_CONFLICT")
+            if retrieval_degraded:
+                reason_codes.append("INDEX_UNAVAILABLE")
+            if _evidence_blocked(row):
+                reason_codes.extend(["INSUFFICIENT_EVIDENCE", "G11_UNKNOWN", *issues])
+            if "G01_CONFLICT" in reason_codes:
                 conflict_count += 1
-                reason_codes = ["G01_CONFLICT"]
-                if retrieval_degraded:
-                    reason_codes.append("INDEX_UNAVAILABLE")
-                row_results.append(
-                    {
-                        "rowId": row_id,
-                        "rowRevisionId": row_rev_id,
-                        "sourceRowKey": source_key,
-                        "decision": "REJECTED_CONFLICT",
-                        "decisionReason": "HARD_GATE_CONFLICT",
-                        "selectedSkuId": None,
-                        "selectedSkuRevisionId": None,
-                        "calibratedPBps": None,
-                        "usedExactFastPath": False,
-                        "usedSemanticRetrieval": not retrieval_degraded,
-                        "reasonCodes": reason_codes,
-                        "candidates": [],
-                    }
-                )
-                continue
-            unmatched_count += 1
-            reason_codes = (
-                ["INDEX_UNAVAILABLE"] if retrieval_degraded else ["NO_CANDIDATES"]
-            )
+                decision, reason = "REJECTED_CONFLICT", "HARD_GATE_CONFLICT"
+            elif reason_codes:
+                review_count += 1
+                decision, reason = "NEEDS_REVIEW", reason_codes[0]
+            else:
+                unmatched_count += 1
+                decision, reason = "UNMATCHED", "NO_CANDIDATES"
+                reason_codes.append(reason)
             row_results.append(
                 {
                     "rowId": row_id,
                     "rowRevisionId": row_rev_id,
                     "sourceRowKey": source_key,
-                    "decision": "UNMATCHED",
-                    "decisionReason": reason_codes[0],
+                    "decision": decision,
+                    "decisionReason": reason,
                     "selectedSkuId": None,
                     "selectedSkuRevisionId": None,
                     "calibratedPBps": None,
@@ -787,7 +810,7 @@ def match_document_rows(
 
         top_cand = scored_candidates[0][3]
         top_eval = scored_candidates[0][4]
-        reasons: list[str] = list(top_cand["rejectionReasons"])
+        reasons: list[str] = list(top_cand["rejectionReasons"]) + issues
         if retrieval_degraded and "INDEX_UNAVAILABLE" not in reasons:
             reasons.append("INDEX_UNAVAILABLE")
 

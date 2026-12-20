@@ -54,8 +54,8 @@ async function serve(req: NextRequest, input?: Action) {
     if (input.action === "select" || input.action === "organization.create") {
       const choice =
         input.action === "select" ? input.payload : await createOrganization(cfg, session, input.payload, key)
-      const changed = await selectOrg(cfg, session, choice, key)
-      const response = json({ result: { id: changed.tenant } })
+      const { portal, ...changed } = await selectOrg(cfg, session, choice, key)
+      const response = json({ result: { id: changed.tenant, portal } })
       return persist(req, response, cfg, { ...changed, busy: false })
     }
     check(input.action === "settings.warehouse", "FORBIDDEN", 403)

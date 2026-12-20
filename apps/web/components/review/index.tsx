@@ -16,6 +16,7 @@ import { useApp } from "@/lib/app"
 import { formatVnd } from "@/lib/design/money"
 import { Badge, Button, Empty, Modal, PageHeader, Search, Status, Tabs } from "@/components/ui"
 import { Results, useList, useResource, useSave } from "@/components/catalog/api"
+import { DeliveryReviews } from "../documents/portal"
 import { reason } from "@/components/catalog/reasons"
 import { Back, Confirm, Grid } from "@/components/catalog/shared"
 import "../catalog/catalog.css"
@@ -69,7 +70,7 @@ export default function Review() {
 }
 
 function ReviewQueue() {
-  const { t, date } = useApp()
+  const { t, date, w } = useApp()
   const params = useSearchParams()
   const initialDoc = params?.get("documentId") ?? ""
   const [status, setStatus] = useState("")
@@ -102,6 +103,7 @@ function ReviewQueue() {
         )}
       />
 
+      {!documentId && w.permissions?.includes("review.decide") && <DeliveryReviews />}
       <Tabs
         value={status}
         onChange={setStatus}
@@ -383,6 +385,19 @@ function ReviewTaskView({ id }: { id: string }) {
                   </div>
                 </dl>
 
+                {row.lineTotalVnd != null && (
+                  <p className="numeric">
+                    {t("Source line total", "Thành tiền trên chứng từ")} · {formatVnd(row.lineTotalVnd, locale)}
+                  </p>
+                )}
+                {row.issues.length > 0 && (
+                  <div className="notice warning stack" role="status" data-testid="row-hold">
+                    <strong>{t("Resolve before matching", "Cần xử lý trước khi đối khớp")}</strong>
+                    {[...new Set(row.issues)].map((code) => (
+                      <div key={code}>{reason(code, t) ?? code}</div>
+                    ))}
+                  </div>
+                )}
                 <h4>{t("Evidence anchors", "Neo bằng chứng")}</h4>
                 {detail.evidenceAnchors.length ? (
                   detail.evidenceAnchors.map((anchor) => (
@@ -461,6 +476,8 @@ function ReviewTaskView({ id }: { id: string }) {
                         packRaw: str("packRaw") || null,
                         qtyPacks: qtyRaw ? Number(qtyRaw) : null,
                         unitPriceVnd: str("unitPriceVnd") || null,
+                        priceBasis: str("unitPriceVnd") ? (row.priceBasis ?? "NET") : null,
+                        evidenceIds: row.evidenceIds,
                         reason: str("reason"),
                         triggerRematch: fd.get("triggerRematch") === "on",
                       },
@@ -513,6 +530,7 @@ function ReviewTaskView({ id }: { id: string }) {
                         type="number"
                         name="qtyPacks"
                         min={1}
+                        max={2147483647}
                         defaultValue={row.qtyPacks ?? ""}
                         disabled={!canEdit || pending}
                       />
@@ -520,12 +538,18 @@ function ReviewTaskView({ id }: { id: string }) {
                   </div>
                   <label className="field">
                     {t("Unit price (integer VND)", "Đơn giá (số nguyên VND)")}
+                    {!row.priceBasis && (
+                      <span className="small muted">
+                        {t("Enter a price only if the source confirms the net amount.", "Chỉ nhập khi chứng từ xác nhận đơn giá trước thuế.")}
+                      </span>
+                    )}
                     <input
                       name="unitPriceVnd"
                       inputMode="numeric"
-                      defaultValue={row.unitPriceVnd ?? ""}
+                      defaultValue={row.priceBasis ? (row.unitPriceVnd ?? "") : ""}
                       disabled={!canEdit || pending}
-                      maxLength={20}
+                      pattern="0|[1-9][0-9]{0,18}"
+                      maxLength={19}
                     />
                   </label>
                   <label className="field">
@@ -546,7 +570,10 @@ function ReviewTaskView({ id }: { id: string }) {
                 <h3>{t("Candidate SKUs & G01–G11 gates", "Ứng viên SKU & cổng G01–G11")}</h3>
                 {detail.matchCandidates.length ? (
                   detail.matchCandidates.map((candidate, idx) => {
-                    const blocked = candidateBlockingGates(candidate)
+                    const gates = row.issues.length && candidate.gates.G11 === "PASS"
+                      ? { ...candidate.gates, G11: "UNKNOWN" as const }
+                      : candidate.gates
+                    const blocked = candidateBlockingGates({ ...candidate, gates })
                     const hasConflict = blocked.length > 0
                     return (
                       <div
@@ -567,8 +594,8 @@ function ReviewTaskView({ id }: { id: string }) {
                         </div>
                         <div className="rev-gates">
                           {GATE_KEYS.map((gate) => (
-                            <Badge key={gate} tone={gateTone(candidate.gates[gate])}>
-                              {gate}:{candidate.gates[gate]}
+                            <Badge key={gate} tone={gateTone(gates[gate])}>
+                              {gate}:{gates[gate]}
                             </Badge>
                           ))}
                         </div>

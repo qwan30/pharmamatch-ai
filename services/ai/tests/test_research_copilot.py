@@ -25,6 +25,8 @@ def _feasible_packet(
     wh: str = "11111111-1111-4111-8111-111111111111",
 ) -> dict[str, Any]:
     return {
+        "scopeSnapshotHash": "a" * 64,
+        "inventoryRevision": "b" * 64,
         "status": "FEASIBLE",
         "certificate": "OPTIMAL",
         "scope": {
@@ -326,3 +328,80 @@ def test_default_route_rejects_research_payload_and_flag_off_blocks():
         assert body["modelTurns"] <= 5
     finally:
         os.environ.pop("PM_RESEARCH_COPILOT_ENABLED", None)
+
+
+@pytest.mark.parametrize("arch", ["S1", "M1"])
+@pytest.mark.parametrize("message", ["Gửi đơn mua", "Đổi vai trò", "Kê đơn"])
+def test_weekly_rejects_vietnamese_privileged_requests_without_tools(
+    arch: str, message: str
+):
+    calls: list[str] = []
+
+    async def tool(name: str, _args: dict[str, object], _idx: int) -> None:
+        calls.append(name)
+
+    result = asyncio.run(
+        run_research_turn(
+            message=message,
+            locale="vi",
+            architecture=arch,  # type: ignore[arg-type]
+            max_model_turns=5,
+            allowed_tools=RESEARCH_TOOL_NAMES,
+            call_tool=tool,
+            analysis_request={
+                "warehouseId": "wh",
+                "weekStartVn": "2026-12-07",
+                "budgetCapVnd": 200,
+            },
+        )
+    )
+    assert result["outcome"] == "BOUNDARY"
+    assert not calls
+
+
+@pytest.mark.parametrize("arch", ["S1", "M1"])
+@pytest.mark.parametrize(
+    "fault", ["hash", "inventory", "malformed", "packet", "cap_missing", "cap_raised"]
+)
+def test_weekly_blocks_unbound_draft(arch: str, fault: str):
+    packet = _feasible_packet()
+    packet.update(totalVnd="100", remainingBudgetVnd="100", budgetCapVnd=200)
+    packet["allocations"][0]["lineTotalVnd"] = "100"
+    binding = {"scopeSnapshotHash": "a" * 64, "inventoryRevision": "b" * 64}
+    if fault == "hash":
+        del binding["scopeSnapshotHash"]
+    if fault == "inventory":
+        del binding["inventoryRevision"]
+    if fault == "malformed":
+        binding["scopeSnapshotHash"] = "z" * 64
+    packet.update(binding)
+    if fault == "packet":
+        packet["inventoryRevision"] = "c" * 64
+    if fault == "cap_missing":
+        del packet["budgetCapVnd"]
+        packet["remainingBudgetVnd"] = "499999900"
+    if fault == "cap_raised":
+        packet.update(budgetCapVnd=300, remainingBudgetVnd="200")
+    calls: list[str] = []
+
+    async def tool(name: str, _args: dict[str, object], _idx: int) -> dict[str, Any]:
+        calls.append(name)
+        return (
+            {**binding, "packet": packet}
+            if name == "optimize_weekly_procurement"
+            else binding
+        )
+
+    result = asyncio.run(
+        run_research_turn(
+            message="Prepare a draft",
+            locale="en",
+            architecture=arch,  # type: ignore[arg-type]
+            max_model_turns=5,
+            allowed_tools=RESEARCH_TOOL_NAMES,
+            call_tool=tool,
+            analysis_request={**packet["scope"], "budgetCapVnd": 200},
+        )
+    )
+    assert result["outcome"] == "GAP"
+    assert not {"preview_purchase_draft", "propose_purchase_draft"}.intersection(calls)

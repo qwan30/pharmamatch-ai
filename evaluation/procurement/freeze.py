@@ -7,6 +7,7 @@ import importlib.util
 import json
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,6 +64,9 @@ def build_freeze_bundle(
     """Materialize a self-contained freeze.json + review.json bundle compatible with verify_freeze.py."""
     if reviewer_session == executor_session:
         raise ValueError("reviewer_session must differ from executor_session")
+    freeze_path = bundle_dir / "freeze.json"
+    if freeze_path.exists():
+        raise ValueError("Freeze bundle already exists")
     bundle_dir.mkdir(parents=True, exist_ok=True)
 
     staged: dict[str, Path] = {
@@ -97,6 +101,12 @@ def build_freeze_bundle(
     receipts_dest.write_text("\n".join(receipt_lines) + "\n", encoding="utf-8", newline="\n")
     frozen_hashes["pilot_receipts.jsonl"] = sha256_file(receipts_dest)
 
+    snapshots_name = "pre_freeze_snapshots"
+    for rel_name in frozen_hashes:
+        original = bundle_dir / snapshots_name / rel_name
+        original.parent.mkdir(parents=True, exist_ok=True)
+        original.write_bytes((bundle_dir / rel_name).read_bytes())
+
     if code_sha is None:
         try:
             code_sha = subprocess.check_output(
@@ -129,13 +139,13 @@ def build_freeze_bundle(
         "enforce_local_imports": True,
         "enforce_pretrained_revision": True,
         "frozen_files": frozen_hashes,
+        "original_frozen_files": dict(frozen_hashes),
+        "pre_freeze_snapshots_dir": snapshots_name,
     }
-    freeze_path = bundle_dir / "freeze.json"
     freeze_bytes = (
         json.dumps(freeze_manifest, sort_keys=True, indent=2, ensure_ascii=False).encode("utf-8")
         + b"\n"
     )
-    freeze_path.write_bytes(freeze_bytes)
     manifest_sha = hashlib.sha256(freeze_bytes).hexdigest()
 
     review_payload = {
@@ -152,6 +162,10 @@ def build_freeze_bundle(
         encoding="utf-8",
         newline="\n",
     )
+    with TemporaryDirectory(dir=bundle_dir) as pending:
+        draft = Path(pending) / freeze_path.name
+        draft.write_bytes(freeze_bytes)
+        draft.replace(freeze_path)
     return {"freeze": freeze_path, "review": review_path}
 
 
@@ -193,14 +207,20 @@ def record_freeze_amendment(
     snap_rel = manifest.get("pre_freeze_snapshots_dir") or "pre_freeze_snapshots"
     snap_dir = bundle_dir / snap_rel
     snap_dir.mkdir(parents=True, exist_ok=True)
-    if "original_frozen_files" not in manifest:
+    legacy_bundle = "original_frozen_files" not in manifest
+    if legacy_bundle:
         manifest["original_frozen_files"] = dict(manifest["frozen_files"])
         manifest["pre_freeze_snapshots_dir"] = snap_rel
-        for rel_name in manifest["original_frozen_files"]:
-            snap_file = snap_dir / rel_name
-            snap_file.parent.mkdir(parents=True, exist_ok=True)
-            if not snap_file.exists():
-                snap_file.write_bytes((bundle_dir / rel_name).read_bytes())
+
+    for rel_name, original_hash in manifest["original_frozen_files"].items():
+        snapshot = snap_dir / rel_name
+        if legacy_bundle and not snapshot.exists():
+            original = (bundle_dir / rel_name).read_bytes()
+            if hashlib.sha256(original).hexdigest() == original_hash:
+                snapshot.parent.mkdir(parents=True, exist_ok=True)
+                snapshot.write_bytes(original)
+        if not snapshot.is_file() or sha256_file(snapshot) != original_hash:
+            raise ValueError(f"Original frozen snapshot does not match: {rel_name}")
 
     manifest["frozen_files"][amended_rel_path] = sha256_file(bundle_dir / amended_rel_path)
     amendments = list(manifest.get("amendments") or [])

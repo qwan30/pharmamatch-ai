@@ -15,11 +15,11 @@ const addOfferRevisionWithProvenance = `-- name: AddOfferRevisionWithProvenance 
 INSERT INTO offer_revisions(
  id, tenant_id, offer_id, revision_no, sku_id, sku_revision_id, order_unit, base_units_per_order_pack,
  price_vnd_per_order_pack, tax_bps, discount_vnd, shipping_vnd, moq, available_qty_snapshot,
- valid_from, valid_to, lead_days, source, created_by, source_document_id, source_row_id
+ valid_from, valid_to, lead_days, source, created_by, source_document_id, source_row_id, confirmed_tax_bps
 ) VALUES (
  $1, $2, $3, $4, $5, $6, $7, $8,
  $9, $10, $11, $12, $13, $14,
- $15, $16, $17, $18, $19, $20, $21
+ $15, $16, $17, $18, $19, $20, $21, $22
 )
 `
 
@@ -45,6 +45,7 @@ type AddOfferRevisionWithProvenanceParams struct {
 	CreatedBy             string
 	SourceDocumentID      pgtype.UUID
 	SourceRowID           pgtype.UUID
+	ConfirmedTaxBps       pgtype.Int4
 }
 
 func (q *Queries) AddOfferRevisionWithProvenance(ctx context.Context, arg AddOfferRevisionWithProvenanceParams) error {
@@ -70,6 +71,7 @@ func (q *Queries) AddOfferRevisionWithProvenance(ctx context.Context, arg AddOff
 		arg.CreatedBy,
 		arg.SourceDocumentID,
 		arg.SourceRowID,
+		arg.ConfirmedTaxBps,
 	)
 	return err
 }
@@ -604,10 +606,25 @@ SELECT
  er.ordinal,
  er.disposition,
  rr.id AS row_revision_id,
+ rr.raw_name,
+ rr.barcode,
+ rr.brand,
+ rr.ingredients_raw,
+ rr.strength_raw,
+ rr.dosage_form,
+ rr.route,
+ rr.release_type,
+ rr.manufacturer,
+ rr.pack_raw,
  rr.supplier_sku,
  rr.qty_packs,
  rr.order_unit,
  rr.unit_price_vnd,
+ rr.price_basis,
+ rr.line_total_vnd,
+ rr.evidence_ids,
+ rr.issues,
+ rr.prompt_injection_flags,
  rr.tax_bps,
  md.decision,
  md.selected_sku_id,
@@ -634,10 +651,25 @@ type ListCurrentDocumentRowsForApplyRow struct {
 	Ordinal               int32
 	Disposition           string
 	RowRevisionID         string
+	RawName               pgtype.Text
+	Barcode               pgtype.Text
+	Brand                 pgtype.Text
+	IngredientsRaw        []string
+	StrengthRaw           []string
+	DosageForm            pgtype.Text
+	Route                 pgtype.Text
+	ReleaseType           pgtype.Text
+	Manufacturer          pgtype.Text
+	PackRaw               pgtype.Text
 	SupplierSku           pgtype.Text
 	QtyPacks              pgtype.Int4
 	OrderUnit             pgtype.Text
 	UnitPriceVnd          pgtype.Int8
+	PriceBasis            pgtype.Text
+	LineTotalVnd          pgtype.Int8
+	EvidenceIds           []string
+	Issues                []string
+	PromptInjectionFlags  []string
 	TaxBps                pgtype.Int4
 	Decision              pgtype.Text
 	SelectedSkuID         pgtype.UUID
@@ -665,10 +697,25 @@ func (q *Queries) ListCurrentDocumentRowsForApply(ctx context.Context, documentI
 			&i.Ordinal,
 			&i.Disposition,
 			&i.RowRevisionID,
+			&i.RawName,
+			&i.Barcode,
+			&i.Brand,
+			&i.IngredientsRaw,
+			&i.StrengthRaw,
+			&i.DosageForm,
+			&i.Route,
+			&i.ReleaseType,
+			&i.Manufacturer,
+			&i.PackRaw,
 			&i.SupplierSku,
 			&i.QtyPacks,
 			&i.OrderUnit,
 			&i.UnitPriceVnd,
+			&i.PriceBasis,
+			&i.LineTotalVnd,
+			&i.EvidenceIds,
+			&i.Issues,
+			&i.PromptInjectionFlags,
 			&i.TaxBps,
 			&i.Decision,
 			&i.SelectedSkuID,
@@ -1173,10 +1220,11 @@ func (q *Queries) UpdateMatchDecisionFromReview(ctx context.Context, arg UpdateM
 const updateReviewTaskRowRevision = `-- name: UpdateReviewTaskRowRevision :one
 UPDATE review_tasks
 SET row_revision_id = $1,
+    reason_codes = (SELECT rr.issues FROM row_revisions rr WHERE rr.id = $1 AND rr.tenant_id = review_tasks.tenant_id AND rr.row_id = review_tasks.row_id),
     updated_at = clock_timestamp(),
-    version = version + 1
-WHERE id = $2
-RETURNING id, version
+    version = review_tasks.version + 1
+WHERE review_tasks.id = $2
+RETURNING review_tasks.id, review_tasks.version
 `
 
 type UpdateReviewTaskRowRevisionParams struct {

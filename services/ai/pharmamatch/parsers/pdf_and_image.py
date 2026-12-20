@@ -20,16 +20,21 @@ from pharmamatch.parsers.money_and_fields import (
     detect_prompt_injections,
     extract_pharma_attributes,
     normalize_text,
-    parse_positive_qty,
-    parse_vnd_money,
 )
-from pharmamatch.parsers.spreadsheet import detect_header_map
+from pharmamatch.parsers.spreadsheet import (
+    TableHeader,
+    classify_summary_row,
+    parse_row_amounts,
+    summary_issue,
+    table_header,
+)
 from pharmamatch.providers.config import AIRuntimeConfig
 from pharmamatch.providers.ocr_client import (
     OCRBridgeError,
     OCRPageResult,
     call_ocr_bridge,
 )
+from pharmamatch.stage_timings import measure
 
 EXIF_ORIENTATION_TO_DEG = {
     1: 0,
@@ -81,6 +86,8 @@ def _parse_text_lines_to_rows(
     provenance: str,
     artifact_sha256: str,
     start_ordinal: int,
+    doc_type: str,
+    layout: TableHeader | None = None,
 ) -> tuple[
     list[ExtractedRowData],
     list[EvidenceAnchorData],
@@ -88,6 +95,7 @@ def _parse_text_lines_to_rows(
     list[str],
     str | None,
     str | None,
+    TableHeader | None,
 ]:
     rows: list[ExtractedRowData] = []
     anchors: list[EvidenceAnchorData] = []
@@ -97,7 +105,6 @@ def _parse_text_lines_to_rows(
     ref_no: str | None = None
     ordinal = start_ordinal
     offset = 0
-    col_map: dict[str, int] = {}
 
     for line_idx, raw_line in enumerate(lines):
         line = raw_line.strip()
@@ -114,10 +121,12 @@ def _parse_text_lines_to_rows(
 
         delimiter = "|" if "|" in raw_line else "\t"
         parts = [part.strip() for part in raw_line.split(delimiter)]
-        if mapping := detect_header_map(parts):
-            col_map = mapping
+        if mapping := table_header(parts):
+            layout = mapping
             continue
-        if len(parts) < 3:
+        summary_kind = classify_summary_row(parts, layout)
+        summary = summary_kind == "SUMMARY"
+        if not summary and len(parts) < (2 if layout else 3):
             sup_m = SUPPLIER_LINE_RE.search(line)
             if sup_m and supplier_name is None:
                 supplier_name = normalize_text(sup_m.group(1))
@@ -126,8 +135,11 @@ def _parse_text_lines_to_rows(
                 ref_no = normalize_text(ref_m.group(1))
             continue
 
-        ordinal += 1
-        ev_id = f"ev-p{page_no}-r{ordinal}"
+        ev_id = (
+            f"ev-p{page_no}-summary{line_idx + 1}"
+            if summary
+            else f"ev-p{page_no}-r{ordinal + 1}"
+        )
         anchors.append(
             EvidenceAnchorData(
                 evidence_id=ev_id,
@@ -144,45 +156,32 @@ def _parse_text_lines_to_rows(
             )
         )
 
-        if col_map:
+        if summary:
+            issues.append(summary_issue(ev_id))
+            continue
+        ordinal += 1
+        if layout:
             fields = {
                 key: normalize_text(parts[idx])
-                for key, idx in col_map.items()
+                for key, idx in layout.columns.items()
                 if idx < len(parts)
             }
             sku, name = fields.get("sku"), fields.get("name")
             pack, manufacturer = fields.get("pack"), fields.get("manufacturer")
-            qty_raw, price_raw = fields.get("qty"), fields.get("price")
         else:
             sku = normalize_text(parts[0]) if len(parts) >= 4 else None
             name = normalize_text(parts[1] if len(parts) >= 4 else parts[0])
             pack = normalize_text(parts[2]) if len(parts) >= 5 else None
             manufacturer = None
-            qty_raw, price_raw = parts[-2], parts[-1]
-
-        row_issues: list[str] = []
-        qty_val, qty_err = parse_positive_qty(qty_raw)
-        if qty_err:
-            row_issues.append(qty_err)
-            issues.append(
-                ExtractionIssueData(
-                    code=qty_err,
-                    severity="BLOCKING",
-                    scope=f"row:{ordinal}:qtyPacks",
-                    message=f"Row {ordinal} quantity issue: {qty_err}",
-                )
-            )
-        price_val, price_err = parse_vnd_money(price_raw)
-        if price_err:
-            row_issues.append(price_err)
-            issues.append(
-                ExtractionIssueData(
-                    code=price_err,
-                    severity="BLOCKING",
-                    scope=f"row:{ordinal}:unitPriceVnd",
-                    message=f"Row {ordinal} price issue: {price_err}",
-                )
-            )
+        width = len(parts)
+        columns = layout or TableHeader({"qty": width - 2, "price": width - 1}, width)
+        amounts = parse_row_amounts(columns, parts, ordinal, doc_type)
+        issues.extend(amounts.issues)
+        row_issues = list(dict.fromkeys(issue.code for issue in amounts.issues))
+        if summary_kind == "AMBIGUOUS":
+            issue = summary_issue(ev_id)
+            issues.append(issue)
+            row_issues.append(issue.code)
         if line_inj:
             row_issues.append("PROMPT_INJECTION_DETECTED")
             issues.append(
@@ -213,12 +212,12 @@ def _parse_text_lines_to_rows(
                 pack_raw=pack or attrs.pack_raw,
                 lot_number=attrs.lot_number,
                 expiry_date=attrs.expiry_date,
-                qty_packs=qty_val,
-                order_unit="PACK" if qty_val is not None else None,
-                unit_price_vnd=price_val,
-                price_basis="NET" if price_val is not None else None,
+                qty_packs=amounts.qty,
+                order_unit="PACK" if amounts.qty is not None else None,
+                unit_price_vnd=amounts.price,
+                price_basis=amounts.price_basis,
                 tax_bps=None,
-                line_total_vnd=None,
+                line_total_vnd=amounts.total,
                 notes=None,
                 provenance=provenance,
                 confidence_bps=8800
@@ -231,7 +230,7 @@ def _parse_text_lines_to_rows(
             )
         )
 
-    return rows, anchors, issues, injections, supplier_name, ref_no
+    return rows, anchors, issues, injections, supplier_name, ref_no, layout
 
 
 def _ocr_page_to_anchors(
@@ -363,6 +362,9 @@ def parse_pdf(
         if quality < 5000:
             scan_page_indices.append(page_no)
 
+    native_type = classify_document_type(
+        "\n".join(t for t, _ in native_texts.values()), filename
+    )
     if is_real and scan_page_indices:
         assert cfg is not None
         writer = PdfWriter()
@@ -371,18 +373,25 @@ def parse_pdf(
         sub_buf = io.BytesIO()
         writer.write(sub_buf)
         try:
-            ocr_doc = call_ocr_bridge(
-                cfg=cfg,
-                data=sub_buf.getvalue(),
-                mime_type="application/pdf",
-                lang="vi",
-                max_pages=len(scan_page_indices),
-            )
-            for pno, ocr_page in zip(scan_page_indices, ocr_doc.pages, strict=False):
-                ocr_scan_pages[pno] = ocr_page
+            with measure("OCR") as ocr:
+                ocr_doc = call_ocr_bridge(
+                    cfg=cfg,
+                    data=sub_buf.getvalue(),
+                    mime_type="application/pdf",
+                    lang="vi",
+                    max_pages=len(scan_page_indices),
+                )
+                for pno, ocr_page in zip(
+                    scan_page_indices, ocr_doc.pages, strict=False
+                ):
+                    ocr_scan_pages[pno] = ocr_page
+                ocr.degraded = len(ocr_scan_pages) != len(scan_page_indices) or any(
+                    not page.lines for page in ocr_doc.pages
+                )
         except OCRBridgeError as exc:
             warnings.append(exc.code)
 
+    layout: TableHeader | None = None
     for page_no, page in enumerate(reader.pages, start=1):
         raw_text, quality = native_texts[page_no]
         box = page.mediabox
@@ -417,7 +426,7 @@ def parse_pdf(
                     preview_path=None,
                 )
             )
-            p_rows, p_anchors, p_issues, p_inj, p_sup, p_ref = (
+            p_rows, p_anchors, p_issues, p_inj, p_sup, p_ref, layout = (
                 _parse_text_lines_to_rows(
                     lines=lines,
                     page_no=page_no,
@@ -425,6 +434,8 @@ def parse_pdf(
                     provenance=provenance,
                     artifact_sha256=artifact_sha256,
                     start_ordinal=len(rows),
+                    doc_type=native_type,
+                    layout=layout,
                 )
             )
             rows.extend(p_rows)
@@ -517,7 +528,7 @@ def parse_pdf(
                         preview_path=None,
                     )
                 )
-                p_rows, p_anchors, p_issues, p_inj, p_sup, p_ref = (
+                p_rows, p_anchors, p_issues, p_inj, p_sup, p_ref, layout = (
                     _parse_text_lines_to_rows(
                         lines=lines,
                         page_no=page_no,
@@ -525,6 +536,8 @@ def parse_pdf(
                         provenance=provenance,
                         artifact_sha256=artifact_sha256,
                         start_ordinal=len(rows),
+                        doc_type=native_type,
+                        layout=layout,
                     )
                 )
                 rows.extend(p_rows)
@@ -636,16 +649,22 @@ def parse_image(
 
     if cfg is not None and cfg.is_real:
         try:
-            ocr_doc = call_ocr_bridge(
-                cfg=cfg, data=preview_png, mime_type="image/png", lang="vi", max_pages=1
-            )
-            ocr_page = ocr_doc.pages[0]
-            quality = ocr_page.text_quality_bps
-            anchors, doc_injections, supplier_name, ref_no, joined_text = (
-                _ocr_page_to_anchors(
-                    ocr_page=ocr_page, page_no=1, artifact_sha256=artifact_sha256
+            with measure("OCR") as ocr:
+                ocr_doc = call_ocr_bridge(
+                    cfg=cfg,
+                    data=preview_png,
+                    mime_type="image/png",
+                    lang="vi",
+                    max_pages=1,
                 )
-            )
+                ocr_page = ocr_doc.pages[0]
+                quality = ocr_page.text_quality_bps
+                anchors, doc_injections, supplier_name, ref_no, joined_text = (
+                    _ocr_page_to_anchors(
+                        ocr_page=ocr_page, page_no=1, artifact_sha256=artifact_sha256
+                    )
+                )
+                ocr.degraded = not anchors
             if not anchors:
                 issues.append(
                     ExtractionIssueData(
@@ -669,7 +688,7 @@ def parse_image(
     else:
         quality = _text_quality_bps(ocr_hint) if ocr_hint else 2500
         if ocr_hint:
-            rows, anchors, issues, doc_injections, supplier_name, ref_no = (
+            rows, anchors, issues, doc_injections, supplier_name, ref_no, _ = (
                 _parse_text_lines_to_rows(
                     lines=ocr_hint.splitlines(),
                     page_no=1,
@@ -677,6 +696,7 @@ def parse_image(
                     provenance="OCR",
                     artifact_sha256=artifact_sha256,
                     start_ordinal=0,
+                    doc_type=classify_document_type(ocr_hint, filename),
                 )
             )
         else:

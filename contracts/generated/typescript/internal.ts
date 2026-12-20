@@ -80,6 +80,7 @@ export type JobFailInput = {
   errorMessage: string
   retryable: boolean
   retryAfterSeconds?: number | null
+  observations?: Array<StageObservation>
 }
 export type JobFailureRecorded = {
   jobId: string
@@ -229,6 +230,7 @@ export type DocumentExtractionResultInput = {
   promptInjectionFlags: Array<string>
   issues: Array<ExtractionIssue>
   retryable: boolean
+  observations?: Array<StageObservation>
 }
 export type DocumentExtractionRecorded = {
   documentId: string
@@ -353,6 +355,7 @@ export type DocumentMatchResultInput = {
   retrievalDegraded: boolean
   modelVersion: string
   rows: Array<RowMatchResult>
+  observations?: Array<StageObservation>
 }
 export type DocumentMatchRecorded = {
   documentId: string
@@ -557,6 +560,12 @@ export type DecisionPacket = {
   truncated: boolean
   inventoryRevision?: string | null
   scopeSnapshotHash?: string | null
+}
+export type StageObservation = {
+  stage: string
+  status: string
+  durationMs: number
+  calls: number
 }
 export class Client {
   constructor(private base: string) {}

@@ -1,5 +1,7 @@
 "use client"
 import { useState } from "react"
+import { useSearchParams } from "next/navigation"
+import { TracePanel } from "./trace"
 import Link from "next/link"
 import { ArrowUpRight, AlertTriangle } from "lucide-react"
 import { z } from "zod"
@@ -61,6 +63,8 @@ export default function Operations() {
 
 function JobsInbox() {
   const { t, w, date } = useApp()
+  const requestedJob = useSearchParams()?.get("job")
+  const initialJob = z.uuid().safeParse(requestedJob).success ? requestedJob : null
   const [stateFilter, setStateFilter] = useState("")
   const [stage, setStage] = useState("")
   const [entityInput, setEntityInput] = useState("")
@@ -81,10 +85,14 @@ function JobsInbox() {
       <PageHeader
         title={t("Processing jobs", "Tác vụ xử lý")}
         subtitle={t(
-          "Durable PostgreSQL job ledger, lease fencing and retry controls · UTC+7",
-          "Sổ cái tác vụ bền vững PostgreSQL, quản lý lease/fence và điều khiển thử lại · UTC+7",
+          "Find an AI trace or inspect the processing queue · UTC+7",
+          "Tra cứu dấu vết AI hoặc kiểm tra hàng đợi xử lý · UTC+7",
         )}
       />
+
+      {w.permissions?.includes("job.inspect") && (
+        <TracePanel key={w.id + (initialJob ?? "")} initialJob={initialJob} />
+      )}
 
       <Tabs
         value={stateFilter}
@@ -108,7 +116,7 @@ function JobsInbox() {
         }}
       >
         <Search
-          placeholder={t("Filter by entity/job ID or stage…", "Lọc theo mã chứng từ/tác vụ hoặc giai đoạn…")}
+          placeholder={t("Entity ID or text on this page…", "Mã thực thể hoặc nội dung trang này…")}
           value={entityInput}
           onChange={(value) => {
             setEntityInput(value)
@@ -395,7 +403,7 @@ function JobDetailView({ id }: { id: string }) {
   const canRetryPerm = !!w.permissions?.includes("job.retry")
   const canReadDocs = !!(w.permissions?.includes("document.read") || w.permissions?.includes("document.upload"))
   const retryable =
-    canRetryPerm && !!job && ["DEAD_LETTER", "RETRY_WAIT", "CANCELLED"].includes(job.state)
+    canRetryPerm && job?.state === "DEAD_LETTER"
   const cancellable =
     canRetryPerm && !!job && ["PENDING", "RUNNING", "RETRY_WAIT"].includes(job.state)
 
@@ -413,6 +421,13 @@ function JobDetailView({ id }: { id: string }) {
                 </span>
               }
             >
+              {w.permissions?.includes("job.inspect") && (
+                <Button variant="outline" size="sm" asChild>
+                  <Link data-testid="trace-link" href={"/operations/jobs?job=" + id}>
+                    {t("View AI trace", "Xem dấu vết AI")}
+                  </Link>
+                </Button>
+              )}
               {cancellable && (
                 <Confirm
                   label={t("Cancel job", "Hủy tác vụ")}

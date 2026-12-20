@@ -88,16 +88,17 @@ type RematchInput struct {
 }
 
 type DocumentMatchResultInput struct {
-	JobID             string               `json:"jobId"`
-	RunID             string               `json:"runId"`
-	WorkerID          string               `json:"workerId"`
-	FenceToken        int64                `json:"fenceToken"`
-	InputHash         string               `json:"inputHash"`
-	PolicyVersion     string               `json:"policyVersion"`
-	IndexGeneration   *string              `json:"indexGeneration"`
-	RetrievalDegraded bool                 `json:"retrievalDegraded"`
-	ModelVersion      string               `json:"modelVersion"`
-	Rows              []RowMatchResultView `json:"rows"`
+	Observations      []jobs.StageObservation `json:"observations"`
+	JobID             string                  `json:"jobId"`
+	RunID             string                  `json:"runId"`
+	WorkerID          string                  `json:"workerId"`
+	FenceToken        int64                   `json:"fenceToken"`
+	InputHash         string                  `json:"inputHash"`
+	PolicyVersion     string                  `json:"policyVersion"`
+	IndexGeneration   *string                 `json:"indexGeneration"`
+	RetrievalDegraded bool                    `json:"retrievalDegraded"`
+	ModelVersion      string                  `json:"modelVersion"`
+	Rows              []RowMatchResultView    `json:"rows"`
 }
 
 type DocumentMatchRecordedView struct {
@@ -326,27 +327,20 @@ func rematchDocument(ctx context.Context, tx *db.TenantTx, req command.Request, 
 	if doc.Version != req.Version {
 		return command.Result{}, command.Stale(doc.Version)
 	}
-	if doc.Status != "QUEUED_FOR_MATCH" && doc.Status != "NEEDS_REVIEW" && doc.Status != "READY" {
+	if !matchableStatus(doc.Status) {
 		return command.Result{}, command.Problem("INVALID_STATE", 409)
-	}
-	runs, err := tx.Queries().ListDocumentRuns(ctx, doc.ID)
-	if err != nil {
-		return command.Result{}, err
-	}
-	if len(runs) == 0 {
-		return command.Result{}, command.Problem("INVALID_STATE", 409)
-	}
-	currentRunID := runs[0].ID
-	for _, r := range runs {
-		if r.IsCurrent {
-			currentRunID = r.ID
-			break
-		}
 	}
 	maxGen, err := tx.Queries().MaxJobGenerationForEntityStage(ctx, q.MaxJobGenerationForEntityStageParams{
 		EntityID: doc.ID,
 		Stage:    StageMatchRows,
 	})
+	if err != nil {
+		return command.Result{}, err
+	}
+	currentRunID, err := tx.Queries().CurrentMatchInputRun(ctx, q.CurrentMatchInputRunParams{DocumentID: doc.ID, Generation: maxGen})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return command.Result{}, command.Problem("INVALID_STATE", 409)
+	}
 	if err != nil {
 		return command.Result{}, err
 	}
@@ -398,8 +392,17 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 	if fail := jobs.ValidateActiveLease(curJob.State, textVal(curJob.LeaseOwner), in.WorkerID, curJob.FenceToken, in.FenceToken, curJob.LeaseValid); fail != nil {
 		return DocumentMatchRecordedView{}, 0, nil, fail
 	}
+	metrics, bad := jobs.ObservationMetrics(curJob.Stage, in.Observations)
+	if bad != nil {
+		return DocumentMatchRecordedView{}, 0, nil, bad
+	}
 	if curJob.InputHash != in.InputHash {
 		return DocumentMatchRecordedView{}, 0, nil, command.Problem("INPUT_HASH_MISMATCH", 409)
+	}
+	// Review corrections and decisions also lock the task before the document.
+	tasks, err := tx.Queries().LockMatchReviewTasks(ctx, docID)
+	if err != nil {
+		return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
 	doc, err := tx.Queries().GetDocumentForUpdate(ctx, docID)
 	if err != nil {
@@ -409,9 +412,19 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 		return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
 
-	currentRows, err := tx.Queries().ListExtractedRowsByRun(ctx, in.RunID)
+	currentRun, err := tx.Queries().CurrentMatchInputRun(ctx, q.CurrentMatchInputRunParams{DocumentID: docID, Generation: curJob.Generation})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return DocumentMatchRecordedView{}, 0, nil, command.Problem("INVALID_STATE", 409)
+	}
 	if err != nil {
 		return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
+	}
+	currentRows, err := tx.Queries().ListExtractedRowsByRun(ctx, currentRun)
+	if err != nil {
+		return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
+	}
+	if !currentMatchInput(doc.Status, in.RunID, currentRun, curJob.Payload, currentRows) {
+		return DocumentMatchRecordedView{}, 0, nil, command.Problem("INVALID_STATE", 409)
 	}
 	ordered := matchBatch(docID, currentRows, in.Rows)
 	if ordered == nil {
@@ -421,6 +434,12 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 	var summary MatchSummaryView
 	summary.TotalRows = int32(len(in.Rows))
 	summary.RetrievalDegraded = in.RetrievalDegraded
+	prior := make(map[string]q.LockMatchReviewTasksRow, len(tasks))
+	for _, t := range tasks {
+		prior[t.RowID] = t
+	}
+	results := make([]RowMatchResultView, len(in.Rows))
+	preserved := make([]bool, len(in.Rows))
 
 	// Authoritative Go Core gate & policy validation before any write.
 	for i, r := range in.Rows {
@@ -442,7 +461,8 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 				selectedCand = &r.Candidates[i]
 			}
 		}
-		if r.Decision == "AUTO_MATCHED" {
+		results[i], preserved[i] = preserveReview(r, prior[r.RowID])
+		if results[i].Decision == "AUTO_MATCHED" {
 			if r.SelectedSkuID == nil || r.SelectedSkuRevisionID == nil || uuid.Validate(*r.SelectedSkuID) != nil || uuid.Validate(*r.SelectedSkuRevisionID) != nil {
 				return DocumentMatchRecordedView{}, 0, nil, command.Problem("MATCH_POLICY_MISMATCH", 422)
 			}
@@ -494,7 +514,11 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 				}
 			}
 		}
-		switch r.Decision {
+		switch results[i].Decision {
+		case "MANUAL_MATCHED":
+			summary.ManualMatchedCount++
+		case "EXCLUDED":
+			summary.ExcludedCount++
 		case "AUTO_MATCHED":
 			summary.AutoMatchedCount++
 		case "NEEDS_REVIEW":
@@ -536,7 +560,7 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 		return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
 	}
 
-	for _, r := range in.Rows {
+	for i, r := range results {
 		for idx, c := range r.Candidates {
 			gatesJSON, _ := json.Marshal(c.Gates)
 			rej := c.RejectionReasons
@@ -589,6 +613,9 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 			PolicyVersion:         PolicyVersionV1,
 		}); err != nil {
 			return DocumentMatchRecordedView{}, 0, nil, command.Problem("UNAVAILABLE", 503)
+		}
+		if preserved[i] {
+			continue
 		}
 		disp := "NEEDS_REVIEW"
 		if r.Decision == "AUTO_MATCHED" {
@@ -659,6 +686,7 @@ func RecordMatchResult(ctx context.Context, tx *db.TenantTx, docID, requestID, t
 	}
 	if err := tx.Queries().FinishJobAttempt(ctx, q.FinishJobAttemptParams{
 		Outcome:    "SUCCEEDED",
+		Metrics:    metrics,
 		JobID:      in.JobID,
 		FenceToken: in.FenceToken,
 	}); err != nil {

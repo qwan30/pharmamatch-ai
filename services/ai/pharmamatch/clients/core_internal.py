@@ -123,6 +123,7 @@ class CoreInternalProtocol(Protocol):
         error_message: str,
         retryable: bool,
         retry_after_seconds: int | None,
+        observations: list[dict[str, object]] | None = None,
         request_id: str,
         traceparent: str,
     ) -> dict[str, Any]: ...
@@ -407,6 +408,7 @@ class CoreInternalClient:
         error_message: str,
         retryable: bool,
         retry_after_seconds: int | None,
+        observations: list[dict[str, object]] | None = None,
         request_id: str,
         traceparent: str,
     ) -> dict[str, Any]:
@@ -419,6 +421,8 @@ class CoreInternalClient:
             "errorMessage": error_message[:500] or "Worker failure",
             "retryable": retryable,
         }
+        if observations is not None:
+            body["observations"] = observations
         if retry_after_seconds is not None:
             body["retryAfterSeconds"] = retry_after_seconds
         with httpx.Client(timeout=self.timeout_seconds, trust_env=False) as client:

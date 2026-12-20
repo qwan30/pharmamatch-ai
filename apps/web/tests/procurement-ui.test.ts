@@ -242,6 +242,12 @@ const sampleApproval: ApprovalQueueItem = {
   blockReason: "SELF_APPROVAL_DENIED",
 }
 
+const budget = { strategy: "LOWEST_LANDED_COST", budgetVnd: "30000000" }
+const confirmed = {
+  ...budget,
+  recommendationHash: "a".repeat(64),
+  allocations: [{ requestLineId: reqLineId, offerId: randomUUID(), offerRevisionId: randomUUID(), allocatedPacks: 120 }],
+}
 const server = createServer(async (req, res) => {
   const chunks: Buffer[] = []
   for await (const chunk of req) chunks.push(chunk)
@@ -319,10 +325,15 @@ const server = createServer(async (req, res) => {
     return sendJson({ data: [sampleRequest], meta: { request_id: "pr1", version: 2, has_more: false } })
   }
   if (url.pathname === "/api/v1/purchase-requests/" + reqId + "/sourcing/preview" && req.method === "POST") {
+    const input = JSON.parse(raw.toString())
+    if (input.strategy !== "LOWEST_TOTAL_VND" && JSON.stringify(input) !== JSON.stringify(budget))
+      return sendJson({ code: "INVALID" }, 422)
     return sendJson({
       data: {
         requestId: reqId,
-        strategy: "CHEAPEST_SPLIT",
+        ...input,
+        requestVersion: 2,
+        ...(input.budgetVnd && { recommendationHash: confirmed.recommendationHash }),
         asOfDate: "2026-12-13",
         lines: [],
         subtotalVnd: "24000000",
@@ -338,10 +349,12 @@ const server = createServer(async (req, res) => {
     })
   }
   if (url.pathname === "/api/v1/purchase-requests/" + reqId + "/sourcing/commit" && req.method === "POST") {
+    if (req.headers["if-match"] !== '"2"' || raw.toString() !== JSON.stringify(confirmed))
+      return sendJson({ code: "STALE_OFFER" }, 409)
     return sendJson(
       {
         data: {
-          plan: { id: randomUUID(), requestId: reqId, strategy: "CHEAPEST_SPLIT", status: "COMMITTED", totalVnd: "25200000", allocationCount: 1, createdBy: person, createdAt: "2026-12-13T10:08:00Z" },
+          plan: { id: randomUUID(), requestId: reqId, ...budget, status: "COMMITTED", totalVnd: "25200000", allocationCount: 1, createdBy: person, createdAt: "2026-12-13T10:08:00Z" },
           purchaseRequest: { ...sampleRequest, status: "ALLOCATED", version: 3 },
           purchaseOrders: [samplePo],
           alreadyCommitted: false,
@@ -458,16 +471,29 @@ it("proxies WP07 purchase-requests, sourcing, purchase-orders PATCH/dispatch, an
     new NextRequest(base + "/api/master/purchase-requests/" + reqId + "/sourcing/preview", {
       method: "POST",
       headers,
-      body: JSON.stringify({ strategy: "CHEAPEST_SPLIT" }),
+      body: JSON.stringify({ strategy: "LOWEST_TOTAL_VND" }),
     }),
   )
   expect(preview.status).toBe(200)
+
+  const capped = await masterPost(
+    new NextRequest(base + "/api/master/purchase-requests/" + reqId + "/sourcing/preview", {
+      method: "POST",
+      headers: { ...headers, "idempotency-key": randomUUID() },
+      body: JSON.stringify(budget),
+    }),
+  )
+  expect((await capped.json()).data).toMatchObject({
+    ...budget,
+    recommendationHash: confirmed.recommendationHash,
+    requestVersion: 2,
+  })
 
   const commitNoMatch = await masterPost(
     new NextRequest(base + "/api/master/purchase-requests/" + reqId + "/sourcing/commit", {
       method: "POST",
       headers,
-      body: JSON.stringify({ strategy: "CHEAPEST_SPLIT", allocations: [] }),
+      body: JSON.stringify(confirmed),
     }),
   )
   expect(commitNoMatch.status).toBe(428)
@@ -476,7 +502,7 @@ it("proxies WP07 purchase-requests, sourcing, purchase-orders PATCH/dispatch, an
     new NextRequest(base + "/api/master/purchase-requests/" + reqId + "/sourcing/commit", {
       method: "POST",
       headers: { ...headers, "if-match": '"2"', "idempotency-key": randomUUID() },
-      body: JSON.stringify({ strategy: "CHEAPEST_SPLIT", allocations: [] }),
+      body: JSON.stringify(confirmed),
     }),
   )
   expect(commitOk.status).toBe(201)
@@ -575,6 +601,10 @@ it("renders Purchase Requests, Purchase Orders with simulation banner, and Appro
   expect(prHtml).toContain("PR-2026-0001")
   expect(prHtml).toContain("SYN-PM-0101")
   expect(prHtml).toContain("Preview sourcing")
+  expect(prHtml).toContain('value="LOWEST_TOTAL_VND"')
+  expect(prHtml).toContain('value="FASTEST_LEAD"')
+  expect(prHtml).toContain('value="LOWEST_LANDED_COST"')
+  expect(renderView("/purchase-requests/" + reqId, ["Approver"])).not.toContain("Preview sourcing")
 
   const poHtml = renderView("/purchase-orders/" + poId, ["Buyer", "Approver"])
   expect(poHtml).toContain("PO-2026-0001")

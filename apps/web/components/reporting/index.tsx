@@ -26,6 +26,7 @@ import { Badge, Button, Empty, PageHeader } from "@/components/ui"
 import { useApp } from "@/lib/app"
 import type { AIQualityReport, Audit, DashboardSummary, ProcurementReport } from "@/lib/core.generated"
 import { formatVnd } from "@/lib/design/money"
+import { Impact } from "./impact"
 import { Exports } from "./exports"
 import { OrderFields } from "./fields"
 import "../catalog/catalog.css"
@@ -473,6 +474,7 @@ function AIQuality() {
         {data && (
           <>
             <Period start={data.startDate} end={data.endDate} />
+            <Impact filters={filters} />
             <div className="report-bento">
               <section className="panel stack">
                 <h3>{t("Match decision split", "Phân bố quyết định đối sánh")}</h3>

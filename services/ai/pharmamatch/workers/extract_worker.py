@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 import httpx
+from celery.exceptions import SoftTimeLimitExceeded  # pyright: ignore[reportMissingTypeStubs]
 
 from pharmamatch.clients.core_internal import (
     CoreInternalClient,
@@ -16,6 +17,7 @@ from pharmamatch.clients.core_internal import (
 from pharmamatch.extraction.pipeline import run_extraction_pipeline
 from pharmamatch.observability import observe
 from pharmamatch.security.sandbox_scanner import HARD_MAX_FILE_BYTES
+from pharmamatch.stage_timings import AttemptTimings, measure
 from pharmamatch.workers.base import (
     LeaseHeartbeater,
     default_traceparent,
@@ -71,9 +73,11 @@ def execute_extract_job(
     simulate_fault_raw = claim.payload.get("simulateFault")
     simulate_fault = str(simulate_fault_raw) if simulate_fault_raw else None
 
+    timings = AttemptTimings("OCR", "EXTRACTION")
     if not document_id or not input_hash or not tenant_id:
         try:
             core.fail_job(
+                observations=timings.observations(),
                 job_id=job_id,
                 worker_id=resolved_worker,
                 fence_token=claim.fence_token,
@@ -118,7 +122,11 @@ def execute_extract_job(
             if abort_event.is_set():
                 raise StaleFenceError("Lease lost before extraction")
 
-            with observe("extract", traceparent or active_trace) as extraction_trace:
+            with (
+                timings.collect(),
+                observe("extract", traceparent or active_trace) as extraction_trace,
+                measure("EXTRACTION") as extraction,
+            ):
                 output = run_extraction_pipeline(
                     data=quarantine.content,
                     document_id=document_id,
@@ -131,6 +139,14 @@ def execute_extract_job(
                     traceparent=extraction_trace,
                     core=core,
                     simulate_fault=simulate_fault,
+                )
+
+                extraction.degraded = (
+                    output.extraction_status == "EXTRACTION_INCOMPLETE"
+                    or output.fallback_used
+                    or output.repair_attempts > 0
+                    or timings.degraded("OCR")
+                    or not output.rows
                 )
 
             for page in output.pages:
@@ -180,6 +196,7 @@ def execute_extract_job(
                 fence_token=claim.fence_token,
                 input_hash=input_hash,
             )
+            payload["observations"] = timings.observations()
             recorded = core.record_extraction_result(
                 document_id=document_id,
                 payload=payload,
@@ -199,6 +216,7 @@ def execute_extract_job(
         except StaleFenceError:
             return {"status": "ABORTED_STALE_FENCE", "jobId": job_id}
         except (
+            SoftTimeLimitExceeded,
             CoreInternalError,
             httpx.HTTPError,
             OSError,
@@ -209,11 +227,17 @@ def execute_extract_job(
                 return {"status": "ABORTED_STALE_FENCE", "jobId": job_id}
             try:
                 core.fail_job(
+                    observations=timings.observations(),
                     job_id=job_id,
                     worker_id=resolved_worker,
                     fence_token=claim.fence_token,
-                    error_code="EXTRACTION_INFRA_ERROR",
-                    error_message=str(exc)[:500] or "Extraction infrastructure error",
+                    error_code="TIMEOUT"
+                    if isinstance(
+                        exc,
+                        (SoftTimeLimitExceeded, httpx.TimeoutException, TimeoutError),
+                    )
+                    else "EXTRACTION_INFRA_ERROR",
+                    error_message="Extraction infrastructure error",
                     retryable=True,
                     retry_after_seconds=15,
                     request_id=resolved_req,

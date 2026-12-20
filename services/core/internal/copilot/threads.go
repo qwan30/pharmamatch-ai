@@ -58,6 +58,7 @@ type ResearchAnalysisRequest struct {
 }
 
 type ResearchTurnInput struct {
+	Goal            string                   `json:"goal,omitempty"`
 	Message         string                   `json:"message"`
 	Locale          string                   `json:"locale"`
 	Architecture    string                   `json:"architecture"`
@@ -223,9 +224,6 @@ func startTurn(ctx context.Context, tx *db.TenantTx, req command.Request) (comma
 }
 
 func startResearchTurn(ctx context.Context, tx *db.TenantTx, req command.Request) (command.Result, error) {
-	if os.Getenv("PM_RESEARCH_COPILOT_ENABLED") != "true" {
-		return command.Result{}, command.Problem("RESEARCH_COPILOT_DISABLED", 403)
-	}
 	var in ResearchTurnInput
 	if err := command.Decode(req.Body, &in); err != nil {
 		return command.Result{}, err
@@ -234,8 +232,14 @@ func startResearchTurn(ctx context.Context, tx *db.TenantTx, req command.Request
 	if message == "" || utf8.RuneCountInString(message) > 4000 || strings.ContainsRune(message, 0) || (in.Locale != "vi" && in.Locale != "en") {
 		return command.Result{}, command.Problem("INVALID", 422)
 	}
+	if in.Architecture != "D0" && os.Getenv("PM_RESEARCH_COPILOT_ENABLED") != "true" {
+		return command.Result{}, command.Problem("RESEARCH_COPILOT_DISABLED", 403)
+	}
+	if err := validateWeeklyScope(in); err != nil {
+		return command.Result{}, err
+	}
 	switch in.Architecture {
-	case "WP09", "S1", "M1", "M1_3TURN", "M1_DET_VERIFIER", "M1_FIXED_ROLES":
+	case "D0", "WP09", "S1", "M1", "M1_3TURN", "M1_DET_VERIFIER", "M1_FIXED_ROLES":
 	default:
 		return command.Result{}, command.Problem("INVALID", 422)
 	}

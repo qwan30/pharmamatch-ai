@@ -27,8 +27,12 @@ var researchTools = map[string]ToolSpec{
 	"optimize_weekly_procurement":     {"", "procurement.read", "", "/purchase-requests/"},
 }
 
+func weeklyAccess(perms []string) bool {
+	return slices.Contains(perms, "procurement.read") && slices.Contains(perms, "catalog.read") && slices.Contains(perms, "inventory.read") && slices.Contains(perms, "document.read")
+}
+
 func researchToolNames(permissions []string) []string {
-	base := toolNames(permissions)
+	base := make([]string, 0, len(researchTools))
 	for name, spec := range researchTools {
 		if slices.Contains(permissions, spec.Permission) {
 			base = append(base, name)
@@ -78,22 +82,26 @@ func parseWeeklyArgs(name string, raw json.RawMessage) (weeklySnapshotArgs, time
 	return args, asOf, capVnd, nil
 }
 
-func executeResearchTool(ctx context.Context, tx *db.TenantTx, name, actor string, arguments json.RawMessage) (ToolReply, error) {
+func executeResearchTool(ctx context.Context, tx *db.TenantTx, name, actor string, arguments json.RawMessage, scope *ResearchAnalysisRequest) (ToolReply, error) {
 	args, asOfUTC, capVnd, bad := parseWeeklyArgs(name, arguments)
 	if bad != nil {
 		return ToolReply{}, bad
 	}
+	request := ""
+	if scope == nil || scope.WarehouseID == nil || scope.WeekStartVN == nil || args.WarehouseID != *scope.WarehouseID || args.WeekStartVN != *scope.WeekStartVN || args.AsOf != nil || name == "optimize_weekly_procurement" && capVnd != scope.BudgetCapVnd {
+		return ToolReply{}, command.Problem("FORBIDDEN", 403)
+	}
+	if scope.RequestID != nil {
+		request = *scope.RequestID
+	}
+	capVnd = scope.BudgetCapVnd
 	reply := ToolReply{AsOf: asOfUTC, SourceRefs: []Source{}, Warnings: []string{}}
 	member, err := tx.Queries().CheckMember(ctx, actor)
 	if err != nil {
 		return reply, err
 	}
 	perms := db.Permissions(member.Roles)
-	hasAll := member.Status == "ACTIVE" &&
-		slices.Contains(perms, "procurement.read") &&
-		slices.Contains(perms, "catalog.read") &&
-		slices.Contains(perms, "inventory.read") &&
-		slices.Contains(perms, "document.read")
+	hasAll := member.Status == "ACTIVE" && weeklyAccess(perms)
 
 	if !hasAll {
 		wh := args.WarehouseID
@@ -154,7 +162,7 @@ func executeResearchTool(ctx context.Context, tx *db.TenantTx, name, actor strin
 	}
 
 	prRows, err := tx.Queries().ListWeeklyOpenPurchaseRequestLines(ctx, q.ListWeeklyOpenPurchaseRequestLinesParams{
-		WarehouseID: args.WarehouseID, PageLimit: weeklyReadCap + 1,
+		WarehouseID: args.WarehouseID, ScopeRequest: request, PageLimit: weeklyReadCap + 1,
 	})
 	if err != nil {
 		return reply, err
@@ -162,17 +170,6 @@ func executeResearchTool(ctx context.Context, tx *db.TenantTx, name, actor strin
 	truncated := len(prRows) > int(weeklyReadCap)
 	if len(prRows) > int(weeklyReadCap) {
 		prRows = prRows[:weeklyReadCap]
-	}
-
-	docRows, err := tx.Queries().ListWeeklyQuoteDocuments(ctx, q.ListWeeklyQuoteDocumentsParams{
-		AsOf: pgtype.Timestamptz{Time: asOfUTC, Valid: true}, PageLimit: weeklyReadCap + 1,
-	})
-	if err != nil {
-		return reply, err
-	}
-	if len(docRows) > int(weeklyReadCap) {
-		truncated = true
-		docRows = docRows[:weeklyReadCap]
 	}
 
 	invRows, err := tx.Queries().GetWeeklyInventoryDigest(ctx, args.WarehouseID)
@@ -201,6 +198,17 @@ func executeResearchTool(ctx context.Context, tx *db.TenantTx, name, actor strin
 		})
 	}
 
+	docRows, err := tx.Queries().ListWeeklyQuoteDocuments(ctx, q.ListWeeklyQuoteDocumentsParams{
+		SkuIds: skuIDs, AsOf: pgtype.Timestamptz{Time: asOfUTC, Valid: true}, PageLimit: weeklyReadCap + 1,
+	})
+	if err != nil {
+		return reply, err
+	}
+	if len(docRows) > int(weeklyReadCap) {
+		truncated = true
+		docRows = docRows[:weeklyReadCap]
+	}
+
 	var offerRows []q.ListWeeklyActiveOffersRow
 	if len(skuIDs) > 0 {
 		offerRows, err = tx.Queries().ListWeeklyActiveOffers(ctx, q.ListWeeklyActiveOffersParams{
@@ -222,7 +230,7 @@ func executeResearchTool(ctx context.Context, tx *db.TenantTx, name, actor strin
 		if d.SupplierID.Valid {
 			supID = d.SupplierID.String()
 		}
-		processed := d.Status == "APPLIED" || d.Status == "READY"
+		processed := d.Status == "APPLIED"
 		quoteDocs = append(quoteDocs, procurement.WeeklyQuoteDoc{
 			DocumentID: d.DocumentID,
 			SupplierID: supID,
@@ -277,12 +285,10 @@ func executeResearchTool(ctx context.Context, tx *db.TenantTx, name, actor strin
 	snapPayload, _ := json.Marshal(map[string]any{
 		"warehouseId":       args.WarehouseID,
 		"weekStartVn":       args.WeekStartVN,
-		"asOf":              asOfUTC.Format(time.RFC3339),
+		"vnDay":             asOfUTC.Add(7 * time.Hour).Format(time.DateOnly),
 		"budgetCapVnd":      capVnd,
 		"inventoryRevision": invDigest,
-		"demandCount":       len(demandLines),
-		"docCount":          len(quoteDocs),
-		"offerCount":        len(offers),
+		"requests":          prRows, "documents": docRows, "offers": offerRows,
 	})
 	snapSum := sha256.Sum256(snapPayload)
 	snapHash := hex.EncodeToString(snapSum[:])

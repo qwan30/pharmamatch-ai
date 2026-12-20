@@ -184,7 +184,8 @@ def recovery():
             "SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity",
             capture_output=True,
         )
-        assert count.stdout.strip() == b"70", count.stdout.strip()
+        assert count.stdout.strip() == b"75", count.stdout.strip()
+        print("75 FORCE RLS tables verified after disposable migration recovery")
     finally:
         compose(*cmd, "dropdb", "-U", "postgres", probe)
 
@@ -287,6 +288,7 @@ def integration():
             "pytest",
             "-v",
             str(wp06_test),
+            "tests/integration/test_p0_reliability.py",
             log="wp06-integration.log",
         )
     wp07_test = ROOT / "tests/integration/test_wp07_procurement.py"
@@ -300,6 +302,7 @@ def integration():
             "pytest",
             "-v",
             str(wp07_test),
+            "tests/integration/test_budget_sourcing.py",
             log="wp07-integration.log",
         )
     wp08_test = ROOT / "tests/integration/test_wp08_receiving_inventory_invoicing.py"
@@ -326,6 +329,11 @@ def integration():
         "tests/integration/test_wp09_copilot.py",
         "tests/integration/test_wp10_exports.py",
         "tests/integration/test_wp11_evaluations.py",
+        "tests/integration/test_p1_trace.py",
+        "tests/integration/test_p1_retry.py",
+        "tests/integration/test_p3_impact.py",
+        "tests/integration/test_portal_pilot.py",
+        "tests/integration/test_procurement_step3_copilot.py::test_step3_research_disabled_default_and_wp09_intact",
         log="wp09-wp11-integration.log",
     )
 
@@ -474,7 +482,9 @@ if __name__ == "__main__":
         "test-catalog": catalog,
         "test-security": security,
         "test-faults": faults,
-        "test-e2e": lambda: run(*PNPM, "--dir", SKILL, "verify", "--enabled"),
+        "test-e2e": lambda: run(
+            *PNPM, "--dir", SKILL, "verify", "--enabled", log="browser-journeys.log"
+        ),
         "recovery": recovery,
         "health": health,
     }[command]()

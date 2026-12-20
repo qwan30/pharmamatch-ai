@@ -166,6 +166,39 @@ export async function reviewJourney(
       await scan("review center queue")
     })
 
+    await step("Resolve an inconsistent price against its source and verify the new revision", async () => {
+      const { task, anchor, tag } = JSON.parse(readFileSync(join(out, "review-case.json"), "utf8"))
+      assert.match(task, /^[a-f0-9-]{36}$/)
+      await page.goto(SITE + "/review/" + task)
+      const hold = page.getByTestId("row-hold")
+      await expect(hold).toContainText(t("Check the quantity", "Kiểm tra số lượng"))
+      await expect(page.locator(".rev-anchor").filter({ hasText: tag }).first()).toContainText("25000")
+      await button("Claim task (15m)", "Nhận duyệt (15 phút)").click()
+      const price = page.locator('input[name="unitPriceVnd"]')
+      await expect(price).toBeEnabled()
+      await expect(price).toHaveValue("12300")
+      await expect(button("Confirm match", "Xác nhận khớp")).toHaveCount(0)
+      await hold.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: join(out, "price-hold.png") })
+      await price.fill("12500")
+      await page.locator('input[name="reason"]').fill("Verify synthetic line price against source total")
+      const [reply] = await Promise.all([
+        page.waitForResponse(SITE + "/api/master/review/tasks/" + task + "/correct"),
+        button("Save correction", "Lưu chỉnh sửa").click(),
+      ])
+      const result = (await reply.json()).data
+      assert(reply.ok(), "Correction failed " + reply.status())
+      assert.deepEqual(result.row.evidenceIds, [anchor])
+      assert.equal(result.row.unitPriceVnd, "12500")
+      assert.equal(result.row.revisionNo, 2)
+      assert.deepEqual(result.row.issues, [])
+      assert(result.rematchJobId)
+      await page.reload()
+      await expect(price).toHaveValue("12500")
+      await expect(hold).toHaveCount(0)
+      await snap("corrected-price")
+    })
+
     await step("Inspect connected /review/:taskId 3-pane detail and mobile layout", async () => {
       const listRes = await page.request.get(`${SITE}/api/master/review/tasks?limit=20`, {
         headers: { "X-Tenant": TENANT_A },

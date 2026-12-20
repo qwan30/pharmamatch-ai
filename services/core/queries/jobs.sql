@@ -47,8 +47,14 @@ RETURNING id, tenant_id, version, entity_type, entity_id, run_id, stage, chunk_i
  requested_by, created_at, updated_at;
 
 -- name: InsertJobAttempt :one
-INSERT INTO job_attempts(tenant_id, job_id, attempt_no, fence_token, worker_id, outcome)
-VALUES ($1, $2, $3, $4, $5, 'RUNNING')
+INSERT INTO job_attempts(tenant_id, job_id, attempt_no, fence_token, worker_id, outcome, usage, started_at)
+SELECT j.tenant_id, j.id, COALESCE((
+  SELECT max(a.attempt_no) FROM job_attempts a WHERE a.tenant_id = j.tenant_id AND a.job_id = j.id
+), 0) + 1, j.fence_token, j.lease_owner, 'RUNNING',
+ jsonb_build_object('generation', j.generation, 'generationAttempt', j.attempt_count,
+                    'queueWaitMs', GREATEST(0, floor(extract(epoch FROM j.updated_at - j.due_at) * 1000)::bigint)),
+ j.updated_at
+FROM jobs j WHERE j.id = sqlc.arg(job_id)::uuid AND j.state = 'RUNNING'
 RETURNING id, job_id, attempt_no, fence_token, worker_id, outcome, error_code, error_message, started_at, finished_at;
 
 -- name: HeartbeatJobRow :one
@@ -102,8 +108,16 @@ UPDATE job_attempts
 SET outcome = $1,
     error_code = $2,
     error_message = $3,
+    usage = usage || COALESCE(sqlc.narg(metrics)::jsonb, '{}'::jsonb),
     finished_at = clock_timestamp()
 WHERE job_id = $4 AND fence_token = $5 AND outcome = 'RUNNING';
+
+-- name: LatestDocumentJob :one
+SELECT j.id FROM jobs j
+JOIN documents d ON d.tenant_id = j.tenant_id AND d.id = j.entity_id
+WHERE j.entity_id = $1 AND j.entity_type = 'DOCUMENT' AND d.retention_state = 'ACTIVE'
+ORDER BY j.created_at DESC, j.id DESC
+LIMIT 1;
 
 -- name: CancelJobRow :one
 UPDATE jobs

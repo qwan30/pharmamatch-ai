@@ -19,7 +19,6 @@ const dosageUnits = `viên\s+nang|vien\s+nang|tablets?|capsules?|viên|vien`
 
 var (
 	strengthPattern   = regexp.MustCompile(`(?i)(-?` + rowDecimal + `)\s*(` + measurement + `)(?:\s*(?:/|per\s+|trên\s+)\s*(` + rowDecimal + `)?\s*(` + measurement + `|` + dosageUnits + `))?`)
-	ingredientToken   = regexp.MustCompile(`(?i)\b(amoxicillin|paracetamol|acetaminophen|caffeine|ibuprofen|ing-[a-z0-9-]+|syn-[0-9]+-[a-z]+)\b`)
 	ingredientPattern = regexp.MustCompile(`(?i)(?:^|[^\pL\pN_-])(amoxicillin|paracetamol|acetaminophen|caffeine|ibuprofen|ing-[a-z0-9-]+|syn-[0-9]+-[a-z]+)\s*:?\s*$`)
 	packPattern       = regexp.MustCompile(`(?i)\b(hộp|hop|box|chai|lọ|lo|bottle|tuýp|tuyp|tube|vỉ|vi|blister|h)\s*(?:of\s+|/\s*)?([0-9]{1,9})(?:\s*(?:vỉ|vi|blisters?)?\s*[x×]\s*([0-9]{1,9}))?(?:\s*(` + dosageUnits + `|ml|g|blisters?|vỉ|vi))?`)
 )

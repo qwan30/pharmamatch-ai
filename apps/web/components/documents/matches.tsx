@@ -97,7 +97,7 @@ function CandidateRow({ candidate, rank }: { candidate: MatchCandidate; rank: nu
 function RowMatchCard({ row }: { row: RowMatchResult }) {
   const { t } = useApp()
   return (
-    <div className="doc-match-row stack">
+    <div id={"row-" + row.rowId} tabIndex={-1} className="doc-match-row stack">
       <div className="between">
         <div className="row">
           <strong className="doc-hash">{row.sourceRowKey}</strong>

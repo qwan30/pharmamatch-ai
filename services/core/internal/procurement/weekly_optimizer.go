@@ -107,6 +107,8 @@ type WeeklyScope struct {
 }
 
 type WeeklyAllocation struct {
+	RequestID       string `json:"requestId"`
+	UsableBaseUnits string `json:"usableBaseUnits"`
 	RequestLineID   string `json:"requestLineId"`
 	OfferID         string `json:"offerId"`
 	OfferRevisionID string `json:"offerRevisionId"`
@@ -119,12 +121,14 @@ type WeeklyAllocation struct {
 }
 
 type WeeklyShortfall struct {
-	RequestLineID  string `json:"requestLineId"`
-	SkuID          string `json:"skuId"`
-	RequestedPacks int64  `json:"requestedPacks"`
-	AllocatedPacks int64  `json:"allocatedPacks"`
-	ShortfallPacks int64  `json:"shortfallPacks"`
-	Reason         string `json:"reason,omitempty"`
+	RequestID       string `json:"requestId"`
+	UsableBaseUnits string `json:"usableBaseUnits"`
+	RequestLineID   string `json:"requestLineId"`
+	SkuID           string `json:"skuId"`
+	RequestedPacks  int64  `json:"requestedPacks"`
+	AllocatedPacks  int64  `json:"allocatedPacks"`
+	ShortfallPacks  int64  `json:"shortfallPacks"`
+	Reason          string `json:"reason,omitempty"`
 }
 
 type WeeklyExcludedOffer struct {
@@ -244,8 +248,7 @@ func UsableLotBaseUnits(lots []WeeklyInventoryLot, warehouseID, skuID string, as
 		if lot.WarehouseID != warehouseID || lot.SkuID != skuID {
 			continue
 		}
-		switch lot.Disposition {
-		case "EXPIRED", "QUARANTINE", "QUARANTINED", "DAMAGED", "HELD":
+		if lot.Disposition != "AVAILABLE" || lot.AvailableBaseUnits < 0 {
 			excluded = append(excluded, WeeklyExcludedLot{LotID: lot.LotID, Reason: "LOT_" + lot.Disposition})
 			continue
 		}
@@ -393,14 +396,14 @@ func OptimizeWeeklyProcurement(ctx context.Context, req WeeklyOptimizeRequest) W
 		}
 	}
 
-	seenLotSkus := make(map[string]bool)
+	usable := make(map[string]string)
 	excludedLots := []WeeklyExcludedLot{}
 	for _, line := range demandLines {
-		if seenLotSkus[line.SkuID] {
+		if _, ok := usable[line.SkuID]; ok {
 			continue
 		}
-		seenLotSkus[line.SkuID] = true
-		_, lotsOut := UsableLotBaseUnits(req.InventoryLots, req.WarehouseID, line.SkuID, req.AsOfUTC)
+		units, lotsOut := UsableLotBaseUnits(req.InventoryLots, req.WarehouseID, line.SkuID, req.AsOfUTC)
+		usable[line.SkuID] = strconv.FormatInt(units, 10)
 		excludedLots = append(excludedLots, lotsOut...)
 	}
 
@@ -432,6 +435,9 @@ func OptimizeWeeklyProcurement(ctx context.Context, req WeeklyOptimizeRequest) W
 		}
 		if !docForbidden && !offer.CreatedViaCreateOffers {
 			reasons = append(reasons, "UNAPPLIED_QUOTE_LINE")
+		}
+		if offer.PriceVndPerOrderPack <= 0 {
+			reasons = append(reasons, "INVALID_PRICE")
 		}
 		if !offer.GatesPassed {
 			reasons = append(reasons, "IDENTITY_GATE_FAILED")
@@ -491,7 +497,7 @@ func OptimizeWeeklyProcurement(ctx context.Context, req WeeklyOptimizeRequest) W
 	}
 	sort.Strings(missingData)
 
-	if req.Truncated || len(unprocessed) > 0 {
+	if req.Truncated || len(missingData) > 0 {
 		reasons := append([]string{}, missingData...)
 		if req.Truncated {
 			reasons = append(reasons, "TRUNCATED_READ")
@@ -767,8 +773,10 @@ func OptimizeWeeklyProcurement(ctx context.Context, req WeeklyOptimizeRequest) W
 
 	revRemainingCount := make(map[string]int, len(revCount))
 	revAssignedVnd := make(map[string]int64, len(revCount))
-	for revID, cnt := range revCount {
-		revRemainingCount[revID] = cnt
+	for idx, qty := range bestQty {
+		if qty > 0 {
+			revRemainingCount[eligibleOffers[pairs[idx].offerIdx].OfferRevisionID]++
+		}
 	}
 
 	for idx, qty := range bestQty {
@@ -796,7 +804,7 @@ func OptimizeWeeklyProcurement(ctx context.Context, req WeeklyOptimizeRequest) W
 			}
 			revAssignedVnd[off.OfferRevisionID] += int64(lineTot)
 		}
-		allocs = append(allocs, WeeklyAllocation{
+		allocs = append(allocs, WeeklyAllocation{RequestID: line.RequestID, UsableBaseUnits: usable[line.SkuID],
 			RequestLineID:   line.RequestLineID,
 			OfferID:         off.OfferID,
 			OfferRevisionID: off.OfferRevisionID,
@@ -818,6 +826,9 @@ func OptimizeWeeklyProcurement(ctx context.Context, req WeeklyOptimizeRequest) W
 		}
 	}
 
+	for _, line := range demandLines {
+		reqIDs[line.RequestID] = true
+	}
 	if len(reqIDs) == 1 {
 		for rid := range reqIDs {
 			scope.RequestID = &rid
@@ -828,7 +839,7 @@ func OptimizeWeeklyProcurement(ctx context.Context, req WeeklyOptimizeRequest) W
 	for _, line := range demandLines {
 		allocQ := allocByLine[line.RequestLineID]
 		if allocQ < int64(line.RemainingPacks) {
-			shortfalls = append(shortfalls, WeeklyShortfall{
+			shortfalls = append(shortfalls, WeeklyShortfall{RequestID: line.RequestID, UsableBaseUnits: usable[line.SkuID],
 				RequestLineID:  line.RequestLineID,
 				SkuID:          line.SkuID,
 				RequestedPacks: int64(line.RemainingPacks),
@@ -857,8 +868,8 @@ func OptimizeWeeklyProcurement(ctx context.Context, req WeeklyOptimizeRequest) W
 	totStr := strconv.FormatInt(bestTotal, 10)
 	remStr := strconv.FormatInt(capVnd-bestTotal, 10)
 	nextSteps := []string{"Preview and explicitly confirm single-supplier draft proposal."}
-	if multiSupplier {
-		nextSteps = []string{"Multi-supplier recommendation is view-only; review and split manually per supplier."}
+	if !draftEligible {
+		nextSteps = []string{"Review and recalculate each request in Buyer."}
 	}
 
 	pkt := WeeklyDecisionPacket{

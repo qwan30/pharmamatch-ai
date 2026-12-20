@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import "./copilot.css"
+import { WeeklyForm } from "./weekly"
 import { DecisionPacketCard, isStaleProposalState } from "./decision-packet"
 import { buildTurnStreamUrl, subscribeTurn } from "./stream"
 import { Button, Empty, PageHeader, Status } from "@/components/ui"
@@ -99,6 +100,7 @@ export default function Copilot() {
               {turns.map((turn) => (
                 <TurnCard key={(session.tenant ?? "") + ":" + turn.id} turn={turn} tenant={session.tenant ?? ""} refresh={query.refetch} />
               ))}
+              <WeeklyForm threadId={thread.id} busy={turns.some(turn => turn.state === "RUNNING")} />
               <MessageForm threadId={thread.id} busy={turns.filter((turn) => turn.state === "RUNNING").length >= 2} />
             </section>
           )}

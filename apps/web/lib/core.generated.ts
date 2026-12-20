@@ -896,6 +896,7 @@ export type DocumentApplyInput = {
   poId?: string | null
   invoiceNo?: string | null
   invoiceDate?: string | null
+  missingTaxBps?: number
 }
 export type DocumentApplyResult = {
   documentId: string
@@ -984,6 +985,11 @@ export type SourcingCandidateOffer = {
   eligible: boolean
   ineligibilityReasons: Array<string>
   availabilityUnknown: boolean
+  sourceDocumentId?: string
+  sourceRowId?: string
+  shippingUnknown?: boolean
+  taxUnknown?: boolean
+  trackRecord?: SupplierTrackRecord
 }
 export type SourcingAllocationItem = {
   requestLineId: string
@@ -999,6 +1005,9 @@ export type SourcingAllocationItem = {
   lineTaxVnd: string
   lineTotalVnd: string
   leadDays: number
+  discountVnd?: string
+  shippingVnd?: string
+  landedTotalVnd?: string
 }
 export type SourcingPreviewLine = {
   requestLineId: string
@@ -1011,6 +1020,12 @@ export type SourcingPreviewLine = {
   proposedAllocations: Array<SourcingAllocationItem>
   unallocatedPacks: number
   warnings: Array<string>
+  availableBaseUnits?: string
+  baseUnitsPerOrderPack?: number
+  orderUnit?: string
+  otherOpenRequests?: number
+  openOrderedPacks?: string
+  expiringBaseUnits?: string
 }
 export type SourcingPreviewAllocationOverride = {
   requestLineId: string
@@ -1022,6 +1037,7 @@ export type SourcingPreviewInput = {
   strategy: string
   asOfDate?: string | null
   allocations?: Array<SourcingPreviewAllocationOverride>
+  budgetVnd?: string
 }
 export type SourcingPlanPreview = {
   requestId: string
@@ -1036,6 +1052,12 @@ export type SourcingPlanPreview = {
   totalVnd: string
   supplierCount: number
   warnings: Array<string>
+  budgetVnd?: string
+  recommendationHash?: string
+  remainingBudgetVnd?: string
+  requestVersion?: number
+  fastestTotalVnd?: string
+  savingsVnd?: string
 }
 export type CommitSourcingAllocationInput = {
   requestLineId: string
@@ -1047,6 +1069,8 @@ export type CommitSourcingPlanInput = {
   strategy: string
   notes?: string | null
   allocations: Array<CommitSourcingAllocationInput>
+  budgetVnd?: string
+  recommendationHash?: string
 }
 export type SourcingPlanSummary = {
   id: string
@@ -1057,6 +1081,8 @@ export type SourcingPlanSummary = {
   allocationCount: number
   createdBy: string
   createdAt: string
+  budgetVnd?: string
+  recommendationHash?: string
 }
 export type PurchaseOrderLineInput = {
   skuId: string
@@ -1697,6 +1723,8 @@ export type DecisionAllocation = {
   skuCode?: string
   qtyPacks: number
   lineTotalVnd: string
+  requestId?: string
+  usableBaseUnits?: string
 }
 export type DecisionShortfall = {
   requestLineId: string
@@ -1705,6 +1733,8 @@ export type DecisionShortfall = {
   allocatedPacks: number
   shortfallPacks: number
   reason?: string
+  requestId?: string
+  usableBaseUnits?: string
 }
 export type ExcludedOfferSummary = {
   offerRevisionId: string
@@ -1747,6 +1777,235 @@ export type StartResearchCopilotTurnInput = {
   architecture: string
   maxModelTurns?: number
   analysisRequest?: AnalysisRequest
+  goal?: string
+}
+export type TraceStage = {
+  stage: string
+  status: string
+  durationMs: number
+  calls: number
+}
+export type TraceAttempt = {
+  attemptNo: number
+  generation: number | null
+  outcome: string
+  startedAt: string
+  finishedAt: string | null
+  durationMs: number | null
+  queueWaitMs: number | null
+  errorClass: string | null
+  errorCode: string | null
+  observations: Array<TraceStage>
+}
+export type TraceJob = {
+  id: string
+  stage: string
+  state: string
+  runId: string
+  traceId: string | null
+  generation: number
+  createdAt: string
+  attempts: Array<TraceAttempt>
+  attemptsTruncated: boolean
+}
+export type TraceUsage = {
+  calls: number
+  inputTokens: number
+  outputTokens: number
+  cacheTokens: number
+  cacheRateBps: number | null
+  estimatedCostMicroUsd: number
+  fallbackCalls: number
+  repairCalls: number
+}
+export type TraceProviderCall = {
+  jobId: string | null
+  provider: string
+  model: string
+  status: string
+  latencyMs: number
+  attemptNo: number
+  fallbackUsed: boolean
+  repairUsed: boolean
+  errorClass: string | null
+  inputTokens: number
+  outputTokens: number
+  cacheTokens: number
+  estimatedCostMicroUsd: number
+}
+export type TraceRow = {
+  ordinal: number
+  confidenceBps: number
+  evidenceCount: number
+  decision: string | null
+  reasons: Array<string>
+  candidateCount: number
+  topScoreBps: number | null
+  failedGates: Array<string>
+  exact: boolean
+}
+export type AiTrace = {
+  entityType: string
+  entityId: string
+  requestIds: Array<string>
+  requestsTruncated: boolean
+  jobs: Array<TraceJob>
+  jobsTruncated: boolean
+  usageVisible: boolean
+  usage: TraceUsage
+  providerCalls: Array<TraceProviderCall>
+  callsTruncated: boolean
+  documentStatus: string | null
+  documentType: string | null
+  pageCount: number | null
+  inputBytes: number | null
+  currentRunId: string | null
+  extractionMethod: string | null
+  parserVersion: string | null
+  modelVersion: string | null
+  confidenceBps: number | null
+  retrievalDegraded: boolean | null
+  rowCount: number | null
+  rows: Array<TraceRow>
+  rowsTruncated: boolean
+  documentReasons: Array<string>
+}
+export type QuotePricePoint = {
+  day: string
+  priceVnd: string
+  documentId: string
+  rowId: string
+}
+export type SupplierTrackRecord = {
+  receipts: number
+  cleanReceipts: number
+  priorPrices: Array<QuotePricePoint>
+  priceDeltaVnd?: string
+}
+export type ImpactObservation = {
+  caseId: string
+  arm: string
+  confirmed: boolean
+  valid: boolean
+  reviewSeconds: number
+  procurementSeconds: number
+  checkingSeconds: number
+  correctionSeconds: number
+  aiWaitSeconds: number
+  elapsedSeconds: number
+  rows: number
+  autoMatched: number
+  reviewed: number
+  knownDiscrepancies: number
+  detected: number
+  falsePositives: number
+  rework: number
+  hourlyVnd: number
+  aiVnd: number
+  readySeconds?: number
+  leadSeconds?: number
+}
+export type ImpactReceipt = {
+  id: string
+}
+export type ImpactArm = {
+  arm: string
+  reviewSeconds: number
+  procurementSeconds: number
+  checkingSeconds: number
+  correctionSeconds: number
+  aiWaitSeconds: number
+  elapsedSeconds: number
+  rows: number
+  autoMatched: number
+  reviewed: number
+  knownDiscrepancies: number
+  detected: number
+  falsePositives: number
+  rework: number
+  attempts: number
+  valid: number
+  readySeconds: number
+  readyCount: number
+  leadSeconds: number
+  leadCount: number
+  aiVnd: number
+  laborVnd: number
+  activeSeconds: number
+  validElapsedSeconds: number
+  minActiveSeconds: number
+  maxActiveSeconds: number
+  missed: number
+}
+export type ImpactReport = {
+  documents: number
+  readyDocuments: number
+  documentSeconds: number
+  orders: number
+  receivedOrders: number
+  orderSeconds: number
+  reviews: number
+  resolvedReviews: number
+  reviewSeconds: number
+  rows: number
+  autoMatched: number
+  reviewed: number
+  calls: number
+  cases: number
+  triplets: number
+  estimatedMicroUsd: string
+  allArms: Array<ImpactArm>
+  matchedArms: Array<ImpactArm>
+}
+export type PortalSubmission = {
+  externalId: string
+  supplierCode: string
+  filename: string
+  declaredType: string
+  contentType: string
+  contentBase64: string
+}
+export type PortalDelivery = {
+  id: string
+  version: number
+  supplierId: string
+  supplierCode: string
+  claimedCode: string
+  externalId: string
+  filename: string
+  sha256: string
+  status: string
+  conflict: string
+  reason: string
+  createdAt: string
+}
+export type PortalDecision = {
+  decision: string
+  reason: string
+}
+export type PortalRecovery = {
+  reason: string
+}
+export type PilotRequest = {
+  simulateFailure: boolean
+  reason: string
+}
+export type PilotReceipt = {
+  id: string
+  version: number
+  eventId: string
+  status: string
+  attempts: number
+  totalVnd: string
+  supplierId: string
+  receiptId: string
+  invoiceNo: string
+  invoiceDate: string
+  purchaseOrderId: string
+  netVnd: string
+  taxVnd: string
+  shippingVnd: string
+  currency: string
 }
 export class Client {
   constructor(private base: string) {}
@@ -2694,6 +2953,71 @@ export class Client {
   }
   startResearchCopilotTurn(threadId:string, body:StartResearchCopilotTurnInput, options:Options={}) {
     const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/copilot/threads/${encodeURIComponent(threadId)}/research-messages`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getAiTrace(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/ai/trace`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  listImpactReport(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/reports/impact`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  createImpactObservation(body:ImpactObservation, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/reports/impact`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listPortalDeliveries(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/portal-deliveries`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  submitPortalDelivery(body:PortalSubmission, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/portal-deliveries`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  retryPortalDelivery(documentId:string, body:PortalRecovery, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/portal-deliveries/${encodeURIComponent(documentId)}/retry`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  listDeliveryReviews(options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/delivery-reviews`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  decideDeliveryReview(documentId:string, body:PortalDecision, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/delivery-reviews/${encodeURIComponent(documentId)}/decide`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    headers.set("Content-Type","application/json")
+    return fetch(url,{method:"POST",headers,signal:options.signal,redirect:"error",body:JSON.stringify(body)})
+  }
+  getInvoicePilot(invoiceId:string, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/invoices/${encodeURIComponent(invoiceId)}/pilot`)
+    if(options.query) url.search=options.query.toString()
+    const headers=new Headers(options.headers)
+    return fetch(url,{method:"GET",headers,signal:options.signal,redirect:"error"})
+  }
+  runInvoicePilot(invoiceId:string, body:PilotRequest, options:Options={}) {
+    const url=new URL(this.base.replace(/\/$/,"")+`/api/v1/invoices/${encodeURIComponent(invoiceId)}/pilot`)
     if(options.query) url.search=options.query.toString()
     const headers=new Headers(options.headers)
     headers.set("Content-Type","application/json")

@@ -178,9 +178,13 @@ def lint_all():
         "scripts/documents.ts",
         "scripts/review.ts",
         "scripts/procurement.ts",
+        "scripts/buyer-sourcing.ts",
         "scripts/receiving.ts",
         "scripts/invoicing.ts",
         "scripts/copilot.ts",
+        "scripts/p3-impact.ts",
+        "scripts/weekly.ts",
+        "scripts/portal-pilot.ts",
         cwd=ROOT / SKILL,
     )
     (OUT / "lint-summary.json").write_text(

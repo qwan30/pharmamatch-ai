@@ -19,6 +19,9 @@ type reportWindow struct {
 }
 
 func Run(ctx context.Context, tx *db.TenantTx, req command.Request) (command.Result, error) {
+	if req.Operation == "createImpactObservation" {
+		return recordImpact(ctx, tx, req)
+	}
 	var data []byte
 	var err error
 	if req.Operation == "listDashboard" {
@@ -37,6 +40,8 @@ func Run(ctx context.Context, tx *db.TenantTx, req command.Request) (command.Res
 			data, err = tx.Queries().ProcurementReport(ctx, q.ProcurementReportParams{
 				FromDay: window.from, ToDay: window.to, WarehouseID: warehouse, SupplierID: supplier, StatusFilter: status,
 			})
+		case "listImpactReport":
+			return impactReport(ctx, tx, window)
 		case "listAIQualityReport":
 			data, err = tx.Queries().AIQualityReport(ctx, q.AIQualityReportParams{FromDay: window.from, ToDay: window.to})
 		default:

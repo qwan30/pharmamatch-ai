@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-PARSER_VERSION = "pm-parser-1.0.0"
+PARSER_VERSION = "pm-parser-1.1.0"
 DEFAULT_STUB_MODEL_VERSION = "stub-doc-extractor-v1"
 DEFAULT_PROMPT_VERSION = "extract-v1.0"
 

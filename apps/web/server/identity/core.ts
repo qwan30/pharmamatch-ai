@@ -154,7 +154,7 @@ export async function pages<T>(cfg: Settings, login: ServiceLogin, path: string,
 }
 export async function view(cfg: Settings, login: ServiceLogin) {
   const { orgs, current, actor } = await profileForTenant(cfg, login)
-  const warehouses = current ? await pages(cfg, login, "warehouses", warehouse) : null
+  const warehouses = current && !current.permissions.includes("portal.submit") ? await pages(cfg, login, "warehouses", warehouse) : null
   const session: Session = {
     actor,
     orgs: orgs.map(({ id, name }) => ({ id, name })),
@@ -203,7 +203,7 @@ export async function selectOrg(cfg: Settings, login: ServiceLogin, payload: unk
     await call(cfg, login, path, "", { method: "POST", body: {}, key }),
   )
   check(choice.id === result.data.id, "UNAVAILABLE", 503)
-  return { ...login, csrf: randomUUID(), tenant: choice.id }
+  return { ...login, csrf: randomUUID(), tenant: choice.id, portal: orgs.some((m) => m.id === choice.id && m.permissions.includes("portal.submit")) }
 }
 
 export async function writeWarehouse(cfg: Settings, login: ServiceLogin, payload: unknown, key: string) {

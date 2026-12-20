@@ -15,8 +15,10 @@ import Operations from "@/components/operations"
 import { AppContext, type App } from "@/lib/app"
 import { formatVnd } from "@/lib/design/money"
 import { tenantQueryKey } from "@/lib/query/keys"
-import type { AiUsageSummary, Document, DocumentDetail, DocumentExtracted, Job } from "@/lib/core.generated"
+import type { AiTrace, AiUsageSummary, Document, DocumentDetail, DocumentExtracted, Job } from "@/lib/core.generated"
 import { seed } from "@/server/seed"
+
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams({ job: jobId }) }))
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
 const org = randomUUID()
@@ -334,6 +336,9 @@ const server = createServer(async (req, res) => {
       meta: { request_id: "pg1", version: 3 },
     })
   }
+  if (url.pathname === "/api/v1/ai/trace") {
+    return sendJson({ data: Object.fromEntries(url.searchParams), meta: { request_id: "t1", version: 1 } })
+  }
   if (url.pathname === "/api/v1/ai/usage") {
     return sendJson({ data: sampleUsage, meta: { request_id: "u1", version: 1, has_more: false } })
   }
@@ -400,6 +405,25 @@ async function signIn() {
   ).json()
   return { cookie, csrf: view.session.csrf as string, host }
 }
+
+it("accepts only exact tenant-scoped trace lookups without pagination", async () => {
+  const { cookie, host } = await signIn()
+  const lookup = (query: string, tenant = org) =>
+    masterGet(new NextRequest(base + "/api/master/ai/trace?" + query, {
+      headers: { cookie, host, "x-tenant": tenant },
+    }))
+  for (const [kind, id] of [["document", docId], ["job", jobId], ["request", "trace_42.a-b"]]) {
+    const response = await lookup(`kind=${kind}&id=${id}`)
+    expect(response.status).toBe(200)
+    expect(response.headers.get("cache-control")).toContain("no-store")
+    expect((await response.json()).data).toEqual({ kind, id })
+  }
+  expect((await lookup("kind=job&id=" + jobId, randomUUID())).status).toBe(403)
+  for (const q of [
+    "kind=job&id=invalid", "kind=document", "kind=request&id=bad%20value", "kind=request&id=a&id=b",
+    "kind=request&id=" + "a".repeat(81), "kind=job&id=" + jobId + "&limit=5", "kind=other&id=" + jobId,
+  ]) expect((await lookup(q)).status).toBe(400)
+})
 
 it("proxies WP04 extracted, page image-url, and ai/usage routes through /api/master and streams page PNGs safely", async () => {
   const { cookie, csrf, host } = await signIn()
@@ -520,6 +544,30 @@ it("renders 3-panel Document extraction workspace and RBAC-gated AI usage panel"
     meta: { request_id: "u1", version: 1 },
   })
 
+  const trace: AiTrace = {
+    entityType: "DOCUMENT", entityId: docId, requestIds: ["trace_42.a-b"], requestsTruncated: false, documentReasons: [],
+    jobs: [{
+      id: jobId, stage: "DOCUMENT_EXTRACT", state: "SUCCEEDED", runId, traceId: "a".repeat(32),
+      generation: 1, createdAt: job.createdAt, attemptsTruncated: false,
+      attempts: [{
+        attemptNo: 1, generation: 1, outcome: "SUCCEEDED", startedAt: job.createdAt,
+        finishedAt: job.updatedAt, durationMs: 29, queueWaitMs: 11, errorClass: null, errorCode: null,
+        observations: [{ stage: "OCR", status: "SKIPPED", calls: 0, durationMs: 0 }],
+      }],
+    }],
+    jobsTruncated: false, usageVisible: true, providerCalls: [], callsTruncated: false,
+    usage: { calls: 2, inputTokens: 800, outputTokens: 220, cacheTokens: 100, cacheRateBps: 1250,
+      estimatedCostMicroUsd: 5, fallbackCalls: 1, repairCalls: 0 },
+    documentStatus: "NEEDS_REVIEW", documentType: "SUPPLIER_QUOTE", pageCount: 1, inputBytes: 300,
+    currentRunId: runId, extractionMethod: "CSV_DETERMINISTIC", parserVersion: "v1", modelVersion: "stub",
+    confidenceBps: 9300, retrievalDegraded: false, rowCount: 1, rowsTruncated: false,
+    rows: [{ ordinal: 1, confidenceBps: 9100, evidenceCount: 1, decision: "NEEDS_REVIEW",
+      reasons: ["LINE_TOTAL_MISMATCH"], candidateCount: 2, topScoreBps: 7800, failedGates: ["G11"], exact: false }],
+  }
+  queryClient.setQueryData(tenantQueryKey(tenantId, "master", "ai/trace?kind=job&id=" + jobId), {
+    data: trace, meta: { request_id: "t1", version: 1 },
+  })
+
   function renderView(target: "documents" | "operations", path: string, permissions: string[]) {
     const w = seed(tenantId)
     const actor = w.members[0]!
@@ -565,8 +613,18 @@ it("renders 3-panel Document extraction workspace and RBAC-gated AI usage panel"
   const opsNoAudit = renderView("operations", "/operations/jobs", ["job.inspect"])
   expect(opsNoAudit).toContain("DOCUMENT_EXTRACT")
   expect(opsNoAudit).not.toContain("Daily AI token budget")
+  expect(opsNoAudit).not.toContain('data-testid="trace-usage"')
 
   const opsWithAudit = renderView("operations", "/operations/jobs", ["job.inspect", "audit.read"])
+  expect(opsWithAudit).toContain('data-testid="trace-result"')
+  expect(opsWithAudit).toContain("trace_42.a-b")
+  expect(opsWithAudit).toContain("11 ms")
+  expect(opsWithAudit).toContain("Skipped")
+  expect(opsWithAudit).toContain("12.5%")
+  expect(opsWithAudit).toContain("0.000005")
+  expect(opsWithAudit).toContain("78%")
+  expect(opsWithAudit).toContain("G11")
+  expect(opsWithAudit).toContain("Check the quantity")
   expect(opsWithAudit).toContain("Daily AI token budget")
   expect(opsWithAudit).toContain("250,000")
   expect(opsWithAudit).toContain("244,200")

@@ -199,3 +199,19 @@ a.report-queue-row:hover {
     display: none;
   }
 }
+
+.impact-list > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.impact-list dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

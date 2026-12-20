@@ -11,13 +11,19 @@ import (
 	"pharmamatch/core/internal/platform/db"
 )
 
+func TestWeeklyReplayPermissions(t *testing.T) {
+	if !weeklyAccess(db.Permissions([]string{"Buyer"})) || weeklyAccess(db.Permissions([]string{"Reviewer"})) {
+		t.Fatal("weekly scope must be rechecked on replay")
+	}
+}
+
 func TestResearchToolsAndGrantSeparation(t *testing.T) {
 	wp09Perms := toolNames(db.Permissions([]string{"Admin"}))
 	if slices.Contains(wp09Perms, "get_weekly_procurement_snapshot") || slices.Contains(wp09Perms, "optimize_weekly_procurement") {
 		t.Fatalf("WP09 toolNames leaked research tools: %v", wp09Perms)
 	}
 	resPerms := researchToolNames(db.Permissions([]string{"Buyer"}))
-	if !slices.Contains(resPerms, "get_weekly_procurement_snapshot") || !slices.Contains(resPerms, "optimize_weekly_procurement") {
+	if len(resPerms) != 2 || !slices.Contains(resPerms, "get_weekly_procurement_snapshot") || !slices.Contains(resPerms, "optimize_weekly_procurement") {
 		t.Fatalf("Buyer researchToolNames missing weekly tools: %v", resPerms)
 	}
 
@@ -61,5 +67,22 @@ func TestParseWeeklyArgsValidation(t *testing.T) {
 	args, _, capVnd, okErr := parseWeeklyArgs("optimize_weekly_procurement", json.RawMessage(`{"warehouseId":"`+wh+`","weekStartVn":"2026-12-07","budgetCapVnd":500000000,"asOf":"2026-12-10T04:00:00Z"}`))
 	if okErr != nil || args.WarehouseID != wh || capVnd != 500000000 {
 		t.Fatalf("valid optimize args failed: args=%+v cap=%d err=%v", args, capVnd, okErr)
+	}
+}
+
+func TestWeeklyProposalRequiresExplicitScope(t *testing.T) {
+	warehouse, week, req := uuid.NewString(), "2026-12-07", uuid.NewString()
+	input := ResearchTurnInput{Architecture: "D0", Goal: "PROPOSE", AnalysisRequest: &ResearchAnalysisRequest{WarehouseID: &warehouse, WeekStartVN: &week, BudgetCapVnd: 500000000}}
+	if validateWeeklyScope(input) == nil {
+		t.Fatal("whole-warehouse proposal accepted")
+	}
+	input.AnalysisRequest.RequestID = &req
+	if err := validateWeeklyScope(input); err != nil {
+		t.Fatal(err)
+	}
+	asOf := "2027-01-01T04:00:00Z"
+	input.AnalysisRequest.AsOf = &asOf
+	if validateWeeklyScope(input) == nil {
+		t.Fatal("external clock accepted")
 	}
 }

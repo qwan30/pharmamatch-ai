@@ -1,19 +1,15 @@
 "use client"
 import { useState } from "react"
 import Link from "next/link"
-import { AlertTriangle, ArrowUpRight, Plus, Sparkles } from "lucide-react"
-import type {
-  PurchaseRequest,
-  PurchaseRequestDetail,
-  SKU,
-  SourcingCommitResult,
-  SourcingPlanPreview,
-} from "@/lib/core.generated"
+import { ArrowUpRight, Plus } from "lucide-react"
+import type { PurchaseRequest, PurchaseRequestDetail, SKU } from "@/lib/core.generated"
 import { useApp } from "@/lib/app"
 import { formatVnd } from "@/lib/design/money"
-import { Badge, Button, Empty, Modal, PageHeader, Search, Status, Tabs } from "@/components/ui"
+import { Button, Empty, Modal, PageHeader, Search, Status, Tabs } from "@/components/ui"
 import { Results, useDirectory, useList, useResource, useSave } from "@/components/catalog/api"
 import { Back, Confirm, Grid } from "@/components/catalog/shared"
+
+import { Sourcing } from "./sourcing"
 
 export function PurchaseRequestsInbox() {
   const { t, w, actor, date } = useApp()
@@ -50,7 +46,10 @@ export function PurchaseRequestsInbox() {
         items={[
           { value: "", label: t("All", "Tất cả") },
           { value: "OPEN", label: t("Open", "Đang mở") },
-          { value: "PARTIALLY_ALLOCATED", label: t("Partially allocated", "Phân bổ một phần") },
+          {
+            value: "PARTIALLY_ALLOCATED",
+            label: t("Partially allocated", "Phân bổ một phần"),
+          },
           { value: "ALLOCATED", label: t("Allocated", "Đã phân bổ") },
           { value: "CANCELLED", label: t("Cancelled", "Đã hủy") },
           { value: "CLOSED", label: t("Closed", "Đã đóng") },
@@ -216,54 +215,14 @@ function CreateRequestModal({ onClose }: { onClose: () => void }) {
 }
 
 export function PurchaseRequestDetailView({ id }: { id: string }) {
-  const { t, w, actor, locale, date, notify } = useApp()
+  const { t, w, actor, locale, date } = useApp()
   const query = useResource<PurchaseRequestDetail>("purchase-requests/" + id)
-  const { save, pending, feedback } = useSave()
-  const [strategy, setStrategy] = useState("CHEAPEST_SPLIT")
-  const [preview, setPreview] = useState<SourcingPlanPreview | null>(null)
-
   const detail = query.data?.data
   const pr = detail?.purchaseRequest
   const canEdit =
     actor.roles.some((r) => ["Admin", "Buyer"].includes(r)) ||
     !!w.permissions?.some((p) => p === "procurement.write" || p === "pr.write")
   const canSource = canEdit && !!pr && ["DRAFT", "OPEN", "PARTIALLY_ALLOCATED"].includes(pr.status)
-
-  async function runPreview() {
-    if (!pr) return
-    const result = await save<SourcingPlanPreview>({
-      path: "purchase-requests/" + pr.id + "/sourcing/preview",
-      body: { strategy },
-    })
-    if (result) setPreview(result)
-  }
-
-  async function commitPlan() {
-    if (!pr || !preview) return
-    const allocations = preview.lines.flatMap((line) =>
-      line.proposedAllocations.map((a) => ({
-        requestLineId: a.requestLineId,
-        offerId: a.offerId,
-        offerRevisionId: a.offerRevisionId,
-        allocatedPacks: a.allocatedPacks,
-      })),
-    )
-    if (!allocations.length) return
-    const result = await save<SourcingCommitResult>({
-      path: "purchase-requests/" + pr.id + "/sourcing/commit",
-      version: pr.version,
-      body: { strategy: preview.strategy, allocations },
-    })
-    if (result) {
-      setPreview(null)
-      notify(
-        t(
-          `Created ${result.purchaseOrders.length} draft purchase order(s).`,
-          `Đã tạo ${result.purchaseOrders.length} đơn mua hàng nháp.`,
-        ),
-      )
-    }
-  }
 
   return (
     <>
@@ -280,33 +239,17 @@ export function PurchaseRequestDetailView({ id }: { id: string }) {
               }
             >
               {canSource && (
-                <>
-                  <select
-                    aria-label={t("Sourcing strategy", "Chiến lược chọn nguồn")}
-                    value={strategy}
-                    onChange={(e) => setStrategy(e.target.value)}
-                  >
-                    <option value="CHEAPEST_SPLIT">{t("Cheapest split", "Chia nguồn giá tốt nhất")}</option>
-                    <option value="SINGLE_SUPPLIER">{t("Single supplier", "Một nhà cung cấp")}</option>
-                  </select>
-                  <Button disabled={pending} onClick={() => void runPreview()}>
-                    <Sparkles />
-                    {t("Preview sourcing", "Xem trước chọn nguồn")}
-                  </Button>
-                  <Confirm
-                    label={t("Cancel request", "Hủy yêu cầu")}
-                    target={pr.requestNo}
-                    path={"purchase-requests/" + pr.id + "/cancel"}
-                    version={pr.version}
-                    description={t("Cancel remaining unallocated demand.", "Hủy phần nhu cầu chưa phân bổ.")}
-                    danger
-                    reason
-                  />
-                </>
+                <Confirm
+                  label={t("Cancel request", "Hủy yêu cầu")}
+                  target={pr.requestNo}
+                  path={"purchase-requests/" + pr.id + "/cancel"}
+                  version={pr.version}
+                  description={t("Cancel remaining unallocated demand.", "Hủy phần nhu cầu chưa phân bổ.")}
+                  danger
+                  reason
+                />
               )}
             </PageHeader>
-
-            {feedback}
 
             <section className="panel stack">
               <h2>{t("Requested lines", "Danh sách mặt hàng yêu cầu")}</h2>
@@ -331,73 +274,21 @@ export function PurchaseRequestDetailView({ id }: { id: string }) {
               />
             </section>
 
-            {preview && (
-              <section className="panel stack" aria-label={t("Sourcing plan preview", "Xem trước kế hoạch chọn nguồn")}>
-                <div className="between">
-                  <div>
-                    <h2>{t("Sourcing plan preview", "Xem trước kế hoạch chọn nguồn")}</h2>
-                    <p className="small muted">
-                      {preview.strategy} · {preview.asOfDate} · {preview.supplierCount}{" "}
-                      {t("supplier(s)", "nhà cung cấp")}
-                    </p>
-                  </div>
-                  <div className="row">
-                    <strong className="numeric">{formatVnd(preview.totalVnd, locale)}</strong>
-                    <Button variant="approve" disabled={pending} onClick={() => void commitPlan()}>
-                      {t("Commit sourcing & create draft POs", "Xác nhận & tạo PO nháp")}
-                    </Button>
-                  </div>
-                </div>
-                {preview.warnings.length > 0 && (
-                  <div role="status" className="notice warning row">
-                    <AlertTriangle size={16} aria-hidden="true" />
-                    <span>{preview.warnings.join(" · ")}</span>
-                  </div>
-                )}
-                {preview.lines.map((line) => (
-                  <div className="proc-card-inset stack" key={line.requestLineId}>
-                    <div className="between">
-                      <strong>
-                        {line.skuCode} · {line.skuName}
-                      </strong>
-                      <span className="small muted">
-                        {t("Remaining", "Còn lại")}: {line.remainingPacks} · {t("Unallocated", "Chưa đủ nguồn")}:{" "}
-                        {line.unallocatedPacks}
-                      </span>
-                    </div>
-                    <Grid
-                      name={line.skuCode + " offers"}
-                      rows={line.candidates}
-                      identify={(c) => c.offerRevisionId}
-                      columns={[
-                        [t("Supplier", "Nhà cung cấp"), (c) => `${c.supplierName} (${c.supplierCode})`],
-                        [t("Price / pack", "Giá / hộp"), (c) => formatVnd(c.priceVndPerOrderPack, locale), "number"],
-                        [
-                          t("MOQ / Available", "MOQ / Sẵn có"),
-                          (c) =>
-                            `${c.moq} / ${c.availabilityUnknown || c.availableQtySnapshot === null ? t("Unknown", "Chưa rõ") : c.availableQtySnapshot}`,
-                          "number",
-                        ],
-                        [t("Valid through", "Hiệu lực đến"), (c) => c.validTo],
-                        [
-                          t("Eligibility", "Điều kiện"),
-                          (c) =>
-                            c.eligible ? (
-                              <Badge tone="success">{t("Eligible", "Hợp lệ")}</Badge>
-                            ) : (
-                              <Badge tone="danger">{c.ineligibilityReasons.join(", ") || t("Ineligible", "Không đạt")}</Badge>
-                            ),
-                        ],
-                      ]}
-                      empty={<Empty title={t("No active offers for this SKU", "Chưa có báo giá hiệu lực cho SKU này")} />}
-                    />
-                  </div>
-                ))}
-              </section>
-            )}
+            {canSource && <Sourcing key={pr.id + ":" + pr.version} request={pr} refresh={query.refetch} />}
 
             <section className="panel stack">
               <h2>{t("Generated purchase orders", "Đơn mua hàng đã tạo")}</h2>
+              {detail.sourcingPlans.map(
+                (plan) =>
+                  plan.budgetVnd && (
+                    <div key={plan.id} className="row small">
+                      <Status value={plan.status} />
+                      {date(plan.createdAt)}
+                      <strong>{formatVnd(plan.totalVnd, locale)}</strong>
+                      {t("of decision limit", "trên hạn mức đã chọn")} {formatVnd(plan.budgetVnd, locale)}
+                    </div>
+                  ),
+              )}
               <Grid
                 name={t("Linked purchase orders", "Đơn mua hàng liên kết")}
                 rows={detail.purchaseOrders}

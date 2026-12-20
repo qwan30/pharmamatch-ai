@@ -97,6 +97,107 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 12px;
 }
+
+.ops-trace {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.ops-trace-search {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(0, 3fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.ops-trace-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 158px), 1fr));
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--subtle);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+}
+.ops-trace-totals > div {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.ops-trace-totals strong {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+  color: var(--foreground);
+}
+.ops-timeline {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0 6px;
+}
+.ops-timeline > li {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 0 0 24px 20px;
+  border-left: 2px solid var(--border);
+}
+.ops-timeline > li::before {
+  position: absolute;
+  top: 6px;
+  left: -6px;
+  width: 10px;
+  height: 10px;
+  content: "";
+  background: var(--primary);
+  border-radius: var(--radius-pill);
+}
+.ops-timeline > li:last-child {
+  padding-bottom: 0;
+  border-left-color: transparent;
+}
+.ops-trace-item {
+  display: grid;
+  gap: 6px;
+  padding-block: 8px;
+  font-size: 13px;
+}
+.ops-trace-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  background: var(--subtle);
+  border-radius: var(--radius);
+}
+.ops-trace-stage .badge {
+  white-space: normal;
+}
+.ops-trace summary {
+  min-height: 32px;
+  padding-block: 6px;
+  font-weight: 550;
+}
+.ops-disclosure {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+@container (max-width: 720px) {
+  .ops-trace-search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ops-trace-stage {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ops-trace-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ops-trace-totals strong {
+    font-size: 16px;
+    line-height: 24px;
+  }
+}
 @container (max-width: 720px) {
   .ops-filters {
     grid-template-columns: minmax(0, 1fr);

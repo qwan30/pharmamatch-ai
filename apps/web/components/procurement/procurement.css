@@ -69,3 +69,18 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.sourcing-confirm {
+  position: sticky;
+  top: 64px;
+  z-index: 2;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  flex-wrap: wrap;
+}
+@container (max-width: 580px) {
+  .sourcing-confirm {
+    position: static;
+  }
+}

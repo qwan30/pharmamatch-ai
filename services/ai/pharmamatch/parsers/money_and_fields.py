@@ -5,11 +5,12 @@ import unicodedata
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
-VND_DOT_GROUP_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+$")
-VND_PLAIN_INT_RE = re.compile(r"^(?:0|[1-9]\d{0,18})$")
-AMBIGUOUS_COMMA_RE = re.compile(r"^\d{1,3}(?:,\d{3})+$")
-FOREIGN_CURRENCY_RE = re.compile(r"(?:\$|USD|EUR|GBP|JPY|CNY)", re.IGNORECASE)
-VND_SUFFIX_RE = re.compile(r"(?:\s*(?:đ|₫|vnđ|vnd))+$", re.IGNORECASE)
+MAX_VND = 2**63 - 1
+MAX_PACKS = 2**31 - 1
+PLAIN_INT_RE = re.compile(r"0|[1-9][0-9]{0,18}")
+GROUPED_INT_RE = re.compile(r"[1-9][0-9]{0,2}([.,   ])[0-9]{3}(?:\1[0-9]{3}){0,5}")
+FOREIGN_CURRENCY_RE = re.compile(r"(?:[$€£¥]|USD|EUR|GBP|JPY|CNY)", re.IGNORECASE)
+VND_MARKER_RE = re.compile(r"^(?:vn[dđ]|[đ₫])\s*|\s*(?:vn[dđ]|[đ₫])$", re.IGNORECASE)
 
 DECIMAL = r"[0-9]+(?:[.,][0-9]+)?"
 MEASUREMENT = r"kg|mcg|[uµμ]g|mg|g|[uµμ]l|ml|cc|l|iu|ui|%"
@@ -152,70 +153,56 @@ def detect_prompt_injections(text: str) -> list[str]:
     return flags
 
 
-def parse_vnd_money(raw: object) -> tuple[str | None, str | None]:
+def _parse_integer(raw: object, *, money: bool) -> tuple[int | None, str | None]:
+    invalid = "INVALID_PRICE" if money else "INVALID_QUANTITY"
+    ambiguous = "AMBIGUOUS_LOCALE" if money else invalid
     if raw is None:
-        return None, None
+        return None, None if money else "MISSING_REQUIRED_FIELD"
     if isinstance(raw, bool):
-        return None, "INVALID_PRICE"
+        return None, invalid
     if isinstance(raw, int):
-        if raw < 0:
-            return None, "INVALID_PRICE"
-        return str(raw), None
-    if isinstance(raw, float):
-        if raw < 0 or not raw.is_integer():
-            return None, "AMBIGUOUS_LOCALE"
-        return str(int(raw)), None
+        value = raw
+    elif isinstance(raw, float):
+        if not raw.is_integer() or abs(raw) >= 2**53:
+            return None, ambiguous
+        value = int(raw)
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return None, None if money else "MISSING_REQUIRED_FIELD"
+        if text.startswith("="):
+            return None, "UNSUPPORTED_FORMULA"
+        if len(text) > 64:
+            return None, invalid
+        if money and FOREIGN_CURRENCY_RE.search(text):
+            return None, "UNSUPPORTED_CURRENCY"
+        core, marked = VND_MARKER_RE.subn("", text, count=1) if money else (text, 0)
+        if not core or core.startswith("-"):
+            return None, invalid
+        if not PLAIN_INT_RE.fullmatch(core):
+            group = GROUPED_INT_RE.fullmatch(core)
+            if not group or (group[1] == "," and not marked):
+                return None, ambiguous
+            core = core.replace(group[1], "")
+        value = int(core)
+    else:
+        return None, invalid
+    if not (0 if money else 1) <= value <= (MAX_VND if money else MAX_PACKS):
+        return None, invalid
+    return value, None
 
-    text = unicodedata.normalize("NFKC", str(raw)).strip()
-    if not text:
-        return None, None
-    if text.startswith("="):
-        return None, "UNSUPPORTED_FORMULA"
-    if FOREIGN_CURRENCY_RE.search(text):
-        return None, "UNSUPPORTED_CURRENCY"
-    if text.startswith("-"):
-        return None, "INVALID_PRICE"
 
-    has_vnd_marker = bool(VND_SUFFIX_RE.search(text))
-    core = VND_SUFFIX_RE.sub("", text).replace(" ", "").strip()
-    if not core:
-        return None, "INVALID_PRICE"
-    if VND_PLAIN_INT_RE.fullmatch(core):
-        return str(int(core)), None
-    if VND_DOT_GROUP_RE.fullmatch(core):
-        return str(int(core.replace(".", ""))), None
-    if AMBIGUOUS_COMMA_RE.fullmatch(core):
-        if has_vnd_marker:
-            return str(int(core.replace(",", ""))), None
-        return None, "AMBIGUOUS_LOCALE"
-    return None, "AMBIGUOUS_LOCALE"
+def parse_vnd_money(raw: object) -> tuple[str | None, str | None]:
+    value, error = _parse_integer(raw, money=True)
+    return (str(value) if value is not None else None), error
 
 
 def parse_positive_qty(raw: object) -> tuple[int | None, str | None]:
-    if raw is None:
-        return None, "MISSING_REQUIRED_FIELD"
-    if isinstance(raw, bool):
-        return None, "INVALID_QUANTITY"
-    if isinstance(raw, int):
-        return (raw, None) if raw >= 1 else (None, "INVALID_QUANTITY")
-    if isinstance(raw, float):
-        if raw >= 1 and raw.is_integer():
-            return int(raw), None
-        return None, "INVALID_QUANTITY"
-    text = unicodedata.normalize("NFKC", str(raw)).strip()
-    if not text:
-        return None, "MISSING_REQUIRED_FIELD"
-    if text.startswith("="):
-        return None, "UNSUPPORTED_FORMULA"
-    cleaned = text.replace(".", "").replace(" ", "")
-    if cleaned.isdigit():
-        val = int(cleaned)
-        return (val, None) if val >= 1 else (None, "INVALID_QUANTITY")
-    return None, "INVALID_QUANTITY"
+    return _parse_integer(raw, money=False)
 
 
 def classify_document_type(text: str, filename: str) -> str:
-    combined = f"{filename} {text}".lower()
+    combined = re.sub(r"[_-]+", " ", f"{filename} {text}".lower())
     if any(tok in combined for tok in ("hóa đơn", "hoa don", "invoice", "vat invoice")):
         return "SUPPLIER_INVOICE"
     if any(
