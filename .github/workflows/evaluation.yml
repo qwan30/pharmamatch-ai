@@ -202,7 +202,7 @@ jobs:
 
       - name: Upload deterministic evaluation artifacts
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eval-stub-artifacts
           path: artifacts/eval/
@@ -286,7 +286,7 @@ jobs:
 
       - name: Upload versioned real-provider release evaluation artifacts
         if: success() && needs.eval-preflight.outputs.release_eligible == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eval-real-artifacts
           path: artifacts/eval/release-evidence.json
@@ -295,7 +295,7 @@ jobs:
 
       - name: Upload non-release real-provider comparison artifacts
         if: always() && needs.eval-preflight.outputs.release_eligible != 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eval-real-comparison-artifacts
           path: artifacts/eval/
