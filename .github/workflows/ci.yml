@@ -579,6 +579,7 @@ jobs:
           cache-dependency-path: services/core/go.sum
       - run: go mod download
         working-directory: services/core
+      - run: make dataset
       - run: make dp-bootstrap dp-lint dp-up dp-verify DP=all
       - name: Archive synthetic verification results
         if: always()
@@ -701,3 +702,4 @@ jobs:
           check_lane "e2e-and-eval-smoke" "${EXPECT_E2E_EVAL}" "${E2E_EVAL_RESULT}"
 
           exit "${FAILED}"
+
