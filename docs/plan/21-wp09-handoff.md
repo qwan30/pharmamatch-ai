@@ -15,12 +15,12 @@ ADR: [0005-copilot-bounded-tool-execution.md](../adr/0005-copilot-bounded-tool-e
   - Bounded LangGraph workflow (`recursion_limit: 4`) supporting bilingual VI/EN queries, `BOUNDARY` refusal for prohibited prompt injections (`sql`, `change role`, `approve`, `dispatch`, `pay`, `dosage advice`), `CLARIFY` ambiguity prompts, and SSE reconnect/polling fallback in `/copilot`.
 
 ## Measured Verification Evidence
-- `lint` & `test` ([same-rev-quality.log](../../artifacts/wp12/same-rev-quality.log)): `go test -race` PASS (`internal/copilot`), AI `pytest` `94 passed`, Web Vitest `105 passed` (including `copilot-stream.test.ts` `2/2`).
-- `test_wp09_copilot.py` ([same-rev-integration.log](../../artifacts/wp12/same-rev-integration.log)): `6/6` PASS (`AT-28`, `AT-29`, `AT-30`, `AT-36` claim + proposal revocation, `AT-39` concurrent confirm idempotency, linked draft reserve/cancel, and all 10 tools + `Approver` draft denial in [live-copilot-ten-tools.log](../../artifacts/wp09/live-copilot-ten-tools.log)).
-- `test-security` ([same-rev-security.log](../../artifacts/wp12/same-rev-security.log), [live-expiry.log](../../artifacts/wp10/live-expiry.log)): `test_wp09_wp10_expiry.py` PASS enforcing server TTL expiration.
-- TLA+ ([tlc-copilot-action-proposal.log](../../artifacts/wp09/tlc-copilot-action-proposal.log)): TLC checked `220` states (`72` distinct, depth `9`, `0` errors).
-- `verify-pharmamatch` ([procurement-copilot-and-ai-ops](../../artifacts/verify/procurement-copilot-and-ai-ops/test-results.json)): `status: "passed"`, `0` axe-core violations, `0` console errors across VI and EN runs.
-- Independent Review: [artifacts/wp09/independent-review.md](../../artifacts/wp09/independent-review.md) -> **PASS** (`0` blocking defects).
+- `lint` & `test` (`artifacts/wp12/same-rev-quality.log`): `go test -race` PASS (`internal/copilot`), AI `pytest` `94 passed`, Web Vitest `105 passed` (including `copilot-stream.test.ts` `2/2`).
+- `test_wp09_copilot.py` (`artifacts/wp12/same-rev-integration.log`): `6/6` PASS (`AT-28`, `AT-29`, `AT-30`, `AT-36` claim + proposal revocation, `AT-39` concurrent confirm idempotency, linked draft reserve/cancel, and all 10 tools + `Approver` draft denial in `artifacts/wp09/live-copilot-ten-tools.log`).
+- `test-security` (`artifacts/wp12/same-rev-security.log`, `artifacts/wp10/live-expiry.log`): `test_wp09_wp10_expiry.py` PASS enforcing server TTL expiration.
+- TLA+ (`artifacts/wp09/tlc-copilot-action-proposal.log`): TLC checked `220` states (`72` distinct, depth `9`, `0` errors).
+- `verify-pharmamatch` (`artifacts/verify/procurement-copilot-and-ai-ops/test-results.json`): `status: "passed"`, `0` axe-core violations, `0` console errors across VI and EN runs.
+- Independent Review: `artifacts/wp09/independent-review.md` -> **PASS** (`0` blocking defects).
 
 ## Pending Scope
 - `MODEL_MODE=stub` handles deterministic routing locally; real LLM provider verification (`Copilot p95 time to first token` metric & `AT-38` held-out Copilot slice) requires external provider credentials and human-labeled evaluation fixtures.
