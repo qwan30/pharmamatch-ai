@@ -16,11 +16,11 @@ ADR: [0011-receiving-inventory-and-reconciliation.md](../adr/0011-receiving-inve
 
 ## Measured Verification Evidence
 - Stack: 13/13 healthy (`pmwp01`), schema 13, 70 `FORCE ROW LEVEL SECURITY` tables, `0` `BYPASSRLS`.
-- `lint` & `test` ([same-rev-quality.log](../../artifacts/wp12/same-rev-quality.log)): `go test -race` PASS (`internal/receiving`, `internal/inventory`, `internal/invoicing`), Web Vitest `19 passed (105 tests)` including `fulfillment-ui.test.ts` (`2/2`), `test-contract` `12/12` OK.
-- `test_wp08_receiving_inventory_invoicing.py` ([same-rev-integration.log](../../artifacts/wp12/same-rev-integration.log)): `4 passed in 50.66s` (`AT-21`, `AT-22`, `AT-23`, `AT-24`, `AT-15` invoice apply, `AT-25`, `AT-26`, `AT-27`, `AT-01`, single-VND remainder recheck); logs in [at21-at22](../../artifacts/wp08/at21-at22-receiving-and-over-receipt.log), [at23-at24](../../artifacts/wp08/at23-at24-inventory-lots-and-sod.log), [at15-at25-at26-at27-at01](../../artifacts/wp08/at15-at25-at26-at27-at01-reconcile-and-rls.log), and [invoice-proration-recheck.log](../../artifacts/wp08/invoice-proration-recheck.log).
-- TLA+ ([tlc-stock-ledger.log](../../artifacts/wp08/tlc-stock-ledger.log)): TLC checked `4855` states (`1366` distinct, depth `7`, `0` errors).
-- `verify-pharmamatch` ([receiving-lots-inventory](../../artifacts/verify/receiving-lots-inventory/test-results.json), [three-way-invoice-reconcile](../../artifacts/verify/three-way-invoice-reconcile/test-results.json)): both `status: "passed"`, `0` axe-core violations, `0` console errors.
-- Independent Review: [artifacts/wp08/independent-review.md](../../artifacts/wp08/independent-review.md) -> **PASS** (`0` blocking defects).
+- `lint` & `test` (`artifacts/wp12/same-rev-quality.log`): `go test -race` PASS (`internal/receiving`, `internal/inventory`, `internal/invoicing`), Web Vitest `19 passed (105 tests)` including `fulfillment-ui.test.ts` (`2/2`), `test-contract` `12/12` OK.
+- `test_wp08_receiving_inventory_invoicing.py` (`artifacts/wp12/same-rev-integration.log`): `4 passed in 50.66s` (`AT-21`, `AT-22`, `AT-23`, `AT-24`, `AT-15` invoice apply, `AT-25`, `AT-26`, `AT-27`, `AT-01`, single-VND remainder recheck); logs in `artifacts/wp08/at21-at22-receiving-and-over-receipt.log`, `artifacts/wp08/at23-at24-inventory-lots-and-sod.log`, `artifacts/wp08/at15-at25-at26-at27-at01-reconcile-and-rls.log`, and `artifacts/wp08/invoice-proration-recheck.log`.
+- TLA+ (`artifacts/wp08/tlc-stock-ledger.log`): TLC checked `4855` states (`1366` distinct, depth `7`, `0` errors).
+- `verify-pharmamatch` (`artifacts/verify/receiving-lots-inventory/test-results.json`, `artifacts/verify/three-way-invoice-reconcile/test-results.json`): both `status: "passed"`, `0` axe-core violations, `0` console errors.
+- Independent Review: `artifacts/wp08/independent-review.md` -> **PASS** (`0` blocking defects).
 
 ## Pending Scope
 - `AT-38` (WP11 external held-out evaluation) remains `pending_wp` across release checklists.

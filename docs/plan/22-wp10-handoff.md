@@ -13,11 +13,11 @@ ADRs: [0009-tenant-authorization.md](../adr/0009-tenant-authorization.md), [0012
   - SSE `Last-Event-ID` reconnect & polling fallback on connection loss, cache/SSE cleanup on org switch or Back navigation (`AT-40`), responsive mobile layout checks (`375px`), and bilingual VI/EN localization.
 
 ## Measured Verification Evidence
-- `lint` & `test` ([same-rev-quality.log](../../artifacts/wp12/same-rev-quality.log)): `eslint` (0 warnings), `stylelint`, `web_token_guard.mjs`, `web_index_guard.mjs`, `tsc --noEmit`, and Vitest `19 passed (105 tests)`.
-- Integration & Expiry Security ([same-rev-integration.log](../../artifacts/wp12/same-rev-integration.log), [live-exports.log](../../artifacts/wp10/live-exports.log), [live-expiry.log](../../artifacts/wp10/live-expiry.log)): `test_wp10_exports.py` `2/2` PASS (`CSV` & `XLSX` fencing, isolation, formula neutralization) and `test_wp09_wp10_expiry.py` PASS (`307.44s`).
-- Bilingual Playwright + Automated Accessibility ([same-rev-e2e-vi.log](../../artifacts/wp12/same-rev-e2e-vi.log), [same-rev-e2e-en.log](../../artifacts/wp12/same-rev-e2e-en.log)):
+- `lint` & `test` (`artifacts/wp12/same-rev-quality.log`): `eslint` (0 warnings), `stylelint`, `web_token_guard.mjs`, `web_index_guard.mjs`, `tsc --noEmit`, and Vitest `19 passed (105 tests)`.
+- Integration & Expiry Security (`artifacts/wp12/same-rev-integration.log`, `artifacts/wp10/live-exports.log`, `artifacts/wp10/live-expiry.log`): `test_wp10_exports.py` `2/2` PASS (`CSV` & `XLSX` fencing, isolation, formula neutralization) and `test_wp09_wp10_expiry.py` PASS (`307.44s`).
+- Bilingual Playwright + Automated Accessibility (`artifacts/wp12/same-rev-e2e-vi.log`, `artifacts/wp12/same-rev-e2e-en.log`):
   - All 8 `verify-pharmamatch` journeys in `vi` and `procurement-copilot-and-ai-ops` in `en` show `"status": "passed"`, `0` `consoleErrors`, and `0` axe-core WCAG 2.2 AA violations across desktop and `375px` mobile viewports (`artifacts/verify/*/test-results.json`).
-- Independent Review: [artifacts/wp10/independent-review.md](../../artifacts/wp10/independent-review.md) -> **PASS** (`0` blocking defects).
+- Independent Review: `artifacts/wp10/independent-review.md` -> **PASS** (`0` blocking defects).
 
 ## Pending Scope
 - Automated `axe-core` checks pass (`0` violations), while a manual WCAG 2.2 AA screen-reader and assistive-technology review remains an external/human gate.

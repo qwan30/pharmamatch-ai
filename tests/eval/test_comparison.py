@@ -6,6 +6,52 @@ from datasets.generator.groups import AXES
 from evaluation.scripts import comparison
 
 
+def test_comparison_pins_rendered_inventory_and_consumed_tables(tmp_path, monkeypatch):
+    table = tmp_path / "catalog.jsonl"
+    table.write_bytes(b"{}\n")
+    files = {table.name: comparison.sha(table.read_bytes())}
+    inventory = {**files, "documents/sample.pdf": "a" * 64}
+    digest = comparison.sha(comparison.encode(inventory))
+    pins = tmp_path / "pins.json"
+    pins.write_text(
+        json.dumps(
+            {
+                "release_eligible": False,
+                "files": files,
+                "dataset_by_font_sha256": {"font-a": "0" * 64, "font-b": digest},
+            }
+        )
+    )
+    monkeypatch.setattr(comparison, "PINS", pins)
+    manifest = {
+        "profile": "development",
+        "holdout_status": "development_only",
+        "release_eligible": False,
+        "renderer": {"font_sha256": "font-b"},
+        "files": inventory,
+        "dataset_sha256": digest,
+    }
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(manifest))
+    loaded, tables = comparison.load_corpus(tmp_path)
+    assert loaded["dataset_sha256"] == digest
+    assert tables == {table.name: [{}]}
+
+    for change in (
+        {"renderer": {"font_sha256": "font-a"}},
+        {"dataset_sha256": "0" * 64},
+        {"files": files},
+    ):
+        path.write_text(json.dumps({**manifest, **change}))
+        with pytest.raises(ValueError, match="manifest changed"):
+            comparison.load_corpus(tmp_path)
+
+    path.write_text(json.dumps(manifest))
+    table.write_bytes(b'{"tampered":true}\n')
+    with pytest.raises(ValueError, match="checksum changed"):
+        comparison.load_corpus(tmp_path)
+
+
 @pytest.fixture
 def engine(monkeypatch):
     monkeypatch.syspath_prepend(str(comparison.ROOT / "services" / "ai"))

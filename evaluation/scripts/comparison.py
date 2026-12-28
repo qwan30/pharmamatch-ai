@@ -41,12 +41,15 @@ def source_fingerprint(root: Path, files: tuple[str, ...]) -> str:
 def load_corpus(root: Path) -> tuple[dict, dict]:
     pins = json.loads(PINS.read_bytes())
     manifest = json.loads((root / "manifest.json").read_bytes())
+    font = manifest["renderer"]["font_sha256"]
+    expected = pins["dataset_by_font_sha256"].get(font)
     if (
         pins["release_eligible"] is not False
         or manifest["release_eligible"] is not False
         or manifest["profile"] != "development"
         or manifest["holdout_status"] != "development_only"
-        or sha(encode(manifest["files"])) != pins["dataset_sha256"]
+        or sha(encode(manifest["files"])) != expected
+        or manifest["dataset_sha256"] != expected
     ):
         raise ValueError("comparison corpus manifest changed")
     tables = {}
@@ -58,7 +61,7 @@ def load_corpus(root: Path) -> tuple[dict, dict]:
         if sha(raw) != pin:
             raise ValueError(f"corpus checksum changed: {name}")
         tables[name] = [json.loads(line) for line in raw.splitlines()]
-    return pins, tables
+    return {**pins, "dataset_sha256": expected}, tables
 
 
 def sku_fields(row: dict) -> dict:

@@ -1,8 +1,8 @@
-# P2–P5 | From quote evidence to local integration
+# P2-P5 | From quote evidence to local integration
 
 ## Scope and baseline
 
-Preserve the existing buyer workflow in [25](25-buyer-sourcing.md) and trace in [27](27-ai-observability.md). Frozen input inventory in artifacts/verify/p2-p5/baseline.json covers 112 changed paths and 120 API paths. The report lines 118–162 define local outcomes. Synthetic data only, MODEL_MODE=stub and calibrated decisions disabled. No external connections, order transmission, posting, payments, deployments or new services. Keep AT-38 and real comparative studies pending.
+Preserve the existing buyer workflow in [25](25-buyer-sourcing.md) and trace in [27](27-ai-observability.md). Frozen input inventory in artifacts/verify/p2-p5/baseline.json covers 112 changed paths and 120 API paths. The report lines 118-162 define local outcomes. Synthetic data only, MODEL_MODE=stub and calibrated decisions disabled. No external connections, order transmission, posting, payments, deployments or new services. Keep AT-38 and real comparative studies pending.
 
 ## P2 | Buyer decisions
 
@@ -26,7 +26,7 @@ Each phase changes OpenAPI first, regenerates clients and sqlc, tests failures b
 
 ## Independent review amendments
 
-* Match pack counts per request line and show signed comparator minus proposed VND, including losses. Use fastest lead as the alternative. Show any discrepancy between a weekly split and the fresh one-request calculation, including repeated revision, MOQ and freight. Weekly results never create orders. Only existing eligible single supplier, single warehouse, single request proposals with 1–20 unique SKUs, 1–100000 packs each and no repeated revision use Copilot confirmation. For multiple suppliers follow each request link, recalculate and explicitly accept current evidence in Buyer.
+* Match pack counts per request line and show signed comparator minus proposed VND, including losses. Use fastest lead as the alternative. Show any discrepancy between a weekly split and the fresh one-request calculation, including repeated revision, MOQ and freight. Weekly results never create orders. Only existing eligible single supplier, single warehouse, single request proposals with 1-20 unique SKUs, 1-100000 packs each and no repeated revision use Copilot confirmation. For multiple suppliers follow each request link, recalculate and explicitly accept current evidence in Buyer.
 * Capture disjoint active seconds for review, procurement, checking and correction. Record AI wait separately. Use elapsed start to valid completion for end-to-end time including concurrent waits once. Count detected labeled discrepancies over known discrepancies, false positives separately, misses by subtraction. Synthetic labels only. Explicit denominators and methodology await field validation.
 * Exercise the seven weekly protocol cases including exact cap, one VND over, missing scope, incomplete evidence, drift, insufficient authority, multi-supplier review, unapplied quotes and unsafe output. Freeze one identical local pass per case per arm with equal cap, snapshot, timeout and tool limits and record per-case results against an independent enumerator. Reserve protocol-scale repetitions for the external study. Keep research disabled by default, explicitly exercise enabled and disabled local configurations.
 * Bind a local portal actor to a supplier on the server. Verify authorization for upload, finalize and retry. Lock delivery identity and server digest before queueing. Hold conflicts even when allowDuplicate is omitted. Test same ID different bytes, same bytes different ID, ambiguous identity and concurrent finalize with one pipeline after adjudication. No supplier can read another supplier's delivery.

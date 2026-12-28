@@ -466,6 +466,7 @@
     color: var(--foreground);
   }
   .topbar {
+    position: static;
     padding: 0 10px 0 6px;
     gap: 4px;
   }
