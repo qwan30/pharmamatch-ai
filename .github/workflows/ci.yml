@@ -579,6 +579,7 @@ jobs:
           cache-dependency-path: services/core/go.sum
       - run: go mod download
         working-directory: services/core
+      - run: make dataset
       - run: uv run --project data --frozen --no-sync python -m datasets.procurement --output artifacts/procurement-corpus/simulated-business-v1
       - run: make dp-bootstrap dp-lint dp-up dp-verify DP=all
       - name: Archive synthetic verification results
@@ -702,5 +703,6 @@ jobs:
           check_lane "e2e-and-eval-smoke" "${EXPECT_E2E_EVAL}" "${E2E_EVAL_RESULT}"
 
           exit "${FAILED}"
+
 
 
