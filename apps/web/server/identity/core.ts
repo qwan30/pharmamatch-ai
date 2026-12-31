@@ -2,20 +2,24 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { setTimeout as delay } from "node:timers/promises"
 import { z } from "zod"
 import type { Member, Role, Session, Workspace } from "@/lib/model"
-import { roles } from "@/lib/labels"
+import { managedRoles } from "@/lib/labels"
 import { check, DomainError } from "@/lib/permissions"
 import type { ServiceLogin } from "./session"
 import type { Settings } from "./config"
 
 const id = z.uuid()
 const name = z.string().trim().min(1).max(160)
+const responseRole = z.union([
+  z.enum(managedRoles as [Role, ...Role[]]),
+  z.literal("SupplierPortal"),
+])
 const revision = z.int().positive()
 const membership = z.object({
   id,
   name,
   active: z.boolean(),
   permissions: z.array(z.string()),
-  roles: z.array(z.enum(Object.keys(roles) as [Role, ...Role[]])),
+  roles: z.array(responseRole),
 })
 const identity = z.object({
   data: z.object({
@@ -128,7 +132,7 @@ export async function profileForTenant(cfg: Settings, login: ServiceLogin) {
   const actor: Member = {
     ...data.actor,
     active: true,
-    roles: current?.roles ?? [],
+    roles: (current?.roles ?? []) as Role[],
   }
   return { orgs, current, actor }
 }

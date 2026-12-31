@@ -651,6 +651,7 @@ export type AiUsageEvent = {
   runId: string | null
   callId: string
   attemptNo: number
+  attemptCount: number
   stage: string
   provider: string
   model: string
@@ -662,6 +663,8 @@ export type AiUsageEvent = {
   latencyMs: number
   estimatedCostMicroUsd: number
   fallbackUsed: boolean
+  fallbackReason: string | null
+  policyVersion: string
   repairUsed: boolean
   errorCode: string | null
   createdAt: string

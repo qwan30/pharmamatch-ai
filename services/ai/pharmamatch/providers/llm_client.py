@@ -3,12 +3,19 @@ from __future__ import annotations
 import base64
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
 
 import httpx
 
 from pharmamatch.providers.config import AIRuntimeConfig
+from pharmamatch.providers.provider_resilience import (
+    CircuitOpenError,
+    ConcurrencyLimitError,
+    get_provider_resilience,
+    parse_retry_after,
+)
 
 
 class LLMCallError(RuntimeError):
@@ -21,6 +28,7 @@ class LLMCallError(RuntimeError):
         status_code: int | None = None,
         input_tokens: int = 0,
         output_tokens: int = 0,
+        retry_after_seconds: float | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -29,6 +37,7 @@ class LLMCallError(RuntimeError):
         self.status_code = status_code
         self.input_tokens = input_tokens
         self.output_tokens = output_tokens
+        self.retry_after_seconds = retry_after_seconds
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +103,82 @@ def _strip_json_fences(raw: str) -> str:
     return text
 
 
+def _post_json(
+    *,
+    url: str,
+    api_key: str,
+    payload: dict[str, Any],
+    timeout: float,
+    query_key: str | None = None,
+) -> httpx.Response:
+    headers = {"Content-Type": "application/json"}
+    if query_key is None:
+        headers["Authorization"] = f"Bearer {api_key}"
+        params = None
+    else:
+        params = {query_key: api_key}
+    with httpx.Client(timeout=timeout, trust_env=False) as client:
+        return client.post(url, headers=headers, params=params, json=payload)
+
+
+def _request_with_resilience(
+    *,
+    provider: str,
+    request: Callable[[], httpx.Response],
+    max_attempts: int | None = None,
+) -> httpx.Response:
+    def operation() -> httpx.Response:
+        try:
+            response = request()
+        except httpx.TimeoutException as exc:
+            raise LLMCallError(
+                "NETWORK_TIMEOUT",
+                f"{provider} request timed out: {type(exc).__name__}",
+                retryable=True,
+            ) from None
+        except httpx.HTTPError as exc:
+            raise LLMCallError(
+                "PROVIDER_TRANSPORT_ERROR",
+                f"{provider} transport failure: {type(exc).__name__}",
+                retryable=True,
+            ) from None
+
+        retry_after = parse_retry_after(response.headers.get("Retry-After"))
+        if response.status_code == 429:
+            raise LLMCallError(
+                "PROVIDER_429",
+                f"{provider} rate limit (429)",
+                retryable=True,
+                status_code=429,
+                retry_after_seconds=retry_after,
+            )
+        if 500 <= response.status_code < 600:
+            raise LLMCallError(
+                f"PROVIDER_{response.status_code}",
+                f"{provider} server error ({response.status_code})",
+                retryable=True,
+                status_code=response.status_code,
+                retry_after_seconds=retry_after,
+            )
+        if not response.is_success:
+            raise LLMCallError(
+                f"PROVIDER_{response.status_code}",
+                f"{provider} rejected request ({response.status_code})",
+                retryable=False,
+                status_code=response.status_code,
+            )
+        return response
+
+    try:
+        return get_provider_resilience(provider).execute(
+            operation, max_attempts=max_attempts
+        )
+    except CircuitOpenError as exc:
+        raise LLMCallError(exc.code, exc.message, retryable=True) from None
+    except ConcurrencyLimitError as exc:
+        raise LLMCallError(exc.code, exc.message, retryable=True) from None
+
+
 def call_deepseek_chat(
     *,
     cfg: AIRuntimeConfig,
@@ -102,6 +187,7 @@ def call_deepseek_chat(
     json_mode: bool = False,
     max_tokens: int = 1800,
     timeout_seconds: float | None = None,
+    max_attempts: int | None = None,
 ) -> LLMResponse:
     if not cfg.deepseek_api_key:
         raise LLMCallError("PROVIDER_UNCONFIGURED", "DEEPSEEK_API_KEY is missing")
@@ -118,53 +204,19 @@ def call_deepseek_chat(
         payload["tools"] = tools
         payload["tool_choice"] = "auto"
 
-    started = time.perf_counter()
     timeout = timeout_seconds or cfg.http_timeout_seconds
-    try:
-        with httpx.Client(timeout=timeout, trust_env=False) as client:
-            resp = client.post(
-                f"{cfg.deepseek_base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {cfg.deepseek_api_key}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            )
-    except httpx.TimeoutException as exc:
-        raise LLMCallError(
-            "NETWORK_TIMEOUT",
-            f"DeepSeek request timed out: {type(exc).__name__}",
-            retryable=True,
-        ) from None
-    except httpx.HTTPError as exc:
-        raise LLMCallError(
-            "PROVIDER_TRANSPORT_ERROR",
-            f"DeepSeek transport failure: {type(exc).__name__}",
-            retryable=True,
-        ) from None
-
+    started = time.perf_counter()
+    resp = _request_with_resilience(
+        provider="deepseek",
+        request=lambda: _post_json(
+            url=f"{cfg.deepseek_base_url}/chat/completions",
+            api_key=cfg.deepseek_api_key,
+            payload=payload,
+            timeout=timeout,
+        ),
+        max_attempts=max_attempts,
+    )
     latency_ms = max(1, round((time.perf_counter() - started) * 1000))
-    if resp.status_code == 429:
-        raise LLMCallError(
-            "PROVIDER_429",
-            "DeepSeek rate limit (429)",
-            retryable=True,
-            status_code=429,
-        )
-    if 500 <= resp.status_code < 600:
-        raise LLMCallError(
-            f"PROVIDER_{resp.status_code}",
-            f"DeepSeek server error ({resp.status_code})",
-            retryable=True,
-            status_code=resp.status_code,
-        )
-    if not resp.is_success:
-        raise LLMCallError(
-            f"PROVIDER_{resp.status_code}",
-            f"DeepSeek rejected request ({resp.status_code})",
-            retryable=False,
-            status_code=resp.status_code,
-        )
 
     try:
         body = cast(dict[str, Any], resp.json())
@@ -294,46 +346,19 @@ def call_gemini_generate_json(
         "https://generativelanguage.googleapis.com/v1beta/models/"
         f"{cfg.gemini_model}:generateContent"
     )
-    started = time.perf_counter()
     timeout = timeout_seconds or cfg.http_timeout_seconds
-    try:
-        with httpx.Client(timeout=timeout, trust_env=False) as client:
-            resp = client.post(url, params={"key": cfg.gemini_api_key}, json=payload)
-    except httpx.TimeoutException as exc:
-        raise LLMCallError(
-            "NETWORK_TIMEOUT",
-            f"Gemini request timed out: {type(exc).__name__}",
-            retryable=True,
-        ) from None
-    except httpx.HTTPError as exc:
-        raise LLMCallError(
-            "PROVIDER_TRANSPORT_ERROR",
-            f"Gemini transport failure: {type(exc).__name__}",
-            retryable=True,
-        ) from None
-
+    started = time.perf_counter()
+    resp = _request_with_resilience(
+        provider="gemini",
+        request=lambda: _post_json(
+            url=url,
+            api_key=cfg.gemini_api_key,
+            payload=payload,
+            timeout=timeout,
+            query_key="key",
+        ),
+    )
     latency_ms = max(1, round((time.perf_counter() - started) * 1000))
-    if resp.status_code == 429:
-        raise LLMCallError(
-            "PROVIDER_429",
-            "Gemini rate limit (429)",
-            retryable=True,
-            status_code=429,
-        )
-    if 500 <= resp.status_code < 600:
-        raise LLMCallError(
-            f"PROVIDER_{resp.status_code}",
-            f"Gemini server error ({resp.status_code})",
-            retryable=True,
-            status_code=resp.status_code,
-        )
-    if not resp.is_success:
-        raise LLMCallError(
-            f"PROVIDER_{resp.status_code}",
-            f"Gemini rejected request ({resp.status_code})",
-            retryable=False,
-            status_code=resp.status_code,
-        )
 
     try:
         body = cast(dict[str, Any], resp.json())

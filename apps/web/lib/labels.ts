@@ -9,7 +9,9 @@ export const roles: Record<Role, string> = {
   Catalog: "Danh mục",
   Auditor: "Kiểm toán",
   Operator: "Vận hành",
+  SupplierPortal: "Cổng nhà cung cấp",
 }
+export const managedRoles = (Object.keys(roles) as Role[]).filter((role) => role !== "SupplierPortal")
 export const statuses: Record<
   string,
   [string, string, ("neutral" | "success" | "danger" | "warning" | "info" | "ai" | "priority")?]

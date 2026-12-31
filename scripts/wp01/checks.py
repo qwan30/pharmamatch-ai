@@ -1,10 +1,23 @@
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
-from stack import AI, CORE, OUT, PNPM, PYTHON, ROOT, SKILL, WEB, revision, run
+from stack import (
+    AI,
+    CORE,
+    GO_IMAGE,
+    OUT,
+    PNPM,
+    PYTHON,
+    ROOT,
+    SKILL,
+    WEB,
+    revision,
+    run,
+)
 from toolchain import tool
 
 GUARDS = ROOT / "tools/architecture-lint"
@@ -14,14 +27,78 @@ DDL = [PYTHON, GUARDS / "rls_ddl_lint.py"]
 JS = ["node", GUARDS / "web_token_guard.mjs"]
 
 
+def _binary(name):
+    found = shutil.which(name)
+    if found:
+        return found
+    roots = []
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        roots.append(Path(local_app_data) / "Codex/brain/pharmamatch-wp01/go/bin")
+    roots.append(ROOT / ".local/go/bin")
+    for root in roots:
+        candidate = root / (name + ".exe" if os.name == "nt" else name)
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
+def _container_path(path):
+    value = Path(path)
+    try:
+        return "/src/" + value.resolve().relative_to(ROOT.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _go_env():
+    env = dict(os.environ)
+    binary = _binary("go")
+    if binary:
+        directory = str(Path(binary).parent)
+        env["PATH"] = directory + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def _go_command(binary, *args, cwd=ROOT):
+    local_binary = _binary(binary)
+    if local_binary:
+        return [local_binary, *args]
+    if not shutil.which("docker"):
+        raise RuntimeError(f"{binary} is unavailable and Docker is not installed")
+    container_cwd = "/src"
+    try:
+        container_cwd += "/" + Path(cwd).resolve().relative_to(ROOT.resolve()).as_posix()
+    except ValueError:
+        raise RuntimeError("Go fallback cwd must be inside the repository")
+    converted = [_container_path(arg) if isinstance(arg, Path) else arg for arg in args]
+    return [
+        "docker",
+        "run",
+        "--rm",
+        "--mount",
+        f"type=bind,source={ROOT},target=/src",
+        "--workdir",
+        container_cwd,
+        GO_IMAGE,
+        binary,
+        *converted,
+    ]
+
+
+def _go_guard_command(target):
+    return _go_command("go", "run", GUARDS / "go_boundaries.go", target)
+
+
 def negative_tests():
     seen = []
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".lint-fixture-") as td:
         root = Path(td)
 
-        def reject(command, *reasons):
+        def reject(command, *reasons, append_root=True):
+            args = [*command, root] if append_root else list(command)
             proc = subprocess.run(
-                [*command, root], cwd=ROOT, capture_output=True, text=True, check=False
+                args, cwd=ROOT, capture_output=True, text=True, check=False
             )
             output = proc.stdout + proc.stderr
             if not proc.returncode or any(tag not in output for tag in reasons):
@@ -44,13 +121,14 @@ func bad(p *pool.Pool,t tx.Tx) float64 {p.Exec(ctx,fmt.Sprintf("SELECT %s",s));r
             'package main\nimport "pharmamatch/core/internal/platform/db/queries"',
         )
         reject(
-            GO,
+            _go_guard_command(root),
             "raw-pool",
             "raw-transaction",
             "floating-money",
             "domain-http",
             "handler-queries",
             "dynamic-sql",
+            append_root=False,
         )
         write(
             "bad.py",
@@ -140,15 +218,23 @@ def lint_all():
             raise RuntimeError(output)
         passed.append(name)
 
-    check("go-ast", *GO, CORE)
+    go_env = _go_env()
+    check("go-ast", *_go_guard_command(CORE), cwd=ROOT, env=go_env)
     check("python-ast", *PY, AI / "app", AI / "pharmamatch")
     check("rls", *DDL, ROOT / "db/migrations")
     fixtures = negative_tests()
-    check("gofmt", "gofmt", "-s", "-l", ".", cwd=CORE)
-    check("vet", "go", "vet", "./...", cwd=CORE)
-    check("golangci", tool("golangci-lint"), "run", "./...", cwd=CORE)
+    check(
+        "gofmt",
+        *_go_command("gofmt", "-s", "-l", ".", cwd=CORE),
+        cwd=CORE,
+        env=go_env,
+    )
+    check(
+        "vet", *_go_command("go", "vet", "./...", cwd=CORE), cwd=CORE, env=go_env
+    )
+    check("golangci", tool("golangci-lint"), "run", "./...", cwd=CORE, env=go_env)
     for c in ["compile", "diff"]:
-        check("sqlc-" + c, tool("sqlc"), c, cwd=CORE)
+        check("sqlc-" + c, tool("sqlc"), c, cwd=CORE, env=go_env)
     for c in ["ruff check .", "ruff format --check .", "pyright"]:
         check(c, "uv", "run", "--frozen", *c.split(), cwd=AI)
     web_env = dict(os.environ)

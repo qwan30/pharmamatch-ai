@@ -5,8 +5,8 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { Plus, Pencil } from "lucide-react"
 import { useApp } from "@/lib/app"
-import type { Member, Role, Warehouse } from "@/lib/model"
-import { roles } from "@/lib/labels"
+import type { Member, Warehouse } from "@/lib/model"
+import { managedRoles, roles } from "@/lib/labels"
 import { PageHeader, Status, Button, Tabs, Modal, Badge } from "@/components/ui"
 const preferences = z.object({
   name: z.string().trim().min(2).max(80),
@@ -187,7 +187,7 @@ function Editor({ edit, close }: { edit: Edit; close: () => void }) {
         {edit.kind === "member" && (
           <fieldset className="fields">
             <legend className="mb-2">{t("Roles", "Vai trò")}</legend>
-            {(Object.keys(roles) as Role[]).map((r) => (
+            {managedRoles.map((r) => (
               <label key={r} className="row">
                 <input name="roles" type="checkbox" value={r} defaultChecked={edit.item?.roles.includes(r)} />
                 {t(r, roles[r])}

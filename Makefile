@@ -4,7 +4,7 @@ else
 PYTHON ?= python3
 endif
 
-.PHONY: bootstrap up down migrate seed generate lint test test-contract test-integration test-security test-faults test-e2e recovery health backup restore-drill load eval-register observability smoke
+.PHONY: bootstrap up down migrate seed generate lint test test-contract test-integration test-security test-faults test-e2e recovery health backup restore-drill load eval-register observability smoke provider-smoke productionization-audit
 
 bootstrap:
 	$(PYTHON) scripts/wp01/stack.py $@
@@ -59,6 +59,12 @@ observability:
 
 smoke:
 	$(PYTHON) -m scripts.smoke.run
+
+provider-smoke:
+	$(PYTHON) scripts/provider_smoke.py $(if $(filter 1 true yes,$(ALLOW_LIVE)),--allow-live,)
+
+productionization-audit:
+	$(PYTHON) scripts/productionization_audit.py
 
 backup:
 	$(PYTHON) -m scripts.backup.run

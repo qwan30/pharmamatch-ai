@@ -25,7 +25,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        Role: "Approver" | "Buyer" | "Admin" | "Reviewer" | "Warehouse" | "Finance" | "Catalog" | "Auditor" | "Operator";
+        Role: "Approver" | "Buyer" | "Admin" | "Reviewer" | "Warehouse" | "Finance" | "Catalog" | "Auditor" | "Operator" | "SupplierPortal";
         Member: {
             id: string;
             name: string;

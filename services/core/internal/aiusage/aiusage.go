@@ -42,6 +42,7 @@ type RecordInput struct {
 	RunID                 *string `json:"runId"`
 	CallID                string  `json:"callId"`
 	AttemptNo             int32   `json:"attemptNo"`
+	AttemptCount          int32   `json:"attemptCount"`
 	Stage                 string  `json:"stage"`
 	Provider              string  `json:"provider"`
 	Model                 string  `json:"model"`
@@ -53,7 +54,9 @@ type RecordInput struct {
 	LatencyMs             int32   `json:"latencyMs"`
 	EstimatedCostMicroUsd int64   `json:"estimatedCostMicroUsd"`
 	FallbackUsed          bool    `json:"fallbackUsed"`
+	FallbackReason        *string `json:"fallbackReason"`
 	RepairUsed            bool    `json:"repairUsed"`
+	PolicyVersion         string  `json:"policyVersion"`
 	ErrorCode             *string `json:"errorCode"`
 }
 
@@ -64,6 +67,7 @@ type UsageEventView struct {
 	RunID                 *string `json:"runId"`
 	CallID                string  `json:"callId"`
 	AttemptNo             int32   `json:"attemptNo"`
+	AttemptCount          int32   `json:"attemptCount"`
 	Stage                 string  `json:"stage"`
 	Provider              string  `json:"provider"`
 	Model                 string  `json:"model"`
@@ -75,7 +79,9 @@ type UsageEventView struct {
 	LatencyMs             int32   `json:"latencyMs"`
 	EstimatedCostMicroUsd int64   `json:"estimatedCostMicroUsd"`
 	FallbackUsed          bool    `json:"fallbackUsed"`
+	FallbackReason        *string `json:"fallbackReason"`
 	RepairUsed            bool    `json:"repairUsed"`
+	PolicyVersion         string  `json:"policyVersion"`
 	ErrorCode             *string `json:"errorCode"`
 	CreatedAt             string  `json:"createdAt"`
 }
@@ -177,7 +183,7 @@ func Reserve(ctx context.Context, tx *db.TenantTx, in ReserveInput) (Reservation
 }
 
 func Record(ctx context.Context, tx *db.TenantTx, in RecordInput) (UsageEventView, int64, *command.Failure) {
-	if uuid.Validate(in.TenantID) != nil || in.TenantID != tx.ID() || strings.TrimSpace(in.CallID) == "" || in.AttemptNo < 1 || strings.TrimSpace(in.Provider) == "" || strings.TrimSpace(in.Model) == "" || strings.TrimSpace(in.PromptVersion) == "" {
+	if uuid.Validate(in.TenantID) != nil || in.TenantID != tx.ID() || strings.TrimSpace(in.CallID) == "" || in.AttemptNo < 1 || in.AttemptCount < 1 || strings.TrimSpace(in.Provider) == "" || strings.TrimSpace(in.Model) == "" || strings.TrimSpace(in.PromptVersion) == "" || strings.TrimSpace(in.PolicyVersion) == "" {
 		return UsageEventView{}, 0, command.Problem("INVALID", 422)
 	}
 	if in.InputTokens < 0 || in.OutputTokens < 0 || in.CacheTokens < 0 || in.LatencyMs < 0 || in.EstimatedCostMicroUsd < 0 {
@@ -189,6 +195,10 @@ func Record(ctx context.Context, tx *db.TenantTx, in RecordInput) (UsageEventVie
 	var errCode pgtype.Text
 	if in.ErrorCode != nil && strings.TrimSpace(*in.ErrorCode) != "" {
 		errCode = pgtype.Text{String: strings.TrimSpace(*in.ErrorCode), Valid: true}
+	}
+	var fallbackReason pgtype.Text
+	if in.FallbackReason != nil && strings.TrimSpace(*in.FallbackReason) != "" {
+		fallbackReason = pgtype.Text{String: strings.TrimSpace(*in.FallbackReason), Valid: true}
 	}
 	runUUID := toPGUUID(in.RunID)
 	if runUUID.Valid && in.RunID != nil {
@@ -204,6 +214,7 @@ func Record(ctx context.Context, tx *db.TenantTx, in RecordInput) (UsageEventVie
 		RunID:                 runUUID,
 		CallID:                strings.TrimSpace(in.CallID),
 		AttemptNo:             in.AttemptNo,
+		AttemptCount:          in.AttemptCount,
 		Stage:                 in.Stage,
 		Provider:              strings.TrimSpace(in.Provider),
 		Model:                 strings.TrimSpace(in.Model),
@@ -215,7 +226,9 @@ func Record(ctx context.Context, tx *db.TenantTx, in RecordInput) (UsageEventVie
 		LatencyMs:             in.LatencyMs,
 		EstimatedCostMicroUsd: in.EstimatedCostMicroUsd,
 		FallbackUsed:          in.FallbackUsed,
+		FallbackReason:        fallbackReason,
 		RepairUsed:            in.RepairUsed,
+		PolicyVersion:         strings.TrimSpace(in.PolicyVersion),
 		ErrorCode:             errCode,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -311,10 +324,10 @@ func Run(ctx context.Context, tx *db.TenantTx, req command.Request) (command.Res
 func viewFromInsertUsage(r q.InsertAiUsageEventRow) UsageEventView {
 	return UsageEventView{
 		ID: r.ID, DocumentID: uuidPtr(r.DocumentID), JobID: uuidPtr(r.JobID), RunID: uuidPtr(r.RunID),
-		CallID: r.CallID, AttemptNo: r.AttemptNo, Stage: r.Stage, Provider: r.Provider, Model: r.Model,
+		CallID: r.CallID, AttemptNo: r.AttemptNo, AttemptCount: r.AttemptCount, Stage: r.Stage, Provider: r.Provider, Model: r.Model,
 		PromptVersion: r.PromptVersion, Status: r.Status, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 		CacheTokens: r.CacheTokens, LatencyMs: r.LatencyMs, EstimatedCostMicroUsd: r.EstimatedCostMicroUsd,
-		FallbackUsed: r.FallbackUsed, RepairUsed: r.RepairUsed, ErrorCode: textPtr(r.ErrorCode),
+		FallbackUsed: r.FallbackUsed, FallbackReason: textPtr(r.FallbackReason), RepairUsed: r.RepairUsed, PolicyVersion: r.PolicyVersion, ErrorCode: textPtr(r.ErrorCode),
 		CreatedAt: r.CreatedAt.Time.UTC().Format(time.RFC3339),
 	}
 }
@@ -322,10 +335,10 @@ func viewFromInsertUsage(r q.InsertAiUsageEventRow) UsageEventView {
 func viewFromUsageEvent(r q.GetAiUsageEventByCallRow) UsageEventView {
 	return UsageEventView{
 		ID: r.ID, DocumentID: uuidPtr(r.DocumentID), JobID: uuidPtr(r.JobID), RunID: uuidPtr(r.RunID),
-		CallID: r.CallID, AttemptNo: r.AttemptNo, Stage: r.Stage, Provider: r.Provider, Model: r.Model,
+		CallID: r.CallID, AttemptNo: r.AttemptNo, AttemptCount: r.AttemptCount, Stage: r.Stage, Provider: r.Provider, Model: r.Model,
 		PromptVersion: r.PromptVersion, Status: r.Status, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 		CacheTokens: r.CacheTokens, LatencyMs: r.LatencyMs, EstimatedCostMicroUsd: r.EstimatedCostMicroUsd,
-		FallbackUsed: r.FallbackUsed, RepairUsed: r.RepairUsed, ErrorCode: textPtr(r.ErrorCode),
+		FallbackUsed: r.FallbackUsed, FallbackReason: textPtr(r.FallbackReason), RepairUsed: r.RepairUsed, PolicyVersion: r.PolicyVersion, ErrorCode: textPtr(r.ErrorCode),
 		CreatedAt: r.CreatedAt.Time.UTC().Format(time.RFC3339),
 	}
 }
@@ -333,10 +346,10 @@ func viewFromUsageEvent(r q.GetAiUsageEventByCallRow) UsageEventView {
 func viewFromListUsage(r q.ListAiUsageEventsRow) UsageEventView {
 	return UsageEventView{
 		ID: r.ID, DocumentID: uuidPtr(r.DocumentID), JobID: uuidPtr(r.JobID), RunID: uuidPtr(r.RunID),
-		CallID: r.CallID, AttemptNo: r.AttemptNo, Stage: r.Stage, Provider: r.Provider, Model: r.Model,
+		CallID: r.CallID, AttemptNo: r.AttemptNo, AttemptCount: r.AttemptCount, Stage: r.Stage, Provider: r.Provider, Model: r.Model,
 		PromptVersion: r.PromptVersion, Status: r.Status, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 		CacheTokens: r.CacheTokens, LatencyMs: r.LatencyMs, EstimatedCostMicroUsd: r.EstimatedCostMicroUsd,
-		FallbackUsed: r.FallbackUsed, RepairUsed: r.RepairUsed, ErrorCode: textPtr(r.ErrorCode),
+		FallbackUsed: r.FallbackUsed, FallbackReason: textPtr(r.FallbackReason), RepairUsed: r.RepairUsed, PolicyVersion: r.PolicyVersion, ErrorCode: textPtr(r.ErrorCode),
 		CreatedAt: r.CreatedAt.Time.UTC().Format(time.RFC3339),
 	}
 }

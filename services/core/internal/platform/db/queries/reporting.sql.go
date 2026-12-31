@@ -24,7 +24,7 @@ WITH scope AS (
   WHERE m.is_current AND m.created_at >= (s.from_day::timestamp AT TIME ZONE 'UTC')
     AND m.created_at < ((s.to_day + 1)::timestamp AT TIME ZONE 'UTC')
 ), usage AS (
-  SELECT a.id, a.tenant_id, a.document_id, a.job_id, a.run_id, a.call_id, a.attempt_no, a.stage, a.provider, a.model, a.prompt_version, a.status, a.input_tokens, a.output_tokens, a.cache_tokens, a.latency_ms, a.estimated_cost_micro_usd, a.fallback_used, a.repair_used, a.error_code, a.created_at FROM ai_usage_events a CROSS JOIN scope s
+  SELECT a.id, a.tenant_id, a.document_id, a.job_id, a.run_id, a.call_id, a.attempt_no, a.stage, a.provider, a.model, a.prompt_version, a.status, a.input_tokens, a.output_tokens, a.cache_tokens, a.latency_ms, a.estimated_cost_micro_usd, a.fallback_used, a.repair_used, a.error_code, a.created_at, a.fallback_reason, a.attempt_count, a.policy_version FROM ai_usage_events a CROSS JOIN scope s
    WHERE a.created_at >= (s.from_day::timestamp AT TIME ZONE 'UTC')
      AND a.created_at < ((s.to_day + 1)::timestamp AT TIME ZONE 'UTC')
 )

@@ -340,7 +340,7 @@ def test_at34_and_at01_catalog_index_rebuild_mismatch_preservation_and_qdrant_is
         assert failed["job"]["lastErrorCode"] == "INDEX_CHECKSUM_MISMATCH"
         logs.append("AT-34 matching counts with stale checksum rejected and prior index preserved PASS")
     finally:
-        compose("up", "-d", match_svc, check=False)
+        compose("start", match_svc, check=False)
 
     _, _, after_status_a = api_request(
         "GET", "/api/v1/catalog/index/status", token=admin_a, tenant=TENANT_A, expected_status=200

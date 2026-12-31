@@ -1,20 +1,33 @@
 from __future__ import annotations
 
-import time
 from collections.abc import Sequence
 from typing import Any, cast
 
 import httpx
 
 from pharmamatch.providers.config import AIRuntimeConfig
+from pharmamatch.providers.provider_resilience import (
+    CircuitOpenError,
+    ConcurrencyLimitError,
+    get_provider_resilience,
+    parse_retry_after,
+)
 
 
 class RetrievalProviderError(RuntimeError):
-    def __init__(self, code: str, message: str, *, retryable: bool = False) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        retryable: bool = False,
+        retry_after_seconds: float | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.retryable = retryable
+        self.retry_after_seconds = retry_after_seconds
 
 
 def _post_with_retry(
@@ -29,57 +42,62 @@ def _post_with_retry(
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
-    last_err: RetrievalProviderError | None = None
-    for attempt in range(max_attempts):
+
+    def operation() -> dict[str, Any]:
         try:
             with httpx.Client(timeout=timeout_seconds, trust_env=False) as client:
                 resp = client.post(url, headers=headers, json=payload)
         except httpx.TimeoutException as exc:
-            last_err = RetrievalProviderError(
+            raise RetrievalProviderError(
                 "RETRIEVAL_TIMEOUT",
                 f"Retrieval provider timeout: {type(exc).__name__}",
                 retryable=True,
-            )
+            ) from None
         except httpx.HTTPError as exc:
-            last_err = RetrievalProviderError(
+            raise RetrievalProviderError(
                 "RETRIEVAL_TRANSPORT_ERROR",
                 f"Retrieval transport failure: {type(exc).__name__}",
                 retryable=True,
+            ) from None
+
+        retry_after = parse_retry_after(resp.headers.get("Retry-After"))
+        if resp.status_code == 429 or 500 <= resp.status_code < 600:
+            raise RetrievalProviderError(
+                f"RETRIEVAL_HTTP_{resp.status_code}",
+                f"Retrieval transient HTTP {resp.status_code}",
+                retryable=True,
+                retry_after_seconds=retry_after,
             )
-        else:
-            if resp.status_code == 429 or 500 <= resp.status_code < 600:
-                last_err = RetrievalProviderError(
-                    f"RETRIEVAL_HTTP_{resp.status_code}",
-                    f"Retrieval transient HTTP {resp.status_code}",
-                    retryable=True,
-                )
-            elif not resp.is_success:
-                raise RetrievalProviderError(
-                    f"RETRIEVAL_HTTP_{resp.status_code}",
-                    f"Retrieval provider rejected request ({resp.status_code})",
-                    retryable=False,
-                )
-            else:
-                try:
-                    body = resp.json()
-                except ValueError:
-                    raise RetrievalProviderError(
-                        "RETRIEVAL_INVALID_JSON",
-                        "Retrieval provider returned non-JSON body",
-                    ) from None
-                if not isinstance(body, dict):
-                    raise RetrievalProviderError(
-                        "RETRIEVAL_INVALID_JSON",
-                        "Retrieval response must be a JSON object",
-                    )
-                return cast(dict[str, Any], body)
-        if attempt < max_attempts - 1:
-            time.sleep(min(2.0**attempt, 4.0))
-    assert last_err is not None
-    raise last_err
+        if not resp.is_success:
+            raise RetrievalProviderError(
+                f"RETRIEVAL_HTTP_{resp.status_code}",
+                f"Retrieval provider rejected request ({resp.status_code})",
+                retryable=False,
+            )
+        try:
+            body = resp.json()
+        except ValueError:
+            raise RetrievalProviderError(
+                "RETRIEVAL_INVALID_JSON",
+                "Retrieval provider returned non-JSON body",
+            ) from None
+        if not isinstance(body, dict):
+            raise RetrievalProviderError(
+                "RETRIEVAL_INVALID_JSON",
+                "Retrieval response must be a JSON object",
+            )
+        return cast(dict[str, Any], body)
+
+    try:
+        controller = get_provider_resilience(f"retrieval:{url}")
+        return controller.execute(operation, max_attempts=max_attempts)
+    except CircuitOpenError as exc:
+        raise RetrievalProviderError(exc.code, exc.message, retryable=True) from None
+    except ConcurrencyLimitError as exc:
+        raise RetrievalProviderError(exc.code, exc.message, retryable=True) from None
 
 
-def embed_texts(
+def embed_texts_direct(
     *,
     cfg: AIRuntimeConfig,
     texts: Sequence[str],
@@ -138,7 +156,7 @@ def embed_texts(
     return all_vectors
 
 
-def rerank_documents(
+def rerank_documents_direct(
     *,
     cfg: AIRuntimeConfig,
     query: str,
@@ -187,3 +205,49 @@ def rerank_documents(
         ):
             scores[idx] = max(0.0, min(1.0, float(score)))
     return scores
+
+
+def embed_texts(
+    *,
+    cfg: AIRuntimeConfig,
+    texts: Sequence[str],
+    batch_size: int = 32,
+) -> list[list[float]]:
+    if not cfg.is_real:
+        return embed_texts_direct(cfg=cfg, texts=texts, batch_size=batch_size)
+    from pharmamatch.providers.provider_registry import ProviderRegistry
+
+    return cast(
+        list[list[float]],
+        ProviderRegistry.from_runtime_config(cfg).invoke(
+            "siliconflow.embed",
+            "embed",
+            texts=texts,
+            batch_size=batch_size,
+        ),
+    )
+
+
+def rerank_documents(
+    *,
+    cfg: AIRuntimeConfig,
+    query: str,
+    documents: Sequence[str],
+    top_n: int | None = None,
+) -> dict[int, float]:
+    if not cfg.is_real:
+        return rerank_documents_direct(
+            cfg=cfg, query=query, documents=documents, top_n=top_n
+        )
+    from pharmamatch.providers.provider_registry import ProviderRegistry
+
+    return cast(
+        dict[int, float],
+        ProviderRegistry.from_runtime_config(cfg).invoke(
+            "siliconflow.rerank",
+            "rerank",
+            query=query,
+            documents=documents,
+            top_n=top_n,
+        ),
+    )

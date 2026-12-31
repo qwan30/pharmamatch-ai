@@ -150,6 +150,7 @@ type AiUsageEvent struct {
 	RunId                 *string `json:"runId"`
 	CallId                string  `json:"callId"`
 	AttemptNo             int64   `json:"attemptNo"`
+	AttemptCount          int64   `json:"attemptCount"`
 	Stage                 string  `json:"stage"`
 	Provider              string  `json:"provider"`
 	Model                 string  `json:"model"`
@@ -161,6 +162,8 @@ type AiUsageEvent struct {
 	LatencyMs             int64   `json:"latencyMs"`
 	EstimatedCostMicroUsd int64   `json:"estimatedCostMicroUsd"`
 	FallbackUsed          bool    `json:"fallbackUsed"`
+	FallbackReason        *string `json:"fallbackReason"`
+	PolicyVersion         string  `json:"policyVersion"`
 	RepairUsed            bool    `json:"repairUsed"`
 	ErrorCode             *string `json:"errorCode"`
 	CreatedAt             string  `json:"createdAt"`

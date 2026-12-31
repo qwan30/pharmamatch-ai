@@ -136,6 +136,9 @@ class AIRuntimeConfig:
             issues.append(f"INVALID_MODEL_MODE:{self.model_mode}")
             return issues
 
+        if stage == "gemini":
+            return list(dict.fromkeys(issues))
+
         unknown_caps = sorted(self.capabilities - ALL_CAPABILITIES)
         if unknown_caps:
             issues.append(f"UNKNOWN_CAPABILITIES:{','.join(unknown_caps)}")
@@ -147,20 +150,21 @@ class AIRuntimeConfig:
             issues.append("PM_AI_CAPABILITIES_EMPTY")
             return issues
 
-        if "extract" in stages:
+        if "extract" in stages or "deepseek" in stages:
             if not self.deepseek_api_key:
                 issues.append("DEEPSEEK_API_KEY")
             if not _valid_http_url(self.deepseek_base_url):
                 issues.append("DEEPSEEK_BASE_URL")
-            if not _valid_http_url(self.ocr_bridge_url):
-                issues.append("OCR_BRIDGE_URL")
-        if "match" in stages:
+        if "extract" in stages and not _valid_http_url(self.ocr_bridge_url):
+            issues.append("OCR_BRIDGE_URL")
+        if "match" in stages or "embedding" in stages:
             if not self.embedding_api_key:
                 issues.append("EMBEDDING_API_KEY")
             if not _valid_http_url(self.embedding_base_url):
                 issues.append("EMBEDDING_BASE_URL")
             if self.embedding_dim <= 0:
                 issues.append("EMBEDDING_DIM")
+        if "match" in stages or "rerank" in stages:
             if not self.rerank_api_key:
                 issues.append("RERANK_API_KEY")
             if not _valid_http_url(self.rerank_base_url):

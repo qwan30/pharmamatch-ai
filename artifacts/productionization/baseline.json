@@ -1,0 +1,886 @@
+{
+  "ai_suite": {
+    "command": "D:\\projects\\buymed-project\\services\\ai\\.venv\\Scripts\\python.exe -m pytest -q services/ai/tests",
+    "duration_seconds": 29.766,
+    "finished_at_utc": "2026-12-30T22:02:46Z",
+    "output": "........................................................................ [ 37%]\n........................................................................ [ 75%]\n................................................                         [100%]\n============================== warnings summary ===============================\ntests/test_dispatch_and_scan_api.py::test_dispatch_only_publishes_registered_tasks\ntests/test_dispatch_and_scan_api.py::test_dispatch_only_publishes_registered_tasks\ntests/test_dispatch_and_scan_api.py::test_dispatch_only_publishes_registered_tasks\ntests/test_dispatch_and_scan_api.py::test_dispatch_only_publishes_registered_tasks\n  D:\\projects\\buymed-project\\services\\ai\\.venv\\Lib\\site-packages\\celery\\app\\task.py:470: CDeprecationWarning: \n      The 'queue' task attribute is deprecated and scheduled for removal in\n      version 6.0. Use the task_routes setting instead.\n  \n    deprecated.warn(\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n192 passed, 4 warnings in 27.43s",
+    "returncode": 0,
+    "started_at_utc": "2026-12-30T22:02:16Z"
+  },
+  "branch": "chore/pharmamatch-productionization-audit",
+  "browser_evidence": [
+    {
+      "error": null,
+      "passed_steps": 8,
+      "path": "artifacts/verify/auth-and-tenant-isolation/test-results.json",
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "auth-and-tenant-isolation",
+      "source": "canonical live verifier outputs under artifacts/verify",
+      "status": "passed",
+      "step_count": 8
+    },
+    {
+      "error": null,
+      "passed_steps": 10,
+      "path": "artifacts/verify/catalog-and-indexing/test-results.json",
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "catalog-and-indexing",
+      "source": "canonical live verifier outputs under artifacts/verify",
+      "status": "passed",
+      "step_count": 10
+    },
+    {
+      "error": null,
+      "passed_steps": 7,
+      "path": "artifacts/verify/document-ingestion-ocr/test-results.json",
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "document-ingestion-ocr",
+      "source": "canonical live verifier outputs under artifacts/verify",
+      "status": "passed",
+      "step_count": 7
+    },
+    {
+      "error": null,
+      "passed_steps": 5,
+      "path": "artifacts/verify/entity-resolution-review/test-results.json",
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "entity-resolution-review",
+      "source": "canonical live verifier outputs under artifacts/verify",
+      "status": "passed",
+      "step_count": 5
+    },
+    {
+      "error": null,
+      "passed_steps": 10,
+      "path": "artifacts/verify/procurement-copilot-and-ai-ops/test-results.json",
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "procurement-copilot-and-ai-ops",
+      "source": "canonical live verifier outputs under artifacts/verify",
+      "status": "passed",
+      "step_count": 10
+    },
+    {
+      "error": null,
+      "passed_steps": 5,
+      "path": "artifacts/verify/procurement-sourcing-approvals/test-results.json",
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "procurement-sourcing-approvals",
+      "source": "canonical live verifier outputs under artifacts/verify",
+      "status": "passed",
+      "step_count": 5
+    },
+    {
+      "error": null,
+      "passed_steps": 6,
+      "path": "artifacts/verify/receiving-lots-inventory/test-results.json",
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "receiving-lots-inventory",
+      "source": "canonical live verifier outputs under artifacts/verify",
+      "status": "passed",
+      "step_count": 6
+    },
+    {
+      "error": null,
+      "passed_steps": 6,
+      "path": "artifacts/verify/three-way-invoice-reconcile/test-results.json",
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "three-way-invoice-reconcile",
+      "source": "canonical live verifier outputs under artifacts/verify",
+      "status": "passed",
+      "step_count": 6
+    }
+  ],
+  "browser_evidence_consistency": {
+    "mismatches_by_scope": {},
+    "status": "consistent"
+  },
+  "browser_recording_contract": {
+    "missing_by_scope": {},
+    "required_fields": [
+      "viewport",
+      "test_identity",
+      "input_id",
+      "expected_result",
+      "observed_result",
+      "trace_id",
+      "failed_requests",
+      "latency_ms",
+      "screenshot",
+      "severity",
+      "reproduction_steps"
+    ],
+    "status": "complete"
+  },
+  "ci_inventory": {
+    "branch": "chore/pharmamatch-productionization-audit",
+    "current_branch_pr_observed": false,
+    "generated_at_utc": "2026-12-30T22:02:46Z",
+    "hosted_ci_command": "gh pr status --json number,state,url,headRefName,baseRefName",
+    "hosted_ci_evidence": "not observed for current branch",
+    "hosted_ci_returncode": 0,
+    "workflows": [
+      {
+        "has_concurrency": true,
+        "has_permissions": true,
+        "name": "CI",
+        "path": ".github/workflows/ci.yml"
+      },
+      {
+        "has_concurrency": true,
+        "has_permissions": true,
+        "name": "Build, Attest & Deploy",
+        "path": ".github/workflows/deploy.yml"
+      },
+      {
+        "has_concurrency": true,
+        "has_permissions": true,
+        "name": "AI Evaluation & Calibration Gate",
+        "path": ".github/workflows/evaluation.yml"
+      },
+      {
+        "has_concurrency": true,
+        "has_permissions": true,
+        "name": "Verification Factory & Re-Check Loop",
+        "path": ".github/workflows/verification-factory.yml"
+      }
+    ]
+  },
+  "commands": [
+    {
+      "command": "git status --short",
+      "duration_seconds": 0.062,
+      "finished_at_utc": "2026-12-30T22:02:08Z",
+      "output": "M .agents/skills/verify-pharmamatch/manifest.json\n M .agents/skills/verify-pharmamatch/scripts/copilot.ts\n M .agents/skills/verify-pharmamatch/scripts/documents.ts\n M .agents/skills/verify-pharmamatch/scripts/invoicing.ts\n M .agents/skills/verify-pharmamatch/scripts/journey.ts\n M .agents/skills/verify-pharmamatch/scripts/procurement.ts\n M .agents/skills/verify-pharmamatch/scripts/receiving.ts\n M .agents/skills/verify-pharmamatch/scripts/review.ts\n M .agents/skills/verify-pharmamatch/scripts/scope.test.mjs\n M .agents/skills/verify-pharmamatch/scripts/verify.ts\n M .gitignore\n M Makefile\n M README.md\n M apps/web/api/openapi.yaml\n M apps/web/components/operations/evaluations.tsx\n M apps/web/features/settings/foundation.tsx\n M apps/web/features/settings/index.tsx\n M apps/web/lib/core.generated.ts\n M apps/web/lib/generated.ts\n M apps/web/lib/labels.ts\n M apps/web/server/identity/core.ts\n M apps/web/server/identity/foundation.ts\n M apps/web/server/seed.ts\n M apps/web/server/settings.ts\n M apps/web/tests/extraction-ui.test.ts\n M contracts/generated/go/ai/client.go\n M contracts/generated/go/core/client.go\n M contracts/generated/go/internal/client.go\n M contracts/generated/python/ai.py\n M contracts/generated/python/core.py\n M contracts/generated/python/internal.py\n M contracts/generated/typescript/ai.ts\n M contracts/generated/typescript/core.ts\n M contracts/generated/typescript/internal.ts\n M contracts/openapi/ai.yaml\n M contracts/openapi/core.yaml\n M contracts/openapi/internal.yaml\n M data/pyproject.toml\n M data/src/pharmamatch_data/acquisition/__init__.py\n M data/uv.lock\n M docs/plan/20-wp08-handoff.md\n M docs/plan/21-wp09-handoff.md\n M docs/plan/22-wp10-handoff.md\n M docs/plan/23-wp11-handoff.md\n M docs/plan/24-wp12-handoff.md\n M docs/plan/multi-agent-procurement-intelligence.md\n M docs/plan/procurement-study-protocol.md\n M docs/release-checklist.md\n M evaluation/procurement/freeze.py\n M scripts/wp01/catalog_api.py\n M scripts/wp01/checks.py\n M scripts/wp01/generate.py\n M scripts/wp01/local.py\n M scripts/wp01/stack.py\n M scripts/wp01/test_contract.py\n M services/ai/pharmamatch/providers/config.py\n M services/ai/pharmamatch/providers/llm_client.py\n M services/ai/pharmamatch/providers/model_gateway.py\n M services/ai/pharmamatch/providers/retrieval_client.py\n M services/ai/tests/test_document_pipeline.py\n M services/ai/tests/test_research_copilot.py\n M services/core/internal/aiusage/aiusage.go\n M services/core/internal/auth/verify_test.go\n M services/core/internal/copilot/research_test.go\n M services/core/internal/copilot/research_tools.go\n M services/core/internal/platform/db/queries/ai_usage.sql.go\n M services/core/internal/platform/db/queries/reporting.sql.go\n M services/core/internal/procurement/weekly_optimizer.go\n M services/core/internal/procurement/weekly_optimizer_test.go\n M services/core/queries/ai_usage.sql\n M tests/eval/test_procurement_calibration.py\n M tests/integration/test_wp04_extraction.py\n M tests/integration/test_wp05_matching.py\n M tests/wp03_helpers.py\n?? .agents/skills/verify-pharmamatch/scripts/recording.test.mjs\n?? artifacts/data-audit/\n?? artifacts/productionization/\n?? db/migrations/0024_ai_usage_trace_fields.sql\n?? docs/plan/25-full-completion-10-agent-plan.md\n?? docs/plan/PRODUCT-BRIEF.md\n?? docs/plan/ROLE-UX-PLAN.md\n?? scripts/__init__.py\n?? scripts/productionization_audit.py\n?? scripts/provider_smoke.py\n?? services/ai/pharmamatch/providers/provider_registry.py\n?? services/ai/pharmamatch/providers/provider_resilience.py\n?? services/ai/tests/test_provider_registry.py\n?? services/ai/tests/test_provider_resilience.py\n?? services/core/internal/procurement/purchase_priority.go\n?? services/core/internal/procurement/purchase_priority_test.go\n?? services/core/internal/procurement/workflow_reminders.go\n?? services/core/internal/procurement/workflow_reminders_test.go\n?? tests/eval/test_productionization_audit.py\n?? tests/test_provider_smoke.py",
+      "returncode": 0,
+      "started_at_utc": "2026-12-30T22:02:07Z"
+    },
+    {
+      "command": "git branch --show-current",
+      "duration_seconds": 0.031,
+      "finished_at_utc": "2026-12-30T22:02:08Z",
+      "output": "chore/pharmamatch-productionization-audit",
+      "returncode": 0,
+      "started_at_utc": "2026-12-30T22:02:08Z"
+    },
+    {
+      "command": "git rev-parse HEAD",
+      "duration_seconds": 0.047,
+      "finished_at_utc": "2026-12-30T22:02:08Z",
+      "output": "fbe5d1d7c3116ece6ed400620f1bd2971b55f4cc",
+      "returncode": 0,
+      "started_at_utc": "2026-12-30T22:02:08Z"
+    },
+    {
+      "command": "git log -n 10 --oneline",
+      "duration_seconds": 0.047,
+      "finished_at_utc": "2026-12-30T22:02:08Z",
+      "output": "fbe5d1d Merge product demos and captions into the README\na38f41e docs: feature the product showcase and narrated walkthrough at the top of the README\nd918f94 fix(ci): restore fourth original input mockup required by original-inputs.sha256\n31d6d2e Merge all active worktrees (cleanup, stage1, procurement-intelligence, main-workspace) into main\neb521bc Merge Web UI, charts, demo media, and docs from web-docs-integrator\n3dd672e Merge AI matching, real provider adapters, data, and evals from ai-data-integrator\nb7adbb4 Merge core, db migrations, OpenAPI contracts, and infra from core-db-integrator\n929108b feat(ai,data,eval): integrate real provider adapters, stage1 matching, procurement evals, and compose config\ncca969d feat(core,db,contracts): integrate cleanup, stage1 matching, procurement step3, and DESC keyset queries\na527430 feat(web,docs): integrate BuyOps charts, Step 3 copilot decision packets, media, and procurement study docs",
+      "returncode": 0,
+      "started_at_utc": "2026-12-30T22:02:08Z"
+    },
+    {
+      "command": "C:\\Users\\NITRO\\AppData\\Local\\Programs\\Python\\Python312\\python.exe -m pytest tests/eval/test_dataset.py tests/eval/test_dataset_documents.py tests/eval/test_split_leakage.py",
+      "duration_seconds": 7.969,
+      "finished_at_utc": "2026-12-30T22:02:16Z",
+      "output": "============================= test session starts =============================\nplatform win32 -- Python 3.12.10, pytest-8.4.2, pluggy-1.6.0\nrootdir: D:\\projects\\buymed-project\nplugins: anyio-4.13.0, Faker-40.23.0, asyncio-1.4.0, cov-7.1.0\nasyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function\ncollected 31 items\n\ntests\\eval\\test_dataset.py ..............                                [ 45%]\ntests\\eval\\test_dataset_documents.py ssssss                              [ 64%]\ntests\\eval\\test_split_leakage.py ...........                             [100%]\n\n======================== 25 passed, 6 skipped in 5.30s ========================",
+      "returncode": 0,
+      "started_at_utc": "2026-12-30T22:02:08Z"
+    },
+    {
+      "command": "C:\\Users\\NITRO\\AppData\\Local\\Programs\\Python\\Python312\\python.exe -m evaluation.scripts.run_eval",
+      "duration_seconds": 0.203,
+      "finished_at_utc": "2026-12-30T22:02:16Z",
+      "output": "{\n  \"suite\": \"smoke\",\n  \"split\": \"validation\",\n  \"profile\": \"smoke\",\n  \"config\": \"baseline-exact\",\n  \"release_eligible\": false,\n  \"model_mode\": \"stub\",\n  \"calibrated_auto_enabled\": false,\n  \"run_id\": \"ff6f1d514d2e4af0bfa5e595137d3a84\",\n  \"commit_sha\": \"fbe5d1d7c3116ece6ed400620f1bd2971b55f4cc\",\n  \"dataset_sha256\": \"c4cbcff54ac26c06b2c07e506f2513f50e9767a1770b760fd987c9123d64ae09\",\n  \"membership_sha256\": \"cfbe9bf60f611af0d9c678b43048ed9b78e9e096aa84ca2b89c804b1a93e2cdc\",\n  \"config_sha256\": \"316cd579418a4f6a42708777697a9c90bdaaf74ad503d062b5aae0746f52d11e\",\n  \"runner_sha256\": \"8c4de7d7b11a8376e1b5298086d64b0f1513753370650ebfa0c7c9cf1fa8e2a0\",\n  \"metrics\": {\n    \"verified_correct\": 6,\n    \"unsafe_acceptance\": 0,\n    \"missed_exact\": 0,\n    \"validation_rows\": 24,\n    \"eligible_coverage\": 0.5,\n    \"uniquely_matchable\": 12,\n    \"accepted\": 6\n  },\n  \"verdict\": \"PASS\",\n  \"report_sha256\": \"76f351bb0f154f01d6856c2a4209320253b8c9af5de6c5521c2b1fd2042d7387\"\n}",
+      "returncode": 0,
+      "started_at_utc": "2026-12-30T22:02:16Z"
+    },
+    {
+      "command": "C:\\Users\\NITRO\\AppData\\Local\\Programs\\Python\\Python312\\python.exe scripts/provider_smoke.py --allow-live",
+      "duration_seconds": 0.625,
+      "finished_at_utc": "2026-12-30T22:02:16Z",
+      "output": "{\"attempt_count\": 0, \"error_category\": \"UNCONFIGURED\", \"fallback_reason\": \"PROVIDER_UNCONFIGURED\", \"latency_ms\": null, \"missing_requirements\": [\"DEEPSEEK_API_KEY\"], \"model\": \"deepseek-chat\", \"network_attempted\": false, \"operation\": \"generate\", \"provider\": \"deepseek\", \"status\": \"NOT_RUN\"}",
+      "returncode": 0,
+      "started_at_utc": "2026-12-30T22:02:16Z"
+    },
+    {
+      "command": "D:\\projects\\buymed-project\\services\\ai\\.venv\\Scripts\\python.exe -m pytest -q services/ai/tests",
+      "duration_seconds": 29.766,
+      "finished_at_utc": "2026-12-30T22:02:46Z",
+      "output": "........................................................................ [ 37%]\n........................................................................ [ 75%]\n................................................                         [100%]\n============================== warnings summary ===============================\ntests/test_dispatch_and_scan_api.py::test_dispatch_only_publishes_registered_tasks\ntests/test_dispatch_and_scan_api.py::test_dispatch_only_publishes_registered_tasks\ntests/test_dispatch_and_scan_api.py::test_dispatch_only_publishes_registered_tasks\ntests/test_dispatch_and_scan_api.py::test_dispatch_only_publishes_registered_tasks\n  D:\\projects\\buymed-project\\services\\ai\\.venv\\Lib\\site-packages\\celery\\app\\task.py:470: CDeprecationWarning: \n      The 'queue' task attribute is deprecated and scheduled for removal in\n      version 6.0. Use the task_routes setting instead.\n  \n    deprecated.warn(\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n192 passed, 4 warnings in 27.43s",
+      "returncode": 0,
+      "started_at_utc": "2026-12-30T22:02:16Z"
+    },
+    {
+      "command": "C:\\Users\\NITRO\\AppData\\Local\\Programs\\Python\\Python312\\python.exe scripts/ci/preflight.py --repo-root . --event-name local",
+      "duration_seconds": 0.281,
+      "finished_at_utc": "2026-12-30T22:02:46Z",
+      "output": "{\n  \"event_name\": \"local\",\n  \"event_action\": \"\",\n  \"short_circuit_reason\": \"\",\n  \"diff_source\": \"local_working_tree\",\n  \"diff_available\": true,\n  \"changed_files_count\": 111,\n  \"changed_files\": [\n    \".agents/skills/verify-pharmamatch/manifest.json\",\n    \".agents/skills/verify-pharmamatch/scripts/copilot.ts\",\n    \".agents/skills/verify-pharmamatch/scripts/documents.ts\",\n    \".agents/skills/verify-pharmamatch/scripts/invoicing.ts\",\n    \".agents/skills/verify-pharmamatch/scripts/journey.ts\",\n    \".agents/skills/verify-pharmamatch/scripts/procurement.ts\",\n    \".agents/skills/verify-pharmamatch/scripts/receiving.ts\",\n    \".agents/skills/verify-pharmamatch/scripts/recording.test.mjs\",\n    \".agents/skills/verify-pharmamatch/scripts/review.ts\",\n    \".agents/skills/verify-pharmamatch/scripts/scope.test.mjs\",\n    \".agents/skills/verify-pharmamatch/scripts/verify.ts\",\n    \".gitignore\",\n    \"Makefile\",\n    \"README.md\",\n    \"apps/web/api/openapi.yaml\",\n    \"apps/web/components/operations/evaluations.tsx\",\n    \"apps/web/features/settings/foundation.tsx\",\n    \"apps/web/features/settings/index.tsx\",\n    \"apps/web/lib/core.generated.ts\",\n    \"apps/web/lib/generated.ts\",\n    \"apps/web/lib/labels.ts\",\n    \"apps/web/server/identity/core.ts\",\n    \"apps/web/server/identity/foundation.ts\",\n    \"apps/web/server/seed.ts\",\n    \"apps/web/server/settings.ts\",\n    \"apps/web/tests/extraction-ui.test.ts\",\n    \"artifacts/data-audit/DATA_PROVENANCE.md\",\n    \"artifacts/data-audit/PII_AND_LICENSE_REVIEW.md\",\n    \"artifacts/data-audit/inventory.csv\",\n    \"artifacts/data-audit/inventory.json\",\n    \"artifacts/data-audit/schema-map.md\",\n    \"artifacts/productionization/BROWSER_VERIFICATION.md\",\n    \"artifacts/productionization/CI_AUDIT.md\",\n    \"artifacts/productionization/EXECUTION_LOG.md\",\n    \"artifacts/productionization/FINAL_REPORT.md\",\n    \"artifacts/productionization/FINAL_VERIFICATION.md\",\n    \"artifacts/productionization/OPEN_BLOCKERS.md\",\n    \"artifacts/productionization/RELEASE_CHECKLIST.md\",\n    \"artifacts/productionization/SERVICE_INVENTORY.md\",\n    \"artifacts/productionization/STACK_VERIFICATION.md\",\n    \"artifacts/productionization/baseline.json\",\n    \"artifacts/productionization/baseline.md\",\n    \"artifacts/productionization/browser-run-evidence.json\",\n    \"artifacts/productionization/claim-evidence.json\",\n    \"artifacts/productionization/metrics.csv\",\n    \"contracts/generated/go/ai/client.go\",\n    \"contracts/generated/go/core/client.go\",\n    \"contracts/generated/go/internal/client.go\",\n    \"contracts/generated/python/ai.py\",\n    \"contracts/generated/python/core.py\",\n    \"contracts/generated/python/internal.py\",\n    \"contracts/generated/typescript/ai.ts\",\n    \"contracts/generated/typescript/core.ts\",\n    \"contracts/generated/typescript/internal.ts\",\n    \"contracts/openapi/ai.yaml\",\n    \"contracts/openapi/core.yaml\",\n    \"contracts/openapi/internal.yaml\",\n    \"data/pyproject.toml\",\n    \"data/src/pharmamatch_data/acquisition/__init__.py\",\n    \"data/uv.lock\",\n    \"db/migrations/0024_ai_usage_trace_fields.sql\",\n    \"docs/plan/20-wp08-handoff.md\",\n    \"docs/plan/21-wp09-handoff.md\",\n    \"docs/plan/22-wp10-handoff.md\",\n    \"docs/plan/23-wp11-handoff.md\",\n    \"docs/plan/24-wp12-handoff.md\",\n    \"docs/plan/25-full-completion-10-agent-plan.md\",\n    \"docs/plan/PRODUCT-BRIEF.md\",\n    \"docs/plan/ROLE-UX-PLAN.md\",\n    \"docs/plan/multi-agent-procurement-intelligence.md\",\n    \"docs/plan/procurement-study-protocol.md\",\n    \"docs/release-checklist.md\",\n    \"evaluation/procurement/freeze.py\",\n    \"scripts/__init__.py\",\n    \"scripts/productionization_audit.py\",\n    \"scripts/provider_smoke.py\",\n    \"scripts/wp01/catalog_api.py\",\n    \"scripts/wp01/checks.py\",\n    \"scripts/wp01/generate.py\",\n    \"scripts/wp01/local.py\",\n    \"scripts/wp01/stack.py\",\n    \"scripts/wp01/test_contract.py\",\n    \"services/ai/pharmamatch/providers/config.py\",\n    \"services/ai/pharmamatch/providers/llm_client.py\",\n    \"services/ai/pharmamatch/providers/model_gateway.py\",\n    \"services/ai/pharmamatch/providers/provider_registry.py\",\n    \"services/ai/pharmamatch/providers/provider_resilience.py\",\n    \"services/ai/pharmamatch/providers/retrieval_client.py\",\n    \"services/ai/tests/test_document_pipeline.py\",\n    \"services/ai/tests/test_provider_registry.py\",\n    \"services/ai/tests/test_provider_resilience.py\",\n    \"services/ai/tests/test_research_copilot.py\",\n    \"services/core/internal/aiusage/aiusage.go\",\n    \"services/core/internal/auth/verify_test.go\",\n    \"services/core/internal/copilot/research_test.go\",\n    \"services/core/internal/copilot/research_tools.go\",\n    \"services/core/internal/platform/db/queries/ai_usage.sql.go\",\n    \"services/core/internal/platform/db/queries/reporting.sql.go\",\n    \"services/core/internal/procurement/purchase_priority.go\",\n    \"services/core/internal/procurement/purchase_priority_test.go\",\n    \"services/core/internal/procurement/weekly_optimizer.go\",\n    \"services/core/internal/procurement/weekly_optimizer_test.go\",\n    \"services/core/internal/procurement/workflow_reminders.go\",\n    \"services/core/internal/procurement/workflow_reminders_test.go\",\n    \"services/core/queries/ai_usage.sql\",\n    \"tests/eval/test_procurement_calibration.py\",\n    \"tests/eval/test_productionization_audit.py\",\n    \"tests/integration/test_wp04_extraction.py\",\n    \"tests/integration/test_wp05_matching.py\",\n    \"tests/test_provider_smoke.py\",\n    \"tests/wp03_helpers.py\"\n  ],\n  \"docs_only\": false,\n  \"candidate_trust\": \"trusted\",\n  \"cache_mode\": \"readwrite\",\n  \"cache_write_allowed\": true,\n  \"strict_release\": false,\n  \"strict_release_ok\": false,\n  \"missing_release_manifests\": [\n    \"runnable full M09 evaluation harness + frozen-test.sha256\",\n    \"docs/release-checklist.md has 1 pending_wp row(s) (must be 0 for release)\",\n    \"docs/release-checklist.md missing passing scenario(s): AT-38\"\n  ],\n  \"activation_errors\": [],\n  \"has_contracts\": true,\n  \"has_migrations\": true,\n  \"has_core_go\": true,\n  \"has_ai_python\": true,\n  \"has_web_node\": true,\n  \"has_e2e\": true,\n  \"has_eval_data\": true,\n  \"has_eval_smoke\": true,\n  \"has_eval_full\": false,\n  \"has_eval\": true,\n  \"has_lockfiles\": true,\n  \"has_all_lockfiles\": true,\n  \"has_verify_skill_doc\": true,\n  \"has_verify_skill\": true,\n  \"verify_skill_full_ready\": true,\n  \"verify_skill_scope\": \"all\",\n  \"has_fault_suite\": true,\n  \"has_release_checklist_complete\": false,\n  \"run_plan_ci_gate\": true,\n  \"run_contracts\": true,\n  \"run_core_go\": true,\n  \"run_ai_python\": true,\n  \"run_web_node\": true,\n  \"run_integration\": true,\n  \"run_e2e\": true,\n  \"run_eval_smoke\": true,\n  \"run_data\": true\n}",
+      "returncode": 0,
+      "started_at_utc": "2026-12-30T22:02:46Z"
+    },
+    {
+      "command": "C:\\mingw64\\mingw64\\bin\\mingw32-make.EXE dataset-verify",
+      "duration_seconds": 27.859,
+      "finished_at_utc": "2026-12-30T22:00:15Z",
+      "output": "uv run --project data --frozen --no-sync python -m datasets.generator --output artifacts/data/development-v4 --verify\n{\n  \"schema_version\": 1,\n  \"corpus\": \"synthetic_regression_v1\",\n  \"profile\": \"development\",\n  \"classification\": \"SYNTHETIC\",\n  \"release_eligible\": false,\n  \"holdout_status\": \"development_only\",\n  \"human_reviewed\": false,\n  \"annotation_provenance\": \"seeded_latent_records\",\n  \"source_rights\": \"synthetic_local_only\",\n  \"group_policy\": \"connected_components_v1\",\n  \"seed\": \"pharmamatch-development-v1\",\n  \"as_of\": \"2026-08-15\",\n  \"counts\": {\n    \"matching\": 12000,\n    \"components\": 20,\n    \"skus\": 5000,\n    \"families\": 500,\n    \"suppliers\": 40,\n    \"offers\": 10000,\n    \"offer_revisions\": 12000,\n    \"copilot\": 200,\n    \"workflows\": 60,\n    \"exact\": 3800,\n    \"hard_negative\": 3000,\n    \"noisy\": 4000,\n    \"ambiguous\": 600,\n    \"no_match\": 600,\n    \"documents\": 260,\n    \"ocr_pages\": 300\n  },\n  \"splits\": {\n    \"train\": {\n      \"matching\": 6000,\n      \"case_counts\": {\n        \"exact\": 1900,\n        \"noisy\": 2000,\n        \"no_match\": 300,\n        \"hard_negative\": 1500,\n        \"ambiguous\": 300\n      }\n    },\n    \"calibration\": {\n      \"matching\": 1800,\n      \"case_counts\": {\n        \"exact\": 570,\n        \"noisy\": 600,\n        \"no_match\": 90,\n        \"hard_negative\": 450,\n        \"ambiguous\": 90\n      }\n    },\n    \"validation\": {\n      \"matching\": 1800,\n      \"case_counts\": {\n        \"exact\": 570,\n        \"noisy\": 600,\n        \"no_match\": 90,\n        \"hard_negative\": 450,\n        \"ambiguous\": 90\n      }\n    },\n    \"test\": {\n      \"matching\": 2400,\n      \"case_counts\": {\n        \"exact\": 760,\n        \"noisy\": 800,\n        \"no_match\": 120,\n        \"hard_negative\": 600,\n        \"ambiguous\": 120\n      }\n    }\n  },\n  \"renderer\": {\n    \"font\": \"arial.ttf\",\n    \"font_sha256\": \"edfbd22a3d088fc2f5d7c79b8c9c732df6dc878a60f0a80be0f92a3c7a634404\",\n    \"pillow\": \"13.0.0\",\n    \"reportlab\": \"5.1.3\",\n    \"openpyxl\": \"3.1.5\"\n  },\n  \"split_membership_sha256\": \"dccd18ba765ebd09f6db319c83e77401f86583ed3e0dad3de88d44e99c9166d0\",\n  \"dataset_sha256\": \"06be8ca73ebc0c28fccdfa4d34ff516d3910f8182801666a3902d536b6307f2e\"\n}",
+      "returncode": 0,
+      "started_at_utc": "2026-12-30T21:59:47Z"
+    },
+    {
+      "command": "C:\\mingw64\\mingw64\\bin\\mingw32-make.EXE dp-lint dp-test",
+      "duration_seconds": 111.141,
+      "finished_at_utc": "2026-12-30T22:02:06Z",
+      "output": "uv run --project data --frozen --no-sync ruff check data/src data/tests datasets/generator evaluation tests/eval scripts/data\nAll checks passed!\nuv run --project data --frozen --no-sync python -m pytest -q data/tests tests/eval\n.............................................s...............s.......sss [ 27%]\nssss.................................................................... [ 54%]\n........................................................................ [ 81%]\n..................................................                       [100%]\n257 passed, 9 skipped in 108.48s (0:01:48)",
+      "returncode": 0,
+      "started_at_utc": "2026-12-30T22:00:15Z"
+    },
+    {
+      "command": "gh pr status --json number,state,url,headRefName,baseRefName",
+      "duration_seconds": 1.797,
+      "finished_at_utc": "2026-12-30T22:02:07Z",
+      "output": "{\"createdBy\":[{\"baseRefName\":\"main\",\"headRefName\":\"fix/ci-data-corpus-v3\",\"number\":14,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/14\"},{\"baseRefName\":\"main\",\"headRefName\":\"fix/ci-data-corpus-v2\",\"number\":13,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/13\"},{\"baseRefName\":\"main\",\"headRefName\":\"fix/ci-data-corpus\",\"number\":12,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/12\"}],\"needsReview\":[{\"baseRefName\":\"main\",\"headRefName\":\"dependabot/github_actions/actions/upload-artifact-7.0.2\",\"number\":10,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/10\"},{\"baseRefName\":\"main\",\"headRefName\":\"dependabot/github_actions/actions/download-artifact-8.0.2\",\"number\":9,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/9\"},{\"baseRefName\":\"main\",\"headRefName\":\"dependabot/github_actions/actions/attest-build-provenance-4.2.2\",\"number\":8,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/8\"},{\"baseRefName\":\"main\",\"headRefName\":\"dependabot/github_actions/hashicorp/setup-terraform-4.0.1\",\"number\":7,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/7\"},{\"baseRefName\":\"main\",\"headRefName\":\"dependabot/github_actions/actions/setup-node-7.2.0\",\"number\":6,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/6\"}]}",
+      "returncode": 0,
+      "started_at_utc": "2026-12-30T22:02:06Z"
+    }
+  ],
+  "confirmed_customer_records": 0,
+  "data_pipeline_verification": {
+    "command": "C:\\mingw64\\mingw64\\bin\\mingw32-make.EXE dp-lint dp-test",
+    "duration_seconds": 111.141,
+    "finished_at_utc": "2026-12-30T22:02:06Z",
+    "output": "uv run --project data --frozen --no-sync ruff check data/src data/tests datasets/generator evaluation tests/eval scripts/data\nAll checks passed!\nuv run --project data --frozen --no-sync python -m pytest -q data/tests tests/eval\n.............................................s...............s.......sss [ 27%]\nssss.................................................................... [ 54%]\n........................................................................ [ 81%]\n..................................................                       [100%]\n257 passed, 9 skipped in 108.48s (0:01:48)",
+    "returncode": 0,
+    "started_at_utc": "2026-12-30T22:00:15Z"
+  },
+  "data_scope": "synthetic application fixtures plus unknown source metadata",
+  "dataset_manifests": [
+    {
+      "classification": "SYNTHETIC",
+      "corpus": "synthetic_regression_v1",
+      "counts": null,
+      "holdout_status": null,
+      "human_reviewed": null,
+      "path": "datasets/manifest.json",
+      "provenance": {
+        "adjudication": "pending_independent_review",
+        "frozen_holdout": false,
+        "human_documents": 0,
+        "human_edges": 0,
+        "label_source": "seeded_latent_records",
+        "license": "synthetic_local_only"
+      },
+      "release_eligible": false,
+      "sha256": "014d96a41d295d85adcf24cc87e27af1b05a1dda8edff801ba868001bdae508e",
+      "source_rights": "synthetic_local_only",
+      "splits": null
+    },
+    {
+      "classification": "SYNTHETIC",
+      "corpus": "synthetic_regression_v1",
+      "counts": {
+        "ambiguous": 600,
+        "components": 20,
+        "copilot": 200,
+        "documents": 260,
+        "exact": 3800,
+        "families": 500,
+        "hard_negative": 3000,
+        "matching": 12000,
+        "no_match": 600,
+        "noisy": 4000,
+        "ocr_pages": 300,
+        "offer_revisions": 12000,
+        "offers": 10000,
+        "skus": 5000,
+        "suppliers": 40,
+        "workflows": 60
+      },
+      "holdout_status": "development_only",
+      "human_reviewed": false,
+      "path": "artifacts/data/development-v4/manifest.json",
+      "provenance": null,
+      "release_eligible": false,
+      "sha256": "e3764b0d4cdc0af29c367f6765ddbd7cb6e028309c6068a94367a692b8581fc6",
+      "source_rights": "synthetic_local_only",
+      "splits": {
+        "calibration": {
+          "case_counts": {
+            "ambiguous": 90,
+            "exact": 570,
+            "hard_negative": 450,
+            "no_match": 90,
+            "noisy": 600
+          },
+          "matching": 1800
+        },
+        "test": {
+          "case_counts": {
+            "ambiguous": 120,
+            "exact": 760,
+            "hard_negative": 600,
+            "no_match": 120,
+            "noisy": 800
+          },
+          "matching": 2400
+        },
+        "train": {
+          "case_counts": {
+            "ambiguous": 300,
+            "exact": 1900,
+            "hard_negative": 1500,
+            "no_match": 300,
+            "noisy": 2000
+          },
+          "matching": 6000
+        },
+        "validation": {
+          "case_counts": {
+            "ambiguous": 90,
+            "exact": 570,
+            "hard_negative": 450,
+            "no_match": 90,
+            "noisy": 600
+          },
+          "matching": 1800
+        }
+      }
+    },
+    {
+      "classification": "SYNTHETIC",
+      "corpus": "simulated_business",
+      "counts": null,
+      "holdout_status": null,
+      "human_reviewed": null,
+      "path": "artifacts/procurement-corpus/simulated-business-v1/manifest.json",
+      "provenance": null,
+      "release_eligible": null,
+      "sha256": "80f8f3a4b4541098835a288eba445aeba50b4979e448469a803d83e6b81ce2f6",
+      "source_rights": null,
+      "splits": {
+        "calibration": 30,
+        "test": 40,
+        "train": 100,
+        "validation": 30
+      }
+    }
+  ],
+  "dataset_verification": {
+    "command": "C:\\mingw64\\mingw64\\bin\\mingw32-make.EXE dataset-verify",
+    "duration_seconds": 27.859,
+    "finished_at_utc": "2026-12-30T22:00:15Z",
+    "output": "uv run --project data --frozen --no-sync python -m datasets.generator --output artifacts/data/development-v4 --verify\n{\n  \"schema_version\": 1,\n  \"corpus\": \"synthetic_regression_v1\",\n  \"profile\": \"development\",\n  \"classification\": \"SYNTHETIC\",\n  \"release_eligible\": false,\n  \"holdout_status\": \"development_only\",\n  \"human_reviewed\": false,\n  \"annotation_provenance\": \"seeded_latent_records\",\n  \"source_rights\": \"synthetic_local_only\",\n  \"group_policy\": \"connected_components_v1\",\n  \"seed\": \"pharmamatch-development-v1\",\n  \"as_of\": \"2026-08-15\",\n  \"counts\": {\n    \"matching\": 12000,\n    \"components\": 20,\n    \"skus\": 5000,\n    \"families\": 500,\n    \"suppliers\": 40,\n    \"offers\": 10000,\n    \"offer_revisions\": 12000,\n    \"copilot\": 200,\n    \"workflows\": 60,\n    \"exact\": 3800,\n    \"hard_negative\": 3000,\n    \"noisy\": 4000,\n    \"ambiguous\": 600,\n    \"no_match\": 600,\n    \"documents\": 260,\n    \"ocr_pages\": 300\n  },\n  \"splits\": {\n    \"train\": {\n      \"matching\": 6000,\n      \"case_counts\": {\n        \"exact\": 1900,\n        \"noisy\": 2000,\n        \"no_match\": 300,\n        \"hard_negative\": 1500,\n        \"ambiguous\": 300\n      }\n    },\n    \"calibration\": {\n      \"matching\": 1800,\n      \"case_counts\": {\n        \"exact\": 570,\n        \"noisy\": 600,\n        \"no_match\": 90,\n        \"hard_negative\": 450,\n        \"ambiguous\": 90\n      }\n    },\n    \"validation\": {\n      \"matching\": 1800,\n      \"case_counts\": {\n        \"exact\": 570,\n        \"noisy\": 600,\n        \"no_match\": 90,\n        \"hard_negative\": 450,\n        \"ambiguous\": 90\n      }\n    },\n    \"test\": {\n      \"matching\": 2400,\n      \"case_counts\": {\n        \"exact\": 760,\n        \"noisy\": 800,\n        \"no_match\": 120,\n        \"hard_negative\": 600,\n        \"ambiguous\": 120\n      }\n    }\n  },\n  \"renderer\": {\n    \"font\": \"arial.ttf\",\n    \"font_sha256\": \"edfbd22a3d088fc2f5d7c79b8c9c732df6dc878a60f0a80be0f92a3c7a634404\",\n    \"pillow\": \"13.0.0\",\n    \"reportlab\": \"5.1.3\",\n    \"openpyxl\": \"3.1.5\"\n  },\n  \"split_membership_sha256\": \"dccd18ba765ebd09f6db319c83e77401f86583ed3e0dad3de88d44e99c9166d0\",\n  \"dataset_sha256\": \"06be8ca73ebc0c28fccdfa4d34ff516d3910f8182801666a3902d536b6307f2e\"\n}",
+    "returncode": 0,
+    "started_at_utc": "2026-12-30T21:59:47Z"
+  },
+  "external_evidence": "not measured",
+  "generated_at_utc": "2026-12-30T22:02:46Z",
+  "git_sha": "fbe5d1d7c3116ece6ed400620f1bd2971b55f4cc",
+  "hosted_ci_observation": {
+    "command": "gh pr status --json number,state,url,headRefName,baseRefName",
+    "duration_seconds": 1.797,
+    "finished_at_utc": "2026-12-30T22:02:07Z",
+    "output": "{\"createdBy\":[{\"baseRefName\":\"main\",\"headRefName\":\"fix/ci-data-corpus-v3\",\"number\":14,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/14\"},{\"baseRefName\":\"main\",\"headRefName\":\"fix/ci-data-corpus-v2\",\"number\":13,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/13\"},{\"baseRefName\":\"main\",\"headRefName\":\"fix/ci-data-corpus\",\"number\":12,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/12\"}],\"needsReview\":[{\"baseRefName\":\"main\",\"headRefName\":\"dependabot/github_actions/actions/upload-artifact-7.0.2\",\"number\":10,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/10\"},{\"baseRefName\":\"main\",\"headRefName\":\"dependabot/github_actions/actions/download-artifact-8.0.2\",\"number\":9,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/9\"},{\"baseRefName\":\"main\",\"headRefName\":\"dependabot/github_actions/actions/attest-build-provenance-4.2.2\",\"number\":8,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/8\"},{\"baseRefName\":\"main\",\"headRefName\":\"dependabot/github_actions/hashicorp/setup-terraform-4.0.1\",\"number\":7,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/7\"},{\"baseRefName\":\"main\",\"headRefName\":\"dependabot/github_actions/actions/setup-node-7.2.0\",\"number\":6,\"state\":\"OPEN\",\"url\":\"https://github.com/qwan30/pharmamatch-ai/pull/6\"}]}",
+    "returncode": 0,
+    "started_at_utc": "2026-12-30T22:02:06Z"
+  },
+  "inventory_scope": {
+    "candidate_counts_by_root": {
+      "artifacts": 3255,
+      "contracts": 37,
+      "data": 212,
+      "datasets": 26,
+      "docs/data": 0,
+      "evaluation": 0,
+      "services": 51,
+      "tests": 0
+    },
+    "excluded_counts_by_root": {
+      "artifacts": 166,
+      "contracts": 0,
+      "data": 170,
+      "datasets": 0,
+      "docs/data": 0,
+      "evaluation": 0,
+      "services": 29,
+      "tests": 0
+    },
+    "excluded_path_parts": [
+      ".git",
+      ".next",
+      ".pytest_cache",
+      ".ruff_cache",
+      ".venv",
+      "__pycache__",
+      "node_modules"
+    ],
+    "excluded_roots": [
+      "artifacts/eval",
+      "artifacts/data-audit",
+      "artifacts/productionization",
+      "artifacts/ci"
+    ],
+    "included_counts_by_root": {
+      "artifacts": 3089,
+      "contracts": 37,
+      "data": 42,
+      "datasets": 26,
+      "docs/data": 0,
+      "evaluation": 0,
+      "services": 22,
+      "tests": 0
+    },
+    "roots": [
+      "datasets",
+      "data",
+      "evaluation",
+      "tests",
+      "contracts",
+      "docs/data",
+      "services",
+      "artifacts"
+    ]
+  },
+  "preflight": {
+    "activation_errors": [],
+    "cache_mode": "readwrite",
+    "cache_write_allowed": true,
+    "candidate_trust": "trusted",
+    "changed_files": [
+      ".agents/skills/verify-pharmamatch/manifest.json",
+      ".agents/skills/verify-pharmamatch/scripts/copilot.ts",
+      ".agents/skills/verify-pharmamatch/scripts/documents.ts",
+      ".agents/skills/verify-pharmamatch/scripts/invoicing.ts",
+      ".agents/skills/verify-pharmamatch/scripts/journey.ts",
+      ".agents/skills/verify-pharmamatch/scripts/procurement.ts",
+      ".agents/skills/verify-pharmamatch/scripts/receiving.ts",
+      ".agents/skills/verify-pharmamatch/scripts/recording.test.mjs",
+      ".agents/skills/verify-pharmamatch/scripts/review.ts",
+      ".agents/skills/verify-pharmamatch/scripts/scope.test.mjs",
+      ".agents/skills/verify-pharmamatch/scripts/verify.ts",
+      ".gitignore",
+      "Makefile",
+      "README.md",
+      "apps/web/api/openapi.yaml",
+      "apps/web/components/operations/evaluations.tsx",
+      "apps/web/features/settings/foundation.tsx",
+      "apps/web/features/settings/index.tsx",
+      "apps/web/lib/core.generated.ts",
+      "apps/web/lib/generated.ts",
+      "apps/web/lib/labels.ts",
+      "apps/web/server/identity/core.ts",
+      "apps/web/server/identity/foundation.ts",
+      "apps/web/server/seed.ts",
+      "apps/web/server/settings.ts",
+      "apps/web/tests/extraction-ui.test.ts",
+      "artifacts/data-audit/DATA_PROVENANCE.md",
+      "artifacts/data-audit/PII_AND_LICENSE_REVIEW.md",
+      "artifacts/data-audit/inventory.csv",
+      "artifacts/data-audit/inventory.json",
+      "artifacts/data-audit/schema-map.md",
+      "artifacts/productionization/BROWSER_VERIFICATION.md",
+      "artifacts/productionization/CI_AUDIT.md",
+      "artifacts/productionization/EXECUTION_LOG.md",
+      "artifacts/productionization/FINAL_REPORT.md",
+      "artifacts/productionization/FINAL_VERIFICATION.md",
+      "artifacts/productionization/OPEN_BLOCKERS.md",
+      "artifacts/productionization/RELEASE_CHECKLIST.md",
+      "artifacts/productionization/SERVICE_INVENTORY.md",
+      "artifacts/productionization/STACK_VERIFICATION.md",
+      "artifacts/productionization/baseline.json",
+      "artifacts/productionization/baseline.md",
+      "artifacts/productionization/browser-run-evidence.json",
+      "artifacts/productionization/claim-evidence.json",
+      "artifacts/productionization/metrics.csv",
+      "contracts/generated/go/ai/client.go",
+      "contracts/generated/go/core/client.go",
+      "contracts/generated/go/internal/client.go",
+      "contracts/generated/python/ai.py",
+      "contracts/generated/python/core.py",
+      "contracts/generated/python/internal.py",
+      "contracts/generated/typescript/ai.ts",
+      "contracts/generated/typescript/core.ts",
+      "contracts/generated/typescript/internal.ts",
+      "contracts/openapi/ai.yaml",
+      "contracts/openapi/core.yaml",
+      "contracts/openapi/internal.yaml",
+      "data/pyproject.toml",
+      "data/src/pharmamatch_data/acquisition/__init__.py",
+      "data/uv.lock",
+      "db/migrations/0024_ai_usage_trace_fields.sql",
+      "docs/plan/20-wp08-handoff.md",
+      "docs/plan/21-wp09-handoff.md",
+      "docs/plan/22-wp10-handoff.md",
+      "docs/plan/23-wp11-handoff.md",
+      "docs/plan/24-wp12-handoff.md",
+      "docs/plan/25-full-completion-10-agent-plan.md",
+      "docs/plan/PRODUCT-BRIEF.md",
+      "docs/plan/ROLE-UX-PLAN.md",
+      "docs/plan/multi-agent-procurement-intelligence.md",
+      "docs/plan/procurement-study-protocol.md",
+      "docs/release-checklist.md",
+      "evaluation/procurement/freeze.py",
+      "scripts/__init__.py",
+      "scripts/productionization_audit.py",
+      "scripts/provider_smoke.py",
+      "scripts/wp01/catalog_api.py",
+      "scripts/wp01/checks.py",
+      "scripts/wp01/generate.py",
+      "scripts/wp01/local.py",
+      "scripts/wp01/stack.py",
+      "scripts/wp01/test_contract.py",
+      "services/ai/pharmamatch/providers/config.py",
+      "services/ai/pharmamatch/providers/llm_client.py",
+      "services/ai/pharmamatch/providers/model_gateway.py",
+      "services/ai/pharmamatch/providers/provider_registry.py",
+      "services/ai/pharmamatch/providers/provider_resilience.py",
+      "services/ai/pharmamatch/providers/retrieval_client.py",
+      "services/ai/tests/test_document_pipeline.py",
+      "services/ai/tests/test_provider_registry.py",
+      "services/ai/tests/test_provider_resilience.py",
+      "services/ai/tests/test_research_copilot.py",
+      "services/core/internal/aiusage/aiusage.go",
+      "services/core/internal/auth/verify_test.go",
+      "services/core/internal/copilot/research_test.go",
+      "services/core/internal/copilot/research_tools.go",
+      "services/core/internal/platform/db/queries/ai_usage.sql.go",
+      "services/core/internal/platform/db/queries/reporting.sql.go",
+      "services/core/internal/procurement/purchase_priority.go",
+      "services/core/internal/procurement/purchase_priority_test.go",
+      "services/core/internal/procurement/weekly_optimizer.go",
+      "services/core/internal/procurement/weekly_optimizer_test.go",
+      "services/core/internal/procurement/workflow_reminders.go",
+      "services/core/internal/procurement/workflow_reminders_test.go",
+      "services/core/queries/ai_usage.sql",
+      "tests/eval/test_procurement_calibration.py",
+      "tests/eval/test_productionization_audit.py",
+      "tests/integration/test_wp04_extraction.py",
+      "tests/integration/test_wp05_matching.py",
+      "tests/test_provider_smoke.py",
+      "tests/wp03_helpers.py"
+    ],
+    "changed_files_count": 111,
+    "diff_available": true,
+    "diff_source": "local_working_tree",
+    "docs_only": false,
+    "event_action": "",
+    "event_name": "local",
+    "has_ai_python": true,
+    "has_all_lockfiles": true,
+    "has_contracts": true,
+    "has_core_go": true,
+    "has_e2e": true,
+    "has_eval": true,
+    "has_eval_data": true,
+    "has_eval_full": false,
+    "has_eval_smoke": true,
+    "has_fault_suite": true,
+    "has_lockfiles": true,
+    "has_migrations": true,
+    "has_release_checklist_complete": false,
+    "has_verify_skill": true,
+    "has_verify_skill_doc": true,
+    "has_web_node": true,
+    "missing_release_manifests": [
+      "runnable full M09 evaluation harness + frozen-test.sha256",
+      "docs/release-checklist.md has 1 pending_wp row(s) (must be 0 for release)",
+      "docs/release-checklist.md missing passing scenario(s): AT-38"
+    ],
+    "run_ai_python": true,
+    "run_contracts": true,
+    "run_core_go": true,
+    "run_data": true,
+    "run_e2e": true,
+    "run_eval_smoke": true,
+    "run_integration": true,
+    "run_plan_ci_gate": true,
+    "run_web_node": true,
+    "short_circuit_reason": "",
+    "strict_release": false,
+    "strict_release_ok": false,
+    "verify_skill_full_ready": true,
+    "verify_skill_scope": "all"
+  },
+  "provider_calls": 0,
+  "provider_smoke": {
+    "command": "C:\\Users\\NITRO\\AppData\\Local\\Programs\\Python\\Python312\\python.exe scripts/provider_smoke.py --allow-live",
+    "duration_seconds": 0.625,
+    "finished_at_utc": "2026-12-30T22:02:16Z",
+    "output": "{\"attempt_count\": 0, \"error_category\": \"UNCONFIGURED\", \"fallback_reason\": \"PROVIDER_UNCONFIGURED\", \"latency_ms\": null, \"missing_requirements\": [\"DEEPSEEK_API_KEY\"], \"model\": \"deepseek-chat\", \"network_attempted\": false, \"operation\": \"generate\", \"provider\": \"deepseek\", \"status\": \"NOT_RUN\"}",
+    "returncode": 0,
+    "started_at_utc": "2026-12-30T22:02:16Z"
+  },
+  "provider_smoke_result": {
+    "attempt_count": 0,
+    "error_category": "UNCONFIGURED",
+    "fallback_reason": "PROVIDER_UNCONFIGURED",
+    "latency_ms": null,
+    "missing_requirements": [
+      "DEEPSEEK_API_KEY"
+    ],
+    "model": "deepseek-chat",
+    "network_attempted": false,
+    "operation": "generate",
+    "provider": "deepseek",
+    "status": "NOT_RUN"
+  },
+  "python": "3.12.10",
+  "real_user_study": false,
+  "repository": "D:\\projects\\buymed-project",
+  "service_inventory": {
+    "compose_path": "compose.yaml",
+    "compose_sha256": "95b6863a4e2bb7434e6d6998961fded9cc6a279d4bdc11f06f1007fb04401110",
+    "parse_error": null,
+    "services": [
+      {
+        "database_access": "database engine",
+        "health_endpoint_or_check": "CMD pg_isready -U postgres -d pharmamatch",
+        "language": "PostgreSQL",
+        "owner": "Infrastructure",
+        "ports": [
+          "127.0.0.1:55431:5432"
+        ],
+        "service": "postgres",
+        "start_command_or_build": "",
+        "test_command": "make test-integration",
+        "write_permissions": "database storage only"
+      },
+      {
+        "database_access": "queue broker",
+        "health_endpoint_or_check": "CMD redis-cli ping",
+        "language": "Redis",
+        "owner": "Infrastructure",
+        "ports": [],
+        "service": "broker",
+        "start_command_or_build": "redis-server --maxmemory-policy noeviction",
+        "test_command": "make test-integration",
+        "write_permissions": "queue messages only"
+      },
+      {
+        "database_access": "cache only",
+        "health_endpoint_or_check": "CMD redis-cli ping",
+        "language": "Redis",
+        "owner": "Infrastructure",
+        "ports": [],
+        "service": "cache",
+        "start_command_or_build": "redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru",
+        "test_command": "make test-integration",
+        "write_permissions": "cache keys only"
+      },
+      {
+        "database_access": "vector index",
+        "health_endpoint_or_check": "CMD bash -ec exec 3<>/dev/tcp/127.0.0.1/6333; printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3; grep -q '200 OK' <&3",
+        "language": "Qdrant",
+        "owner": "Infrastructure",
+        "ports": [],
+        "service": "qdrant",
+        "start_command_or_build": "",
+        "test_command": "make test-integration",
+        "write_permissions": "index generations through Go Core orchestration"
+      },
+      {
+        "database_access": "object storage",
+        "health_endpoint_or_check": "CMD curl -fsS http://127.0.0.1:9000/minio/health/ready",
+        "language": "MinIO",
+        "owner": "Infrastructure",
+        "ports": [],
+        "service": "minio",
+        "start_command_or_build": "",
+        "test_command": "make test-integration",
+        "write_permissions": "object storage through Core APIs"
+      },
+      {
+        "database_access": "identity provider",
+        "health_endpoint_or_check": "CMD bash -ec exec 3<>/dev/tcp/127.0.0.1/8180; printf 'GET /realms/pharmamatch/.well-known/openid-configuration HTTP/1.0\\r\\nHost: 127.0.0.1:8180\\r\\n\\r\\n' >&3; read -r code <&3; [[ $$code == *200* ]]",
+        "language": "Keycloak",
+        "owner": "Infrastructure",
+        "ports": [
+          "127.0.0.1:8180:8180",
+          "127.0.0.1:8181:8181",
+          "127.0.0.1:3180:3180"
+        ],
+        "service": "keycloak",
+        "start_command_or_build": "start-dev --import-realm --http-port=8180 --hostname=http://127.0.0.1:8180",
+        "test_command": "make test-security",
+        "write_permissions": "identity configuration only"
+      },
+      {
+        "database_access": "no business database access; Core internal API only",
+        "health_endpoint_or_check": "CMD python -c import urllib.request; urllib.request.urlopen('http://127.0.0.1:8182/health/ready')",
+        "language": "Python / FastAPI",
+        "owner": "AI",
+        "ports": [
+          "127.0.0.1:8182:8182"
+        ],
+        "service": "ai",
+        "start_command_or_build": "./services/ai",
+        "test_command": "make test",
+        "write_permissions": "no business writes"
+      },
+      {
+        "database_access": "no business database access; Core internal API only",
+        "health_endpoint_or_check": "CMD .venv/bin/python -c import os, redis; assert os.path.exists('/proc/1/cmdline'); r=redis.Redis.from_url(os.environ['CELERY_BROKER_URL'], socket_connect_timeout=2); assert r.ping()",
+        "language": "Python / Celery",
+        "owner": "AI",
+        "ports": [],
+        "service": "worker-scan",
+        "start_command_or_build": ".venv/bin/celery -A pharmamatch.workers.celery_app worker -Q scan --concurrency=2 --without-gossip --without-mingle --loglevel=info",
+        "test_command": "make test-integration",
+        "write_permissions": "no business writes"
+      },
+      {
+        "database_access": "no business database access; Core internal API only",
+        "health_endpoint_or_check": "CMD .venv/bin/python -c import os, redis; assert os.path.exists('/proc/1/cmdline'); r=redis.Redis.from_url(os.environ['CELERY_BROKER_URL'], socket_connect_timeout=2); assert r.ping()",
+        "language": "Python / Celery",
+        "owner": "AI",
+        "ports": [],
+        "service": "worker-extract",
+        "start_command_or_build": ".venv/bin/celery -A pharmamatch.workers.celery_app worker -Q extract,ocr --concurrency=2 --without-gossip --without-mingle --loglevel=info",
+        "test_command": "make test-integration",
+        "write_permissions": "no business writes"
+      },
+      {
+        "database_access": "no business database access; Core internal API only",
+        "health_endpoint_or_check": "CMD .venv/bin/python -c import os, redis; assert os.path.exists('/proc/1/cmdline'); r=redis.Redis.from_url(os.environ['CELERY_BROKER_URL'], socket_connect_timeout=2); assert r.ping()",
+        "language": "Python / Celery",
+        "owner": "AI",
+        "ports": [],
+        "service": "worker-match",
+        "start_command_or_build": ".venv/bin/celery -A pharmamatch.workers.celery_app worker -Q match,index --concurrency=2 --without-gossip --without-mingle --loglevel=info",
+        "test_command": "make test-integration",
+        "write_permissions": "no business writes"
+      },
+      {
+        "database_access": "PostgreSQL through tenant transaction repositories",
+        "health_endpoint_or_check": "CMD /api health",
+        "language": "Go",
+        "owner": "Go Core",
+        "ports": [],
+        "service": "core",
+        "start_command_or_build": "./services/core",
+        "test_command": "make test",
+        "write_permissions": "authoritative business writes, RBAC, audit, integer VND"
+      },
+      {
+        "database_access": "PostgreSQL through Go Core job and outbox paths",
+        "health_endpoint_or_check": "CMD /dispatcher health",
+        "language": "Go",
+        "owner": "Go Core",
+        "ports": [],
+        "service": "dispatcher",
+        "start_command_or_build": "/dispatcher",
+        "test_command": "make test-faults",
+        "write_permissions": "job, outbox, and lease orchestration only"
+      },
+      {
+        "database_access": "no database access; server-side BFF and Core APIs",
+        "health_endpoint_or_check": "CMD node -e fetch('http://127.0.0.1:3180/login').then(r=>process.exit(r.ok?0:1))",
+        "language": "TypeScript / Next.js",
+        "owner": "Web",
+        "ports": [],
+        "service": "web",
+        "start_command_or_build": "./apps/web",
+        "test_command": "make test-e2e",
+        "write_permissions": "no direct business writes"
+      }
+    ]
+  },
+  "synthetic_evaluation": {
+    "command": "C:\\Users\\NITRO\\AppData\\Local\\Programs\\Python\\Python312\\python.exe -m evaluation.scripts.run_eval",
+    "duration_seconds": 0.203,
+    "finished_at_utc": "2026-12-30T22:02:16Z",
+    "output": "{\n  \"suite\": \"smoke\",\n  \"split\": \"validation\",\n  \"profile\": \"smoke\",\n  \"config\": \"baseline-exact\",\n  \"release_eligible\": false,\n  \"model_mode\": \"stub\",\n  \"calibrated_auto_enabled\": false,\n  \"run_id\": \"ff6f1d514d2e4af0bfa5e595137d3a84\",\n  \"commit_sha\": \"fbe5d1d7c3116ece6ed400620f1bd2971b55f4cc\",\n  \"dataset_sha256\": \"c4cbcff54ac26c06b2c07e506f2513f50e9767a1770b760fd987c9123d64ae09\",\n  \"membership_sha256\": \"cfbe9bf60f611af0d9c678b43048ed9b78e9e096aa84ca2b89c804b1a93e2cdc\",\n  \"config_sha256\": \"316cd579418a4f6a42708777697a9c90bdaaf74ad503d062b5aae0746f52d11e\",\n  \"runner_sha256\": \"8c4de7d7b11a8376e1b5298086d64b0f1513753370650ebfa0c7c9cf1fa8e2a0\",\n  \"metrics\": {\n    \"verified_correct\": 6,\n    \"unsafe_acceptance\": 0,\n    \"missed_exact\": 0,\n    \"validation_rows\": 24,\n    \"eligible_coverage\": 0.5,\n    \"uniquely_matchable\": 12,\n    \"accepted\": 6\n  },\n  \"verdict\": \"PASS\",\n  \"report_sha256\": \"76f351bb0f154f01d6856c2a4209320253b8c9af5de6c5521c2b1fd2042d7387\"\n}",
+    "returncode": 0,
+    "started_at_utc": "2026-12-30T22:02:16Z"
+  },
+  "synthetic_evaluation_result": {
+    "calibrated_auto_enabled": false,
+    "commit_sha": "fbe5d1d7c3116ece6ed400620f1bd2971b55f4cc",
+    "config": "baseline-exact",
+    "config_sha256": "316cd579418a4f6a42708777697a9c90bdaaf74ad503d062b5aae0746f52d11e",
+    "dataset_sha256": "c4cbcff54ac26c06b2c07e506f2513f50e9767a1770b760fd987c9123d64ae09",
+    "membership_sha256": "cfbe9bf60f611af0d9c678b43048ed9b78e9e096aa84ca2b89c804b1a93e2cdc",
+    "metrics": {
+      "accepted": 6,
+      "eligible_coverage": 0.5,
+      "missed_exact": 0,
+      "uniquely_matchable": 12,
+      "unsafe_acceptance": 0,
+      "validation_rows": 24,
+      "verified_correct": 6
+    },
+    "model_mode": "stub",
+    "profile": "smoke",
+    "release_eligible": false,
+    "report_sha256": "76f351bb0f154f01d6856c2a4209320253b8c9af5de6c5521c2b1fd2042d7387",
+    "run_id": "ff6f1d514d2e4af0bfa5e595137d3a84",
+    "runner_sha256": "8c4de7d7b11a8376e1b5298086d64b0f1513753370650ebfa0c7c9cf1fa8e2a0",
+    "split": "validation",
+    "suite": "smoke",
+    "verdict": "PASS"
+  },
+  "targeted_test_status": "passed"
+}

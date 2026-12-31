@@ -39,28 +39,28 @@ SELECT EXISTS(SELECT 1 FROM document_runs WHERE id = $1)::boolean;
 
 -- name: InsertAiUsageEvent :one
 INSERT INTO ai_usage_events(
- tenant_id, document_id, job_id, run_id, call_id, attempt_no, stage, provider, model, prompt_version,
+ tenant_id, document_id, job_id, run_id, call_id, attempt_no, attempt_count, stage, provider, model, prompt_version,
  status, input_tokens, output_tokens, cache_tokens, latency_ms, estimated_cost_micro_usd,
- fallback_used, repair_used, error_code
+ fallback_used, fallback_reason, repair_used, policy_version, error_code
 ) VALUES (
- $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19
+ $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22
 )
 ON CONFLICT (tenant_id, call_id, attempt_no) DO NOTHING
-RETURNING id, document_id, job_id, run_id, call_id, attempt_no, stage, provider, model, prompt_version,
+RETURNING id, document_id, job_id, run_id, call_id, attempt_no, attempt_count, stage, provider, model, prompt_version,
  status, input_tokens, output_tokens, cache_tokens, latency_ms, estimated_cost_micro_usd,
- fallback_used, repair_used, error_code, created_at;
+ fallback_used, fallback_reason, repair_used, policy_version, error_code, created_at;
 
 -- name: GetAiUsageEventByCall :one
-SELECT id, document_id, job_id, run_id, call_id, attempt_no, stage, provider, model, prompt_version,
+SELECT id, document_id, job_id, run_id, call_id, attempt_no, attempt_count, stage, provider, model, prompt_version,
  status, input_tokens, output_tokens, cache_tokens, latency_ms, estimated_cost_micro_usd,
- fallback_used, repair_used, error_code, created_at
+ fallback_used, fallback_reason, repair_used, policy_version, error_code, created_at
 FROM ai_usage_events
 WHERE call_id = $1 AND attempt_no = $2;
 
 -- name: ListAiUsageEvents :many
-SELECT id, document_id, job_id, run_id, call_id, attempt_no, stage, provider, model, prompt_version,
+SELECT id, document_id, job_id, run_id, call_id, attempt_no, attempt_count, stage, provider, model, prompt_version,
  status, input_tokens, output_tokens, cache_tokens, latency_ms, estimated_cost_micro_usd,
- fallback_used, repair_used, error_code, created_at
+ fallback_used, fallback_reason, repair_used, policy_version, error_code, created_at
 FROM ai_usage_events
 WHERE id > sqlc.arg(after_id)::uuid
   AND (sqlc.arg(day_filter)::text = '' OR (created_at AT TIME ZONE 'UTC')::date = NULLIF(sqlc.arg(day_filter)::text, '')::date)

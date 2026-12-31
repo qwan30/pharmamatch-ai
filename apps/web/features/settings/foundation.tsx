@@ -4,7 +4,7 @@ import { formatVnd } from "@/lib/design/money"
 import { useApp } from "@/lib/app"
 import type { Role } from "@/lib/model"
 import type { PanelData } from "@/server/identity/foundation"
-import { roles } from "@/lib/labels"
+import { managedRoles, roles } from "@/lib/labels"
 import { Button, Modal, PageHeader, Status, Tabs } from "@/components/ui"
 import Settings from "./index"
 
@@ -273,7 +273,7 @@ export function Foundation() {
                 )}
                 <fieldset className="fields">
                   <legend>{t("Roles", "Vai trò")}</legend>
-                  {(Object.keys(roles) as Role[]).map((role) => (
+                  {managedRoles.map((role) => (
                     <label key={role} className="row">
                       <input
                         name="roles"

@@ -1,12 +1,18 @@
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 from urllib.request import urlopen
 
 from local import OUT, ROOT, compose, configure, realm
+
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(errors="replace")
 
 SKILL = ".agents/skills/verify-pharmamatch"
 PNPM = ["corepack.cmd" if os.name == "nt" else "corepack", "pnpm@9.15.9"]
@@ -14,6 +20,33 @@ PYTHON = sys.executable
 CORE = ROOT / "services/core"
 AI = ROOT / "services/ai"
 WEB = ROOT / "apps/web"
+GO_IMAGE = "golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
+GO_ENV_KEYS = (
+    "DATABASE_URL",
+    "INTEGRATION_URL",
+    "MIGRATION_URL",
+    "PM_APP_PASSWORD",
+    "PM_EVIDENCE_EXPORT",
+    "PM_EVIDENCE_SKU",
+    "PM_METRICS_TENANTS",
+    "PHARMAMATCH_OIDC_ISSUER",
+)
+
+
+def _go_binary(name="go"):
+    found = shutil.which(name)
+    if found:
+        return found
+    roots = []
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        roots.append(Path(local_app_data) / "Codex/brain/pharmamatch-wp01/go/bin")
+    roots.append(ROOT / ".local/go/bin")
+    for root in roots:
+        candidate = root / (name + ".exe" if os.name == "nt" else name)
+        if candidate.exists():
+            return str(candidate)
+    return None
 
 
 def run(*args, cwd=ROOT, log=None, env=None):
@@ -29,6 +62,7 @@ def run(*args, cwd=ROOT, log=None, env=None):
         errors="replace",
     )
     output = result.stdout
+    output_env = env or os.environ
     for key in (
         "PM_DB_PASSWORD",
         "PM_APP_PASSWORD",
@@ -37,14 +71,59 @@ def run(*args, cwd=ROOT, log=None, env=None):
         "PM_WORKLOAD_KEY",
         "PM_CURSOR_KEY",
     ):
-        if os.getenv(key):
-            output = output.replace(os.environ[key], "[redacted]")
+        value = output_env.get(key)
+        if value:
+            output = output.replace(value, "[redacted]")
     if log:
         (OUT / log).write_text(output, encoding="utf8")
     print(output[-2200:], flush=True)
     if result.returncode:
         raise SystemExit(result.returncode)
     return output
+
+
+def _container_database_url(value):
+    if not value:
+        return value
+    return value.replace("127.0.0.1:55431", "postgres:5432").replace(
+        "localhost:55431", "postgres:5432"
+    )
+
+
+def run_go(*args, cwd=CORE, log=None, env=None):
+    """Run Go on the host, or in the pinned builder image when Go is unavailable."""
+    go_binary = _go_binary()
+    if go_binary:
+        return run(go_binary, *args, cwd=cwd, log=log, env=env)
+    if not shutil.which("docker"):
+        raise RuntimeError("Go is unavailable and Docker is not installed")
+    child_env = dict(env or os.environ)
+    for key in ("DATABASE_URL", "INTEGRATION_URL", "MIGRATION_URL"):
+        value = child_env.get(key)
+        if value:
+            child_env[key] = _container_database_url(value)
+        else:
+            child_env.pop(key, None)
+    command = [
+        "docker",
+        "run",
+        "--rm",
+        "--mount",
+        f"type=bind,source={ROOT},target=/src",
+        "--workdir",
+        "/src/" + cwd.relative_to(ROOT).as_posix(),
+    ]
+    needs_network = args and args[0] in {"run", "test"} and any(
+        child_env.get(key) for key in ("DATABASE_URL", "INTEGRATION_URL", "MIGRATION_URL")
+    )
+    if needs_network:
+        project = child_env.get("PM_COMPOSE_PROJECT", "pmwp01")
+        command.extend(["--network", f"{project}_default"])
+    for key in GO_ENV_KEYS:
+        if child_env.get(key):
+            command.extend(["--env", key])
+    command.extend([GO_IMAGE, "go", *args])
+    return run(*command, cwd=ROOT, log=log, env=child_env)
 
 
 def generate():
@@ -57,8 +136,8 @@ def generate():
 def bootstrap():
     realm()
     run("docker", "compose", "version")
-    run("go", "version")
-    run("go", "mod", "download", cwd=CORE)
+    run_go("version")
+    run_go("mod", "download", cwd=CORE)
     run("uv", "sync", "--frozen", "--dev", cwd=AI)
     for directory in [WEB, ROOT / SKILL]:
         run(*PNPM, "install", "--frozen-lockfile", cwd=directory)
@@ -145,12 +224,12 @@ def revision():
 
 
 def migrate():
-    run("go", "run", "./cmd/migrate", cwd=CORE, log="migration-last.log")
+    run_go("run", "./cmd/migrate", cwd=CORE, log="migration-last.log")
     health()
 
 
 def seed():
-    run("go", "run", "./cmd/seed", cwd=CORE, log="seed.log")
+    run_go("run", "./cmd/seed", cwd=CORE, log="seed.log")
 
 
 def recovery():
@@ -164,8 +243,7 @@ def recovery():
                 "/pharmamatch?", "/" + probe + "?"
             ),
         )
-        run(
-            "go",
+        run_go(
             "run",
             "./cmd/migrate",
             "recovery",
@@ -191,8 +269,7 @@ def recovery():
 
 def foundation():
     health()
-    run(
-        "go",
+    run_go(
         "test",
         "-v",
         "-count=1",
@@ -222,8 +299,7 @@ def foundation():
 
 def catalog():
     health()
-    run(
-        "go",
+    run_go(
         "test",
         "-count=1",
         "-v",
@@ -343,8 +419,7 @@ def security():
         "security",
         log="health-contracts.log",
     )
-    run(
-        "go",
+    run_go(
         "test",
         "-count=1",
         "-v",
@@ -387,8 +462,7 @@ def faults():
 def tests():
     unit = dict(os.environ)
     unit.pop("INTEGRATION_URL", None)
-    run(
-        "go",
+    run_go(
         "test",
         "-race",
         "-p=2",
@@ -416,10 +490,10 @@ def contract():
         "scripts/wp01/test_contract.py",
         log="contract.log",
     )
-    run(
-        "go", "test", "-count=1", "-run", "^TestProblemEnvelope$", "./cmd/api", cwd=CORE
+    run_go(
+        "test", "-count=1", "-run", "^TestProblemEnvelope$", "./cmd/api", cwd=CORE
     )
-    run("go", "test", "./...", cwd=ROOT / "contracts/generated/go")
+    run_go("test", "./...", cwd=ROOT / "contracts/generated/go")
     run(
         *PNPM,
         "exec",

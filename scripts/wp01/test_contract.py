@@ -835,6 +835,23 @@ class ContractTests(unittest.TestCase):
                     self.assertIn("default", spec["responses"])
                     self.assertIn("operationId", spec)
 
+    def test_supplier_portal_identity_is_response_only(self):
+        doc = json.loads(
+            (root / "contracts/openapi/core.yaml").read_text(encoding="utf-8")
+        )
+        grant_roles = doc["components"]["schemas"]["Grant"]["properties"]["roles"][
+            "items"
+        ]["enum"]
+        member_roles = doc["components"]["schemas"]["Member"]["properties"]["roles"][
+            "items"
+        ]["enum"]
+        add_member_roles = doc["components"]["schemas"]["AddMember"]["properties"][
+            "roles"
+        ]["items"]["enum"]
+        self.assertIn("SupplierPortal", grant_roles)
+        self.assertIn("SupplierPortal", member_roles)
+        self.assertNotIn("SupplierPortal", add_member_roles)
+
     def test_decision_packet_schema(self):
         schema = json.loads(
             (root / "contracts/schemas/decision-packet.v1.json").read_text(encoding="utf-8")

@@ -259,6 +259,40 @@ func UsableLotBaseUnits(lots []WeeklyInventoryLot, warehouseID, skuID string, as
 	return usable, excluded
 }
 
+// InventoryPriorityFacts aggregates only usable inventory for priority signals.
+// Near-expiry is reported only for lots that remain usable at the as-of date.
+func InventoryPriorityFacts(lots []WeeklyInventoryLot, warehouseID string, asOfUTC time.Time) (map[string]int64, map[string]bool) {
+	asOfVN := time.Date(
+		asOfUTC.In(vnZone).Year(),
+		asOfUTC.In(vnZone).Month(),
+		asOfUTC.In(vnZone).Day(),
+		0, 0, 0, 0, time.UTC,
+	)
+	available := make(map[string]int64)
+	nearExpiry := make(map[string]bool)
+	for _, lot := range lots {
+		if lot.WarehouseID != warehouseID {
+			continue
+		}
+		switch lot.Disposition {
+		case "EXPIRED", "QUARANTINE", "QUARANTINED", "DAMAGED", "HELD":
+			continue
+		}
+		expiry, err := time.Parse("2006-01-02", lot.ExpiryDate)
+		if err != nil || !expiry.After(asOfVN) {
+			continue
+		}
+		if lot.AvailableBaseUnits <= 0 {
+			continue
+		}
+		available[lot.SkuID] += lot.AvailableBaseUnits
+		if expiry.Before(asOfVN.AddDate(0, 0, 90)) {
+			nearExpiry[lot.SkuID] = true
+		}
+	}
+	return available, nearExpiry
+}
+
 func OptimizeWeeklyProcurement(ctx context.Context, req WeeklyOptimizeRequest) WeeklyDecisionPacket {
 	asOfStr := req.AsOfUTC.UTC().Format(time.RFC3339)
 	capVnd := req.BudgetCapVnd

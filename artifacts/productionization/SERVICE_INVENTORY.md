@@ -1,0 +1,20 @@
+# Service inventory
+
+Generated from `compose.yaml` by `scripts/productionization_audit.py`.
+The table records boundaries observed in repository configuration. It does not establish deployment evidence.
+
+| Service | Language | Ports | Database access | Write permissions | Health check | Start/build | Test command | Owner |
+|---|---|---|---|---|---|---|---|---|
+| postgres | PostgreSQL | 127.0.0.1:55431:5432 | database engine | database storage only | CMD pg_isready -U postgres -d pharmamatch |  | make test-integration | Infrastructure |
+| broker | Redis | none | queue broker | queue messages only | CMD redis-cli ping | redis-server --maxmemory-policy noeviction | make test-integration | Infrastructure |
+| cache | Redis | none | cache only | cache keys only | CMD redis-cli ping | redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru | make test-integration | Infrastructure |
+| qdrant | Qdrant | none | vector index | index generations through Go Core orchestration | CMD bash -ec exec 3<>/dev/tcp/127.0.0.1/6333; printf 'GET /readyz HTTP/1.0\r\n\r\n' >&3; grep -q '200 OK' <&3 |  | make test-integration | Infrastructure |
+| minio | MinIO | none | object storage | object storage through Core APIs | CMD curl -fsS http://127.0.0.1:9000/minio/health/ready |  | make test-integration | Infrastructure |
+| keycloak | Keycloak | 127.0.0.1:8180:8180 127.0.0.1:8181:8181 127.0.0.1:3180:3180 | identity provider | identity configuration only | CMD bash -ec exec 3<>/dev/tcp/127.0.0.1/8180; printf 'GET /realms/pharmamatch/.well-known/openid-configuration HTTP/1.0\r\nHost: 127.0.0.1:8180\r\n\r\n' >&3; read -r code <&3; [[ $$code == *200* ]] | start-dev --import-realm --http-port=8180 --hostname=http://127.0.0.1:8180 | make test-security | Infrastructure |
+| ai | Python / FastAPI | 127.0.0.1:8182:8182 | no business database access; Core internal API only | no business writes | CMD python -c import urllib.request; urllib.request.urlopen('http://127.0.0.1:8182/health/ready') | ./services/ai | make test | AI |
+| worker-scan | Python / Celery | none | no business database access; Core internal API only | no business writes | CMD .venv/bin/python -c import os, redis; assert os.path.exists('/proc/1/cmdline'); r=redis.Redis.from_url(os.environ['CELERY_BROKER_URL'], socket_connect_timeout=2); assert r.ping() | .venv/bin/celery -A pharmamatch.workers.celery_app worker -Q scan --concurrency=2 --without-gossip --without-mingle --loglevel=info | make test-integration | AI |
+| worker-extract | Python / Celery | none | no business database access; Core internal API only | no business writes | CMD .venv/bin/python -c import os, redis; assert os.path.exists('/proc/1/cmdline'); r=redis.Redis.from_url(os.environ['CELERY_BROKER_URL'], socket_connect_timeout=2); assert r.ping() | .venv/bin/celery -A pharmamatch.workers.celery_app worker -Q extract,ocr --concurrency=2 --without-gossip --without-mingle --loglevel=info | make test-integration | AI |
+| worker-match | Python / Celery | none | no business database access; Core internal API only | no business writes | CMD .venv/bin/python -c import os, redis; assert os.path.exists('/proc/1/cmdline'); r=redis.Redis.from_url(os.environ['CELERY_BROKER_URL'], socket_connect_timeout=2); assert r.ping() | .venv/bin/celery -A pharmamatch.workers.celery_app worker -Q match,index --concurrency=2 --without-gossip --without-mingle --loglevel=info | make test-integration | AI |
+| core | Go | none | PostgreSQL through tenant transaction repositories | authoritative business writes, RBAC, audit, integer VND | CMD /api health | ./services/core | make test | Go Core |
+| dispatcher | Go | none | PostgreSQL through Go Core job and outbox paths | job, outbox, and lease orchestration only | CMD /dispatcher health | /dispatcher | make test-faults | Go Core |
+| web | TypeScript / Next.js | none | no database access; server-side BFF and Core APIs | no direct business writes | CMD node -e fetch('http://127.0.0.1:3180/login').then(r=>process.exit(r.ok?0:1)) | ./apps/web | make test-e2e | Web |

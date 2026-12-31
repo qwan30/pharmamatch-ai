@@ -51,7 +51,7 @@ components:
   schemas:
     Role:
       type: string
-      enum: [Approver, Buyer, Admin, Reviewer, Warehouse, Finance, Catalog, Auditor, Operator]
+      enum: [Approver, Buyer, Admin, Reviewer, Warehouse, Finance, Catalog, Auditor, Operator, SupplierPortal]
     Member:
       type: object
       required: [id, name, roles, active]

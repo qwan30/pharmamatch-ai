@@ -1,11 +1,11 @@
-import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs"
+import { readFileSync, mkdirSync, writeFileSync, existsSync, readdirSync } from "node:fs"
 import { execFileSync } from "node:child_process"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import assert from "node:assert/strict"
 import { resolveScopes } from "./scope.mjs"
-import { journey, VisualError, type Step } from "./journey.ts"
+import { buildBrowserRecording, journey, VisualError, type Step } from "./journey.ts"
 import { catalogJourney } from "./catalog.ts"
 import { documentsJourney } from "./documents.ts"
 import { reviewJourney } from "./review.ts"
@@ -19,6 +19,47 @@ const root = resolve(skill, "../../..")
 process.chdir(root)
 const read = (path: string) => readFileSync(path, "utf8")
 const json = (path: string) => JSON.parse(read(path))
+const jsonIfPresent = (path: string): unknown => {
+  try {
+    return existsSync(path) ? json(path) : undefined
+  } catch {
+    return undefined
+  }
+}
+const collectTraceIds = (value: unknown, ids = new Set<string>()): Set<string> => {
+  if (Array.isArray(value)) {
+    for (const item of value) collectTraceIds(item, ids)
+  } else if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      if ((key === "trace_id" || key === "traceId") && typeof item === "string" && item)
+        ids.add(item)
+      collectTraceIds(item, ids)
+    }
+  }
+  return ids
+}
+const failedRequests = (value: unknown): string[] => {
+  if (!value || typeof value !== "object") return []
+  const object = value as { responses?: unknown; calls?: unknown }
+  const requests = Array.isArray(object.responses) ? object.responses : Array.isArray(object.calls) ? object.calls : []
+  return requests.flatMap((request) => {
+    if (!request || typeof request !== "object") return []
+    const item = request as { method?: unknown; path?: unknown; url?: unknown; status?: unknown }
+    const status = typeof item.status === "number" ? item.status : 0
+    if (status < 400) return []
+    const target = typeof item.path === "string" ? item.path : typeof item.url === "string" ? item.url : "unknown"
+    return [`${typeof item.method === "string" ? item.method : "UNKNOWN"} ${target} (${status})`]
+  })
+}
+const screenshotReference = (out: string, name: string): string | null => {
+  const screenshot = readdirSync(out, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".png"))
+    .map((entry) => entry.name)
+    .sort()[0]
+  return screenshot ? join("artifacts/verify", name, screenshot).replaceAll("\\", "/") : null
+}
+const viewportForScope = (scope: string) =>
+  scope === "wp01-foundation" ? { width: 1440, height: 900 } : { width: 1440, height: 930 }
 const manifest = json(join(skill, "manifest.json"))
 const stamp = () => execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", windowsHide: true }).trim()
 const mergeNoProxy = () => {
@@ -373,6 +414,30 @@ for (const [name, scope] of scopes) {
     process.exitCode = e instanceof VisualError ? 3 : phase === "health" ? 2 : 1
   } finally {
     results.durationMs = Date.now() - start
+    const browserArtifact = jsonIfPresent(join(out, "browser.json"))
+    const traceSource = [
+      browserArtifact,
+      jsonIfPresent(join(out, "db-invariants.json")),
+      jsonIfPresent(join(out, "api-response.json")),
+    ]
+    const traceIds = new Set<string>()
+    for (const source of traceSource) collectTraceIds(source, traceIds)
+    const traceId = [...traceIds][0] ?? null
+    const failed = failedRequests(browserArtifact)
+    const recording = buildBrowserRecording({
+      name,
+      scope,
+      locale: values.locale,
+      viewport: viewportForScope(scope),
+      status: String(results.status),
+      steps,
+      consoleErrors: Array.isArray(results.consoleErrors) ? results.consoleErrors as string[] : [],
+      failedRequests: failed,
+      latencyMs: Number(results.durationMs),
+      traceId,
+      screenshot: screenshotReference(out, name),
+    })
+    Object.assign(results, recording)
     save("test-results.json", results)
   }
 }

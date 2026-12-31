@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { check, DomainError } from "@/lib/permissions"
-import { roles } from "@/lib/labels"
+import { managedRoles } from "@/lib/labels"
 import type { Role } from "@/lib/model"
 import type { Settings } from "./config"
 import type { ServiceLogin } from "./session"
@@ -9,7 +9,10 @@ import { call, pages } from "./core"
 const id = z.uuid(),
   revision = z.int().positive(),
   name = z.string().trim().min(1).max(160)
-const roleSet = z.array(z.enum(Object.keys(roles) as [Role, ...Role[]])).min(1)
+const roleSet = z.array(z.enum(managedRoles as [Role, ...Role[]])).min(1)
+const responseRoleSet = z.array(
+  z.union([z.enum(managedRoles as [Role, ...Role[]]), z.literal("SupplierPortal")]),
+).min(1)
 const versioned = { id, version: revision }
 const preferences = z.strictObject({
   name,
@@ -23,7 +26,7 @@ const policy = z.strictObject({
   threshold: z.string().regex(/^[1-9][0-9]{0,18}$/),
   approvers: revision,
 })
-const member = z.object({ ...versioned, userId: id, roles: roleSet, active: z.boolean(), name })
+const member = z.object({ ...versioned, userId: id, roles: responseRoleSet, active: z.boolean(), name })
 const config = preferences.extend({ ...versioned, demo: z.boolean(), currency: z.literal("VND") })
 const policyRecord = policy.extend({ ...versioned, active: z.boolean(), enabledAt: z.string().nullable() })
 

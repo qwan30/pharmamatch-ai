@@ -136,8 +136,9 @@ def realm():
 
 
 def compose(*args, **options):
+    project = os.environ.get("PM_COMPOSE_PROJECT", "pmwp01")
     return run(
-        ["docker", "compose", "-p", "pmwp01", "--env-file", str(ENV), *args],
+        ["docker", "compose", "-p", project, "--env-file", str(ENV), *args],
         cwd=ROOT,
         check=True,
         **options,

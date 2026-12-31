@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto"
 import { validateReviewers } from "./decisions"
 import { z } from "zod"
-import { roles } from "@/lib/labels"
+import { managedRoles } from "@/lib/labels"
 import { check, find, nextId, requireRole, DomainError } from "@/lib/permissions"
 import type { Handler, Role } from "@/lib/model"
 const name = z.string().trim().min(2).max(80)
 const id = z.string().min(1).max(64)
-const roleList = Object.keys(roles) as [Role, ...Role[]]
+const roleList = managedRoles as [Role, ...Role[]]
 export const handle: Handler = (w, actor, action, payload) => {
   requireRole(actor, "Admin")
   switch (action) {

@@ -110,44 +110,20 @@ flowchart TB
   Workers --> OTel
 ```
 
-**Contract & Artifact Scale:** `168` OpenAPI 3.1 operations across `142` paths ([core.yaml](contracts/openapi/core.yaml): `144`, [internal.yaml](contracts/openapi/internal.yaml): `16`, [ai.yaml](contracts/openapi/ai.yaml): `8`), `34` zero-drift generated Go/Python/TypeScript client files, `13` SQL migrations, `3` TLA+ specs (`5,075+` checked states), `12` ADRs, `7` runbooks, and `10` non-root release Dockerfiles.
+**Contract & Artifact Scale:** `168` OpenAPI 3.1 operations across `142` paths ([core.yaml](contracts/openapi/core.yaml): `144`, [internal.yaml](contracts/openapi/internal.yaml): `16`, [ai.yaml](contracts/openapi/ai.yaml): `8`), `34` zero-drift generated Go/Python/TypeScript client files, `18` SQL migrations (`0001..0017` plus `0024`), `3` TLA+ specs (`5,075+` checked states), `12` ADRs, `7` runbooks, and `10` non-root release Dockerfiles.
 
-## Measured Local Results (`MODEL_MODE=stub`, `CALIBRATED_AUTO_ENABLED=false`)
+## Current productionization evidence
 
-All metrics below come from local synthetic runs documented in [report.md](report.md) and [24-wp12-handoff.md](docs/plan/24-wp12-handoff.md). Stub adapters make no claim about real trained OCR, embedding, or LLM accuracy.
+The current checkout is verified in synthetic stub mode with `MODEL_MODE=stub` and `CALIBRATED_AUTO_ENABLED=false`. The reproducible evidence packet is [artifacts/productionization/FINAL_REPORT.md](artifacts/productionization/FINAL_REPORT.md).
 
-### 1. 8-Method Entity Resolution Ablation (`2,400` Test Rows from `5,000` SKUs / `12,000` Pairs)
+- Data audit measured 3,115 inventory files, classified as 2,697 derived/cache, 294 synthetic, 30 test fixtures, and 94 unknown. It found 0 confirmed customer records. Split inputs are train 80, calibration 24, validation 24, and test 32. See [inventory.json](artifacts/data-audit/inventory.json).
+- The current clean isolated synthetic run records 8/8 configured scopes and 56/56 browser steps. Mutable verifier artifacts are consistent and the recording contract is complete. The source worktree remains dirty, so this is local evidence rather than a production release pass. See [BROWSER_VERIFICATION.md](artifacts/productionization/BROWSER_VERIFICATION.md) and the per-scope results under [artifacts/verify](artifacts/verify/).
+- The current isolated-stack security transcript records 10 passed tests and 12 subtests, including the expiry-path test. Provider, holdout, observability, and staging evidence remain open. See [STACK_VERIFICATION.md](artifacts/productionization/STACK_VERIFICATION.md) and [OPEN_BLOCKERS.md](artifacts/productionization/OPEN_BLOCKERS.md).
+- Provider routing metadata is defined in [provider_registry.py](services/ai/pharmamatch/providers/provider_registry.py) with deterministic stub handlers and direct adapters. Live provider performance remains unmeasured.
+- Workflow and hosted-PR observations are recorded in [CI_AUDIT.md](artifacts/productionization/CI_AUDIT.md). No hosted CI result exists for the current branch.
+- Strict release remains blocked. The current preflight reports the missing full M09 evaluation, frozen-test checksum, `full_ready=true`, and pending `AT-38`. See [OPEN_BLOCKERS.md](artifacts/productionization/OPEN_BLOCKERS.md).
 
-Source: `artifacts/eval/comparison/da68cbff1f2c49569dfb4073bdbc10ba/manifest.json` (`1,560` uniquely matchable rows + `600` hard negatives + `120` ambiguous + `120` no-match; reproduce via `make eval-comparison` + `make eval-report RUN_ID=<id>`).
-
-| Method | Top-1 (Uniquely Matchable) | Recall@10 | MRR | Unmatched / Distractor Rows Returned | Queue Rows Sent to Review |
-|---|---:|---:|---:|---:|---:|
-| `exact_only` | `48.72%` (`0%` on `800` noisy rows) | `48.72%` | `0.487` | `0` | `1,640` |
-| `fuzzy_only` | `0.00%` | `0.00%` | `0.000` | `840` | `2,400` |
-| `bm25_only` | `39.74%` (`9.85%` on OCR noise) | `100.00%` | `0.574` | `840` | `2,400` |
-| `dense_only` | `31.86%` (`7.32%` on reordered) | `98.08%` | `0.532` | `840` | `2,400` |
-| `hybrid_rrf` | `24.87%` | `100.00%` | `0.523` | `840` | `2,400` |
-| `hybrid_rerank` | `24.87%` | `100.00%` | `0.523` | `840` | `2,400` |
-| `hybrid_rerank_gates` | **`100.00%`** (`+51.28 pp` vs `exact_only`) | **`100.00%`** | **`1.000`** | **`60` (`-92.86%`)** | `2,400` |
-| `calibrated_policy` | **`100.00%`** | **`100.00%`** | **`1.000`** | **`60` (`-92.86%`)** | **`1,640` (`-31.67%`)** |
-
-- **Zero-LLM Fast-Path & Hard-Negative Safety:** `VERIFIED_IDENTIFIER` resolved **`760/2,400` (`31.67%`)** rows at **`100.0%` precision (`0` errors, `0` vector/LLM calls)**, while `G01..G11` blocked **`100%` (`600/600`)** of dosage/form/release/pack hard negatives from automatic acceptance.
-- **Statistical Release Discipline:** Because the synthetic corpus holds only `4` independent group clusters, the one-sided 95% Clopper-Pearson lower bound is **`47.29%`** (below the `>= 598` zero-error independent group requirement), so [release_gate.py](scripts/ci/release_gate.py) locks `candidate_gate = NOT_ELIGIBLE` and keeps `CALIBRATED_AUTO_ENABLED = false`.
-
-### 2. Matching Compute Optimization & Sustained Load Benchmarks
-
-| Benchmark & Scope | Baseline / Phase | Measured Result | Target / SLA | Local Artifact |
-|---|---|---|---|---|
-| **Exact Match Compute** (`5,000` SKUs, 30 warm calls, in-memory) | `p50 224.48 ms` -> **`15.44 ms` (`14.5x`, `-93.12%`)** | `p95 279.57 ms` -> **`25.96 ms` (`10.8x`, `-90.71%`)** | `<= 150 ms` (`PASS`) | `artifacts/wp11/load/fe7ef13bd1ee435385f4a534518ed79d/matching.json` |
-| **4-Arm Hybrid + Gates Compute** (`5,000` SKUs, 30 warm calls) | `p50 1,937.73 ms` -> **`425.56 ms` (`4.6x`, `-78.04%`)** | `p95 2,327.34 ms` -> **`639.77 ms` (`3.6x`, `-72.51%`)** | `<= 1,500 ms` (`PASS`) | `artifacts/wp11/load/fe7ef13bd1ee435385f4a534518ed79d/matching.json` |
-| **k6 API Read Load** (`45m35s`, `20..25` VUs, `427` SKUs, `12` CPU / `7.36 GiB`) | `10,188 / 10,188` reads (`3.98..4.98 req/s`) | Inventory `p95 15.7..18.5 ms`; PO `22.7..25.3 ms`; Catalog `39.4..50.0 ms` | `0` errors / `0` `429`s / `0` queued | `artifacts/wp11/load/49ecdf6cf83542208647034f5f437dad/k6-load-report.json` |
-| **Async 5-File Worker Batch** (`3x 100`-row XLSX + `2` image PDFs) | API upload ack `281..437 ms` | XLSX end-to-end `16.77..25.89 s`; unreadable PDF abstention `6.66..7.06 s` | `300/300` rows verified | `artifacts/wp11/load/9a3b73b9a67748d4b059ca6e4143ec39/workers.json` |
-
-### 3. Verification, Security & Disaster Recovery Proof
-
-- **Same-Revision Test Suites:** `Go -race`, `94` AI unit tests, `105` Web Vitest tests, `12` contract tests (`34/34` generated client files in sync), `226` data/Go-parity tests (`7` skipped requiring `DP_INTEGRATION=1`), `32+` live integration tests (`WP01..WP11`), `9` security suites (`+12` subtests), `3` fault-injection tests, and **`8/8` bilingual (VI/EN) Playwright journeys** (`0` console errors, `0` automated `axe-core` WCAG 2.2 AA violations across desktop and `375px` mobile).
-- **Security & Hardened Packaging:** **`0` CVEs** across `5` lockfiles (`873` packages via `osv-scanner`), **`0` secrets** across `20` tracked source directories (`gitleaks`), **`10/10` non-root Docker images** (`1000:1000` / `65534:65534`, rebuilt in `52 s`).
-- **Observability & DR Drill (`AT-37`):** `9/9` Prometheus targets `up`, `6` Grafana dashboards (`37` queries), Core/AI `/health/ready` stays HTTP `200` when the OTLP collector is down; backup/restore drill restored `70` FORCE RLS tables, **`1,364` MinIO objects**, rebuilt `2` Qdrant tenant indexes (`538/538` and `25/25` SKUs, `stale: false`), redrove `2` jobs, and reconciled **`81/81` stock balances against `114` stock movements (`0` discrepancies)** in `625.6 s`.
+Historical benchmark values are retained in [report.md](report.md) for context. They are not re-certified by this checkout's current productionization audit and must not be used as current release metrics without their original artifacts.
 
 ## Repository Layout
 
@@ -155,7 +131,7 @@ Source: `artifacts/eval/comparison/da68cbff1f2c49569dfb4073bdbc10ba/manifest.jso
 - [services/ai/](services/ai/): FastAPI AI plane (`10,679` LOC across `50` files), Celery workers (`scan`, `extract`, `match`, `index`), [model-manifest.json](services/ai/model-manifest.json), Qdrant indexer, and bounded LangGraph Copilot.
 - [apps/web/](apps/web/): Next.js App Router BFF + BuyOps UI keeping OIDC tokens server-side with tenant-scoped query keys.
 - [contracts/](contracts/): Authoritative OpenAPI 3.1 specs, JSON/event schemas, `221` `G01..G11` parity vectors, and generated Go/Python/TypeScript clients.
-- [db/migrations/](db/migrations/): PostgreSQL 16 schema migrations `0001..0013` enforcing `FORCE ROW LEVEL SECURITY`.
+- [db/migrations/](db/migrations/): PostgreSQL 16 schema migrations `0001..0017` plus `0024` enforcing `FORCE ROW LEVEL SECURITY`.
 - [formal/tla/](formal/tla/): TLA+ specs for job lease fencing, procurement stock ledger, and Copilot `ActionProposal`.
 - [evaluation/](evaluation/), [datasets/](datasets/), [data/](data/): M09 8-method comparison harness, synthetic generators, dbt/Dagster pipeline, and [release_gate.py](scripts/ci/release_gate.py).
 - [infra/](infra/) & [tests/](tests/): Hardened `10`-image Dockerfiles, Kustomize overlays, Terraform GCP/GKE modules, OTel/Prometheus/Grafana stack, and cross-stack test suites.
@@ -182,9 +158,10 @@ make down
 ### Real Provider & Public Data Acquisition Mode (`MODEL_MODE=real`, `DP_SOURCE_MODE=real`)
 
 - **Configuration Template:** Copy [.env.real.example](.env.real.example) to gitignored `.env.real` with `DEEPSEEK_API_KEY`, optional `GEMINI_API_KEY` fallback, `SILICONFLOW_API_KEY` (`BAAI/bge-m3` + `BAAI/bge-reranker-v2-m3`), and host OCR bridge URL.
+- **Bounded provider smoke:** Run `make provider-smoke` for a no-network opt-in check. Use `make provider-smoke ALLOW_LIVE=1` only after the approved key and endpoint are injected. It makes one bounded request and emits redacted JSON. A missing key is reported as `NOT_RUN`.
 - **Host OCR Bridge:** Start `py -3.12 scripts/ocr_bridge/server.py` to serve local PaddleOCR (`TextDetection` + `TextRecognition` with pre-warmed startup) to `services/ai` and Docker workers (`OCR_BRIDGE_URL`).
 - **Public Vietnamese Data Acquisition (`DP_SOURCE_MODE=real`):** Enables [real-public-registry.json](datasets/sources/real-public-registry.json) for public DAV endpoints (`vn_dav_registration`, `vn_dav_tender`, `vn_dav_changes`) and manual MC-OCR directory intake (`vn_mcocr`) via [http_fetcher.py](data/src/pharmamatch_data/acquisition/http_fetcher.py) and [real_public.py](data/src/pharmamatch_data/normalization/real_public.py) while keeping default `DP_SOURCE_MODE=synthetic` and private sources locked.
-- **AT-38 Real Evaluation Harness:** Run `services/ai/.venv/Scripts/python.exe evaluation/scripts/run_real_eval.py --lane all --max-docs 30 --start-bridge` (results written to [report.md](artifacts/eval/real-at38/report.md)). Stub metrics never substitute for real providers, and `AT-38` remains open as a release gate until `SILICONFLOW_API_KEY` retrieval evaluation and sealed independent audit complete.
+- **AT-38 Real Evaluation Harness:** Run `services/ai/.venv/Scripts/python.exe evaluation/scripts/run_real_eval.py --lane all --max-docs 30 --start-bridge` when the approved provider credential, external holdout, and bridge are available. The expected output is `artifacts/eval/real-at38/report.md`, which is absent until that authorized run occurs. Stub metrics never substitute for real providers, and `AT-38` remains open as a release gate until retrieval evaluation and sealed independent audit complete.
 
 ## Architecture Decisions, Runbooks & Open Release Gates
 

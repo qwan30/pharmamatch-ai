@@ -138,6 +138,7 @@ function ComparisonReport({ report }: { report: Comparison }) {
             {t("Synthetic test data. Ineligible for release.", "Dữ liệu kiểm thử mô phỏng. Không đủ điều kiện phát hành.")}
           </span>
           <Status value={report.candidate_gate} />
+          <span className="ops-mono">{report.candidate_gate}</span>
         </p>
         <div className="ops-eval-kpis">
           <div className="ops-eval-kpi">

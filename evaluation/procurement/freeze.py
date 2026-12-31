@@ -28,6 +28,40 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _write_pre_freeze_snapshots(bundle_dir: Path, frozen_hashes: dict[str, str]) -> str:
+    snapshot_rel = "pre_freeze_snapshots"
+    snapshot_dir = bundle_dir / snapshot_rel
+    for rel_name, expected_hash in frozen_hashes.items():
+        source = bundle_dir / rel_name
+        if sha256_file(source) != expected_hash:
+            raise ValueError(f"staged file changed before snapshot: {rel_name}")
+        snapshot = snapshot_dir / rel_name
+        snapshot.parent.mkdir(parents=True, exist_ok=True)
+        snapshot.write_bytes(source.read_bytes())
+    return snapshot_rel
+
+
+def _validate_pre_freeze_snapshots(manifest: dict[str, Any], bundle_dir: Path) -> None:
+    frozen_files = manifest.get("frozen_files")
+    original_files = manifest.get("original_frozen_files")
+    snapshot_rel = manifest.get("pre_freeze_snapshots_dir")
+    if not isinstance(frozen_files, dict) or not isinstance(original_files, dict):
+        raise TypeError("freeze bundle is missing immutable pre-freeze snapshots")
+    if set(frozen_files) != set(original_files):
+        raise ValueError("original_frozen_files must match frozen_files keys")
+    if not isinstance(snapshot_rel, str) or not snapshot_rel.strip():
+        raise ValueError("freeze bundle is missing pre_freeze_snapshots_dir")
+    snapshot_dir = bundle_dir / snapshot_rel
+    if not snapshot_dir.is_dir():
+        raise ValueError(f"missing pre-freeze snapshot directory: {snapshot_rel}")
+    for rel_name, expected_hash in original_files.items():
+        snapshot = snapshot_dir / rel_name
+        if not snapshot.is_file():
+            raise ValueError(f"missing pre-freeze snapshot: {rel_name}")
+        if sha256_file(snapshot) != expected_hash:
+            raise ValueError(f"pre-freeze snapshot hash mismatch for {rel_name}")
+
+
 def load_verify_freeze_module(script_path: Path | None = None) -> Any:
     """Load wf-research verify_freeze.py without modifying global environment."""
     target = script_path or _default_verify_freeze_script()
@@ -96,6 +130,7 @@ def build_freeze_bundle(
         receipt_lines.append(json.dumps(row, sort_keys=True))
     receipts_dest.write_text("\n".join(receipt_lines) + "\n", encoding="utf-8", newline="\n")
     frozen_hashes["pilot_receipts.jsonl"] = sha256_file(receipts_dest)
+    snapshot_rel = _write_pre_freeze_snapshots(bundle_dir, frozen_hashes)
 
     if code_sha is None:
         try:
@@ -129,6 +164,8 @@ def build_freeze_bundle(
         "enforce_local_imports": True,
         "enforce_pretrained_revision": True,
         "frozen_files": frozen_hashes,
+        "original_frozen_files": dict(frozen_hashes),
+        "pre_freeze_snapshots_dir": snapshot_rel,
     }
     freeze_path = bundle_dir / "freeze.json"
     freeze_bytes = (
@@ -190,17 +227,7 @@ def record_freeze_amendment(
     if amended_rel_path not in manifest.get("frozen_files", {}):
         raise ValueError(f"Amended file {amended_rel_path!r} not found in frozen_files.")
 
-    snap_rel = manifest.get("pre_freeze_snapshots_dir") or "pre_freeze_snapshots"
-    snap_dir = bundle_dir / snap_rel
-    snap_dir.mkdir(parents=True, exist_ok=True)
-    if "original_frozen_files" not in manifest:
-        manifest["original_frozen_files"] = dict(manifest["frozen_files"])
-        manifest["pre_freeze_snapshots_dir"] = snap_rel
-        for rel_name in manifest["original_frozen_files"]:
-            snap_file = snap_dir / rel_name
-            snap_file.parent.mkdir(parents=True, exist_ok=True)
-            if not snap_file.exists():
-                snap_file.write_bytes((bundle_dir / rel_name).read_bytes())
+    _validate_pre_freeze_snapshots(manifest, bundle_dir)
 
     manifest["frozen_files"][amended_rel_path] = sha256_file(bundle_dir / amended_rel_path)
     amendments = list(manifest.get("amendments") or [])

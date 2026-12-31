@@ -10,6 +10,12 @@ dist/
 build/
 .next/
 artifacts/
+!artifacts/
+artifacts/*
+!artifacts/productionization/
+!artifacts/productionization/**
+!artifacts/data-audit/
+!artifacts/data-audit/**
 coverage/
 .pytest_cache/
 .ruff_cache/

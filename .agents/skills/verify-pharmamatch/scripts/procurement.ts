@@ -50,7 +50,7 @@ function queryProcurementDbInvariants(): Record<string, unknown> {
     [
       "compose",
       "-p",
-      "pmwp01",
+      process.env.PM_COMPOSE_PROJECT ?? "pmwp01",
       "--env-file",
       ".env.wp01",
       "exec",

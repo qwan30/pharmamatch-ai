@@ -1,10 +1,29 @@
 import json
+import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEST = ROOT / "contracts/generated"
+GO_IMAGE = "golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f"
+
+
+def _go_binary(name):
+    found = shutil.which(name)
+    if found:
+        return found
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    roots = []
+    if local_app_data:
+        roots.append(Path(local_app_data) / "Codex/brain/pharmamatch-wp01/go/bin")
+    roots.append(ROOT / ".local/go/bin")
+    for root in roots:
+        candidate = root / (name + ".exe" if os.name == "nt" else name)
+        if candidate.exists():
+            return str(candidate)
+    return None
 
 
 def write(name, lines):
@@ -237,7 +256,28 @@ if __name__ == "__main__":
     write("go/go.mod", ["module pharmamatch/clients", "", "go 1.27.5"])
     for service in ("core", "ai", "internal"):
         generate(service)
-    subprocess.run(["gofmt", "-w", str(DEST / "go")], check=True)
+    gofmt = _go_binary("gofmt")
+    if gofmt:
+        subprocess.run([gofmt, "-w", str(DEST / "go")], check=True)
+    elif shutil.which("docker"):
+        subprocess.run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--mount",
+                f"type=bind,source={ROOT},target=/src",
+                "--workdir",
+                "/src",
+                GO_IMAGE,
+                "gofmt",
+                "-w",
+                "contracts/generated/go",
+            ],
+            check=True,
+        )
+    else:
+        raise RuntimeError("gofmt is unavailable and Docker is not installed")
     subprocess.run(
         [
             "uv",

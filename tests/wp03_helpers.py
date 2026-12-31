@@ -463,8 +463,9 @@ def wait_for_job_state(
 
 def compose(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     ensure_no_proxy()
+    project = os.environ.get("PM_COMPOSE_PROJECT", "pmwp01")
     return subprocess.run(
-        ["docker", "compose", "-p", "pmwp01", "--env-file", str(ENV_FILE), *args],
+        ["docker", "compose", "-p", project, "--env-file", str(ENV_FILE), *args],
         cwd=ROOT,
         check=check,
         capture_output=True,

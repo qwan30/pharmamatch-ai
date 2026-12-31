@@ -1,11 +1,11 @@
 import { seedDocuments } from "@/features/records/seed"
 import { totals, today } from "@/features/purchasing/calculations"
 import type { Role, Member, Workspace, Order, Product } from "@/lib/model"
-import { roles } from "@/lib/labels"
+import { managedRoles } from "@/lib/labels"
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString()
 const identities: [string, string, Role[]][] = [
-  ["linh", "Linh Nguyễn", Object.keys(roles) as Role[]],
+  ["linh", "Linh Nguyễn", managedRoles],
   ["minh", "Minh Trần", ["Buyer"]],
   ["lan", "Lan Phạm", ["Approver"]],
   ["an", "An Võ", ["Admin"]],

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import textwrap
 from pathlib import Path
 
@@ -365,6 +366,9 @@ def test_freeze_bundle_positive_negative_amendment_and_step4_interop(tmp_path: P
     rid, digest = verify_freeze_bundle(paths["freeze"], paths["review"])
     assert rid == "run-step5-test"
     assert len(digest) == 64
+    freeze_manifest = json.loads(paths["freeze"].read_text(encoding="utf-8"))
+    snapshot = bundle / freeze_manifest["pre_freeze_snapshots_dir"] / "rubric.json"
+    assert snapshot.read_text(encoding="utf-8") == '{"version": 1}\n'
 
     _check_sealed_gate("test", paths["freeze"], paths["review"])
 
@@ -465,6 +469,7 @@ def test_freeze_bundle_positive_negative_amendment_and_step4_interop(tmp_path: P
         reason="Fix deterministic rubric typo before opening sealed holdout",
         reviewer_session="rev-2",
     )
+    assert snapshot.read_text(encoding="utf-8") == '{"version": 1}\n'
     rid_after, _ = verify_freeze_bundle(paths["freeze"], paths["review"])
     assert rid_after == "run-step5-test"
 

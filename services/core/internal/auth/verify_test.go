@@ -9,13 +9,13 @@ import (
 )
 
 func TestWorkloadScopeVerification(t *testing.T) {
-	secret := make([]byte, 32)
-	if _, err := rand.Read(secret); err != nil {
+	testWorkloadKey := make([]byte, 32)
+	if _, err := rand.Read(testWorkloadKey); err != nil {
 		t.Fatal(err)
 	}
-	a := &Auth{workload: secret}
+	a := &Auth{workload: testWorkloadKey}
 
-	tokWorker, err := SignWorkload(secret, "worker-scan", "pm-internal", "jobs.worker documents.scan")
+	tokWorker, err := SignWorkload(testWorkloadKey, "worker-scan", "pm-internal", "jobs.worker documents.scan")
 	if err != nil {
 		t.Fatalf("sign failed: %v", err)
 	}
@@ -29,7 +29,7 @@ func TestWorkloadScopeVerification(t *testing.T) {
 		t.Fatalf("expected health.read to fail for worker-scan")
 	}
 
-	tokAIHealth, err := SignWorkload(secret, "ai", "pm-internal", "health.read")
+	tokAIHealth, err := SignWorkload(testWorkloadKey, "ai", "pm-internal", "health.read")
 	if err != nil {
 		t.Fatalf("sign ai health failed: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestWorkloadScopeVerification(t *testing.T) {
 		"tenant_id": "11111111-1111-4111-8111-111111111111",
 		"iat":       now.Unix(),
 		"exp":       now.Add(30 * time.Second).Unix(),
-	}).SignedString(secret)
+	}).SignedString(testWorkloadKey)
 	if a.WorkloadScope("Bearer "+badTenant, "jobs.worker") {
 		t.Fatalf("expected tenant_id override claim to fail")
 	}
@@ -58,7 +58,7 @@ func TestWorkloadScopeVerification(t *testing.T) {
 		"scope": "jobs.worker",
 		"iat":   now.Unix(),
 		"exp":   now.Add(90 * time.Second).Unix(),
-	}).SignedString(secret)
+	}).SignedString(testWorkloadKey)
 	if a.WorkloadScope("Bearer "+badTTL, "jobs.worker") {
 		t.Fatalf("expected >60s ttl token to fail")
 	}

@@ -256,12 +256,12 @@ def test_verify_decision_packet_rejects_fabricated_refs_and_conflicts():
 
 
 def test_default_route_rejects_research_payload_and_flag_off_blocks():
-    secret = "0123456789abcdef0123456789abcdef"
-    os.environ["PM_WORKLOAD_KEY"] = secret
+    test_workload_key = "unit-test-workload-key-only"
+    os.environ["PM_WORKLOAD_KEY"] = test_workload_key
     os.environ["MODEL_MODE"] = "stub"
     os.environ.pop("PM_RESEARCH_COPILOT_ENABLED", None)
     token = mint_workload_token(
-        secret=secret, subject="core", audience="pm-ai", scope="copilot.turn"
+        secret=test_workload_key, subject="core", audience="pm-ai", scope="copilot.turn"
     )
     client = TestClient(app)
     deadline = (

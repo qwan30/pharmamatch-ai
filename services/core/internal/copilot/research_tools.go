@@ -22,6 +22,8 @@ import (
 
 const weeklyReadCap int32 = 50
 
+var vnLocation = time.FixedZone("Asia/Ho_Chi_Minh", 7*60*60)
+
 var researchTools = map[string]ToolSpec{
 	"get_weekly_procurement_snapshot": {"", "procurement.read", "", "/purchase-requests/"},
 	"optimize_weekly_procurement":     {"", "procurement.read", "", "/purchase-requests/"},
@@ -43,6 +45,14 @@ type weeklySnapshotArgs struct {
 	WeekStartVN  string  `json:"weekStartVn"`
 	BudgetCapVnd *int64  `json:"budgetCapVnd,omitempty"`
 	AsOf         *string `json:"asOf,omitempty"`
+}
+
+func parseNeedByDate(value string) (*time.Time, error) {
+	due, err := time.ParseInLocation("2006-01-02", value, vnLocation)
+	if err != nil {
+		return nil, err
+	}
+	return &due, nil
 }
 
 func parseWeeklyArgs(name string, raw json.RawMessage) (weeklySnapshotArgs, time.Time, int64, *command.Failure) {
@@ -240,6 +250,24 @@ func executeResearchTool(ctx context.Context, tx *db.TenantTx, name, actor strin
 			Disposition: l.Disposition, ExpiryDate: l.ExpiryDate, AvailableBaseUnits: l.PhysicalBaseUnits,
 		})
 	}
+	availableBySKU, nearExpiryBySKU := procurement.InventoryPriorityFacts(invLots, args.WarehouseID, asOfUTC)
+	priorityInputs := make([]procurement.PurchasePriorityInput, 0, len(demandLines))
+	for _, d := range demandLines {
+		priorityInputs = append(priorityInputs, procurement.PurchasePriorityInput{
+			Demand: d, AvailableBaseUnits: availableBySKU[d.SkuID],
+			BaseUnitsPerPack: int64(d.BaseUnitsPerOrderPack), NearExpiry: nearExpiryBySKU[d.SkuID],
+		})
+	}
+	priorities := procurement.RankPurchasePriority(priorityInputs)
+	reminderInputs := make([]procurement.WorkflowReminderInput, 0, len(demandLines))
+	for _, d := range demandLines {
+		dueAt, _ := parseNeedByDate(d.NeedByDate)
+		reminderInputs = append(reminderInputs, procurement.WorkflowReminderInput{
+			ID: d.RequestLineID, Kind: "purchase_request", Status: d.RequestStatus,
+			DueAt: dueAt, UpdatedAt: asOfUTC,
+		})
+	}
+	reminders := procurement.BuildWorkflowReminders(asOfUTC, reminderInputs)
 
 	offers := make([]procurement.WeeklyCandidateOffer, 0, len(offerRows))
 	for _, o := range offerRows {
@@ -332,17 +360,19 @@ func executeResearchTool(ctx context.Context, tx *db.TenantTx, name, actor strin
 
 	if name == "get_weekly_procurement_snapshot" {
 		reply.Data = map[string]any{
-			"warehouseId":       args.WarehouseID,
-			"warehouseName":     wh.Name,
-			"weekStartVn":       args.WeekStartVN,
-			"inventoryRevision": invDigest,
-			"scopeSnapshotHash": snapHash,
-			"readCount":         readCount,
-			"permittedCount":    readCount,
-			"truncated":         truncated,
-			"demandLines":       demandLines,
-			"quoteDocs":         quoteDocs,
-			"offers":            offers,
+			"warehouseId":        args.WarehouseID,
+			"warehouseName":      wh.Name,
+			"weekStartVn":        args.WeekStartVN,
+			"inventoryRevision":  invDigest,
+			"scopeSnapshotHash":  snapHash,
+			"readCount":          readCount,
+			"permittedCount":     readCount,
+			"truncated":          truncated,
+			"demandLines":        demandLines,
+			"quoteDocs":          quoteDocs,
+			"offers":             offers,
+			"purchasePriorities": priorities,
+			"workflowReminders":  reminders,
 		}
 		return reply, nil
 	}
@@ -351,9 +381,11 @@ func executeResearchTool(ctx context.Context, tx *db.TenantTx, name, actor strin
 	defer cancel()
 	packet := procurement.OptimizeWeeklyProcurement(optCtx, optReq)
 	reply.Data = map[string]any{
-		"packet":            packet,
-		"inventoryRevision": invDigest,
-		"scopeSnapshotHash": snapHash,
+		"packet":             packet,
+		"inventoryRevision":  invDigest,
+		"scopeSnapshotHash":  snapHash,
+		"purchasePriorities": priorities,
+		"workflowReminders":  reminders,
 	}
 	return reply, nil
 }

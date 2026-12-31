@@ -21,6 +21,73 @@ const db = (restore = false) =>
 
 export class VisualError extends Error {}
 export type Step = { name: string; status: string; ms: number }
+export const BROWSER_RECORD_FIELDS = [
+  "viewport",
+  "test_identity",
+  "input_id",
+  "expected_result",
+  "observed_result",
+  "trace_id",
+  "failed_requests",
+  "latency_ms",
+  "screenshot",
+  "severity",
+  "reproduction_steps",
+] as const
+export type BrowserRecording = {
+  viewport: { width: number; height: number }
+  test_identity: string
+  input_id: string
+  expected_result: string
+  observed_result: {
+    status: string
+    passed_steps: number
+    failed_steps: string[]
+    console_errors: string[]
+    failed_requests: string[]
+  }
+  trace_id: string | null
+  failed_requests: string[]
+  latency_ms: number
+  screenshot: string | null
+  severity: "none" | "warning" | "error"
+  reproduction_steps: string[]
+}
+export function buildBrowserRecording(input: {
+  name: string
+  scope: string
+  locale: string
+  viewport: { width: number; height: number }
+  status: string
+  steps: Step[]
+  consoleErrors: string[]
+  failedRequests: string[]
+  latencyMs: number
+  traceId: string | null
+  screenshot: string | null
+}): BrowserRecording {
+  const failedSteps = input.steps.filter((step) => step.status !== "passed").map((step) => step.name)
+  const severity = input.status !== "passed" ? "error" : input.failedRequests.length || input.consoleErrors.length ? "warning" : "none"
+  return {
+    viewport: input.viewport,
+    test_identity: `synthetic verifier identity (${input.locale})`,
+    input_id: `${input.name}:${input.scope}`,
+    expected_result: `Configured ${input.scope} completes all API, browser, accessibility, and safety assertions`,
+    observed_result: {
+      status: input.status,
+      passed_steps: input.steps.filter((step) => step.status === "passed").length,
+      failed_steps: failedSteps,
+      console_errors: input.consoleErrors,
+      failed_requests: input.failedRequests,
+    },
+    trace_id: input.traceId,
+    failed_requests: input.failedRequests,
+    latency_ms: input.latencyMs,
+    screenshot: input.screenshot,
+    severity,
+    reproduction_steps: input.steps.map((step) => step.name),
+  }
+}
 export async function journey(out: string, locale: string, headed: boolean, steps: Step[]) {
   const { PM_USER_PASSWORD: password } = parseEnv(readFileSync(".env.wp01", "utf8"))
   assert(password)

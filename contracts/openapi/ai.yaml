@@ -1876,6 +1876,10 @@
             "type": "integer",
             "minimum": 1
           },
+          "attemptCount": {
+            "type": "integer",
+            "minimum": 1
+          },
           "stage": {
             "type": "string",
             "enum": [
@@ -1938,6 +1942,18 @@
           "fallbackUsed": {
             "type": "boolean"
           },
+          "fallbackReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 120
+          },
+          "policyVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
           "repairUsed": {
             "type": "boolean"
           },
@@ -1959,6 +1975,7 @@
           "runId",
           "callId",
           "attemptNo",
+          "attemptCount",
           "stage",
           "provider",
           "model",
@@ -1970,7 +1987,9 @@
           "latencyMs",
           "estimatedCostMicroUsd",
           "fallbackUsed",
+          "fallbackReason",
           "repairUsed",
+          "policyVersion",
           "errorCode",
           "createdAt"
         ]

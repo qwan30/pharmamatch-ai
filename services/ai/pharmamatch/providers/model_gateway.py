@@ -29,16 +29,19 @@ from pharmamatch.parsers.money_and_fields import (
 from pharmamatch.providers.config import AIRuntimeConfig
 from pharmamatch.providers.llm_client import (
     LLMCallError,
+    LLMResponse,
     LLMUsage,
     call_deepseek_chat,
     call_gemini_generate_json,
 )
+from pharmamatch.providers.provider_registry import ProviderRegistry
 
 PRIMARY_PROVIDER = "stub-primary"
 FALLBACK_PROVIDER = "stub-fallback"
 PRIMARY_MODEL = DEFAULT_STUB_MODEL_VERSION
 FALLBACK_MODEL = "stub-doc-extractor-fallback-v1"
 ESTIMATED_FALLBACK_TOKENS = 1200
+PROVIDER_POLICY_VERSION = "provider-policy-v1"
 
 REAL_EXTRACT_PROMPT_VERSION = "extract-real-v1.0"
 _EXTRACTION_SYSTEM_PROMPT = (
@@ -125,6 +128,7 @@ def _settle_usage(
     run_id: str,
     call_id: str,
     attempt_no: int,
+    attempt_count: int | None = None,
     provider: str,
     model: str,
     status: str,
@@ -136,6 +140,7 @@ def _settle_usage(
     fallback_used: bool,
     repair_used: bool,
     error_code: str | None,
+    fallback_reason: str | None = None,
     request_id: str,
     traceparent: str,
     prompt_version: str = DEFAULT_PROMPT_VERSION,
@@ -154,6 +159,7 @@ def _settle_usage(
         "runId": run_id,
         "callId": call_id,
         "attemptNo": attempt_no,
+        "attemptCount": attempt_count or attempt_no,
         "stage": "DOCUMENT_EXTRACT",
         "provider": provider,
         "model": model,
@@ -165,7 +171,10 @@ def _settle_usage(
         "latencyMs": latency_ms,
         "estimatedCostMicroUsd": cost,
         "fallbackUsed": fallback_used,
+        "fallbackReason": fallback_reason
+        or ("provider_fallback" if fallback_used else None),
         "repairUsed": repair_used,
+        "policyVersion": PROVIDER_POLICY_VERSION,
         "errorCode": error_code,
     }
     core.record_ai_usage(
@@ -190,6 +199,7 @@ def _settle_real_usage(
     fallback_used: bool,
     repair_used: bool,
     error_code: str | None,
+    fallback_reason: str | None = None,
     request_id: str,
     traceparent: str,
 ) -> None:
@@ -201,6 +211,7 @@ def _settle_real_usage(
         run_id=run_id,
         call_id=call_id,
         attempt_no=attempt_no,
+        attempt_count=attempt_no,
         provider=usage.provider,
         model=usage.model,
         status=status,
@@ -212,6 +223,7 @@ def _settle_real_usage(
         fallback_used=fallback_used,
         repair_used=repair_used,
         error_code=error_code,
+        fallback_reason=fallback_reason,
         request_id=request_id,
         traceparent=traceparent,
         prompt_version=REAL_EXTRACT_PROMPT_VERSION,
@@ -397,6 +409,37 @@ def _validate_llm_payload(raw_json: str) -> _LLMHeaderAndRowsSchema:
     return _LLMHeaderAndRowsSchema.model_validate(obj)
 
 
+def _real_provider_registry(cfg: AIRuntimeConfig) -> ProviderRegistry:
+    def deepseek_generate(**kwargs: Any) -> LLMResponse:
+        return call_deepseek_chat(
+            cfg=cfg,
+            messages=kwargs["messages"],
+            tools=kwargs.get("tools"),
+            json_mode=bool(kwargs.get("json_mode", False)),
+            max_tokens=int(kwargs.get("max_tokens", 1800)),
+            timeout_seconds=kwargs.get("timeout_seconds"),
+        )
+
+    def gemini_generate(**kwargs: Any) -> LLMResponse:
+        return call_gemini_generate_json(
+            cfg=cfg,
+            system_prompt=kwargs["system_prompt"],
+            user_prompt=kwargs["user_prompt"],
+            image_bytes=kwargs.get("image_bytes"),
+            image_mime=str(kwargs.get("image_mime", "image/png")),
+            max_output_tokens=int(kwargs.get("max_output_tokens", 1800)),
+            timeout_seconds=kwargs.get("timeout_seconds"),
+        )
+
+    return ProviderRegistry.from_runtime_config(
+        cfg,
+        handler_overrides={
+            "deepseek.generate": {"generate": deepseek_generate},
+            "gemini.generate": {"generate": gemini_generate},
+        },
+    )
+
+
 def run_real_structured_extraction(
     *,
     cfg: AIRuntimeConfig,
@@ -453,6 +496,7 @@ def run_real_structured_extraction(
             )
 
     allowed_ids = {a.evidence_id for a in anchors}
+    providers = _real_provider_registry(cfg)
     repair_attempts = 0
     attempt_no = 0
     warnings: list[str] = []
@@ -478,8 +522,12 @@ def run_real_structured_extraction(
                 }
             )
         try:
-            resp = call_deepseek_chat(
-                cfg=cfg, messages=messages, json_mode=True, max_tokens=2200
+            resp = providers.invoke(
+                "deepseek.generate",
+                "generate",
+                messages=messages,
+                json_mode=True,
+                max_tokens=2200,
             )
         except LLMCallError as exc:
             _settle_usage(
@@ -560,8 +608,9 @@ def run_real_structured_extraction(
     if cfg.gemini_api_key:
         attempt_no += 1
         try:
-            fb_resp = call_gemini_generate_json(
-                cfg=cfg,
+            fb_resp = providers.invoke(
+                "gemini.generate",
+                "generate",
                 system_prompt=_EXTRACTION_SYSTEM_PROMPT,
                 user_prompt=prompt,
                 image_bytes=page_image_bytes,
@@ -581,6 +630,7 @@ def run_real_structured_extraction(
                 fallback_used=True,
                 repair_used=False,
                 error_code=None,
+                fallback_reason=primary_failed_error or "PRIMARY_PROVIDER_FAILED",
                 request_id=request_id,
                 traceparent=traceparent,
             )
@@ -615,6 +665,7 @@ def run_real_structured_extraction(
                 fallback_used=True,
                 repair_used=False,
                 error_code=err_code,
+                fallback_reason=primary_failed_error or "PRIMARY_PROVIDER_FAILED",
                 request_id=request_id,
                 traceparent=traceparent,
                 prompt_version=REAL_EXTRACT_PROMPT_VERSION,
@@ -749,6 +800,7 @@ def run_bounded_fallback(
             fallback_used=True,
             repair_used=False,
             error_code=None,
+            fallback_reason="PROVIDER_429",
             request_id=request_id,
             traceparent=traceparent,
         )
@@ -803,6 +855,7 @@ def run_bounded_fallback(
             fallback_used=True,
             repair_used=False,
             error_code=err_code,
+            fallback_reason=err_code,
             request_id=request_id,
             traceparent=traceparent,
         )
@@ -894,6 +947,7 @@ def run_bounded_fallback(
                 fallback_used=fb,
                 repair_used=rep,
                 error_code="MODEL_SCHEMA_INVALID",
+                fallback_reason=("MODEL_SCHEMA_INVALID" if fb else None),
                 request_id=request_id,
                 traceparent=traceparent,
             )

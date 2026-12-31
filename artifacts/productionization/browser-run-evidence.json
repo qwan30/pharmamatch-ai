@@ -1,0 +1,145 @@
+{
+  "binding": "HEAD-pinned canonical verifier artifacts with source_worktree_digest=fe83df4887d7ac84bf9b785d736dc65c5c365fd13061f588cb5ee054fcef6df0; worktree_dirty=true; digest excludes generated artifacts",
+  "command": "pnpm --dir .agents/skills/verify-pharmamatch verify --enabled",
+  "limitations": [
+    "The verifier exercises the current worktree against an isolated synthetic stack while the Git revision remains HEAD.",
+    "The source digest excludes generated artifacts under artifacts/ and does not create a clean immutable release binding when the worktree is dirty.",
+    "AT-38 remains a deferred pending release-checklist scenario and is not counted as a completed M09 evaluation.",
+    "Provider, external holdout, real-user, Neptune, hosted CI, and staging deployment evidence were not measured."
+  ],
+  "observed_at_utc": "2026-12-30T22:02:46Z",
+  "revision": "fbe5d1d7c3116ece6ed400620f1bd2971b55f4cc",
+  "scopes": [
+    {
+      "evidence_path": "artifacts/verify/auth-and-tenant-isolation/test-results.json",
+      "passed_steps": 8,
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "auth-and-tenant-isolation",
+      "status": "passed",
+      "step_count": 8
+    },
+    {
+      "evidence_path": "artifacts/verify/catalog-and-indexing/test-results.json",
+      "passed_steps": 10,
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "catalog-and-indexing",
+      "status": "passed",
+      "step_count": 10
+    },
+    {
+      "evidence_path": "artifacts/verify/document-ingestion-ocr/test-results.json",
+      "passed_steps": 7,
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "document-ingestion-ocr",
+      "status": "passed",
+      "step_count": 7
+    },
+    {
+      "evidence_path": "artifacts/verify/entity-resolution-review/test-results.json",
+      "passed_steps": 5,
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "entity-resolution-review",
+      "status": "passed",
+      "step_count": 5
+    },
+    {
+      "evidence_path": "artifacts/verify/procurement-copilot-and-ai-ops/test-results.json",
+      "passed_steps": 10,
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "procurement-copilot-and-ai-ops",
+      "status": "passed",
+      "step_count": 10
+    },
+    {
+      "evidence_path": "artifacts/verify/procurement-sourcing-approvals/test-results.json",
+      "passed_steps": 5,
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "procurement-sourcing-approvals",
+      "status": "passed",
+      "step_count": 5
+    },
+    {
+      "evidence_path": "artifacts/verify/receiving-lots-inventory/test-results.json",
+      "passed_steps": 6,
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "receiving-lots-inventory",
+      "status": "passed",
+      "step_count": 6
+    },
+    {
+      "evidence_path": "artifacts/verify/three-way-invoice-reconcile/test-results.json",
+      "passed_steps": 6,
+      "pending": [
+        {
+          "first_runnable": "WP11",
+          "id": "AT-38",
+          "owner": "WP11",
+          "scope": "Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly",
+          "status": "pending_wp"
+        }
+      ],
+      "scope": "three-way-invoice-reconcile",
+      "status": "passed",
+      "step_count": 6
+    }
+  ],
+  "source": "canonical live verifier outputs under artifacts/verify",
+  "source_worktree_digest": "fe83df4887d7ac84bf9b785d736dc65c5c365fd13061f588cb5ee054fcef6df0",
+  "worktree_dirty": true
+}

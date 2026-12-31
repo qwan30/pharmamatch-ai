@@ -729,6 +729,7 @@ class AiUsageEvent(TypedDict):
     runId: str | None
     callId: str
     attemptNo: int
+    attemptCount: int
     stage: str
     provider: str
     model: str
@@ -740,6 +741,8 @@ class AiUsageEvent(TypedDict):
     latencyMs: int
     estimatedCostMicroUsd: int
     fallbackUsed: bool
+    fallbackReason: str | None
+    policyVersion: str
     repairUsed: bool
     errorCode: str | None
     createdAt: str

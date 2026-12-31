@@ -27,7 +27,7 @@ function checkIsolation() {
         WHERE rolname IN ('pharmamatch_app','pharmamatch_login') AND (rolbypassrls OR rolsuper))
     )`
   const raw = execFileSync("docker", [
-    "compose", "-p", "pmwp01", "--env-file", ".env.wp01", "exec", "-T", "postgres",
+    "compose", "-p", process.env.PM_COMPOSE_PROJECT ?? "pmwp01", "--env-file", ".env.wp01", "exec", "-T", "postgres",
     "psql", "-U", "postgres", "-d", "pharmamatch", "-v", "ON_ERROR_STOP=1", "-Atc", sql,
   ], { encoding: "utf8", windowsHide: true })
   const result = JSON.parse(raw)

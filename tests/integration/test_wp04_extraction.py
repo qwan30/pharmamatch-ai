@@ -429,6 +429,7 @@ def test_at33_provider_fault_bounded_repair_fallback_and_budget_exhaustion() -> 
         "runId": None,
         "callId": call_id,
         "attemptNo": 1,
+        "attemptCount": 1,
         "stage": "DOCUMENT_EXTRACT",
         "provider": "stub",
         "model": "stub-extract-v1",
@@ -440,7 +441,9 @@ def test_at33_provider_fault_bounded_repair_fallback_and_budget_exhaustion() -> 
         "latencyMs": 12,
         "estimatedCostMicroUsd": 15,
         "fallbackUsed": True,
+        "fallbackReason": "MODEL_SCHEMA_INVALID",
         "repairUsed": True,
+        "policyVersion": "provider-policy-v1",
         "errorCode": "MODEL_SCHEMA_INVALID",
     }
     _, _, rec1 = api_request("POST", "/internal/v1/ai/usage", token=jwt_usage, body=usage_payload, expected_status=200)

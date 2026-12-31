@@ -1,6 +1,5 @@
 import json
 import os
-import subprocess
 import uuid
 from copy import deepcopy
 
@@ -8,6 +7,7 @@ import bulk_api
 import vendor_api
 from api_test import A, B, records, request, token
 from local import ROOT, configure
+from stack import run_go
 
 OUT = ROOT / "artifacts/wp02"
 
@@ -35,21 +35,17 @@ def evidence(sku):
     export = json.loads(
         (OUT / "catalog-export-formula-check.log").read_text(encoding="utf8")
     )
-    subprocess.run(
-        [
-            "go",
-            "test",
-            "-v",
-            "-count=1",
-            "-run",
-            "^TestCatalogEvidence$",
-            "./internal/platform/db",
-        ],
+    run_go(
+        "test",
+        "-v",
+        "-count=1",
+        "-run",
+        "^TestCatalogEvidence$",
+        "./internal/platform/db",
         cwd=ROOT / "services/core",
         env=dict(
             os.environ, PM_EVIDENCE_SKU=sku["id"], PM_EVIDENCE_EXPORT=export["id"]
         ),
-        check=True,
     )
 
 

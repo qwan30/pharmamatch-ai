@@ -101,9 +101,9 @@ func (q *Queries) EnsureDailyBudget(ctx context.Context, arg EnsureDailyBudgetPa
 }
 
 const getAiUsageEventByCall = `-- name: GetAiUsageEventByCall :one
-SELECT id, document_id, job_id, run_id, call_id, attempt_no, stage, provider, model, prompt_version,
+SELECT id, document_id, job_id, run_id, call_id, attempt_no, attempt_count, stage, provider, model, prompt_version,
  status, input_tokens, output_tokens, cache_tokens, latency_ms, estimated_cost_micro_usd,
- fallback_used, repair_used, error_code, created_at
+ fallback_used, fallback_reason, repair_used, policy_version, error_code, created_at
 FROM ai_usage_events
 WHERE call_id = $1 AND attempt_no = $2
 `
@@ -120,6 +120,7 @@ type GetAiUsageEventByCallRow struct {
 	RunID                 pgtype.UUID
 	CallID                string
 	AttemptNo             int32
+	AttemptCount          int32
 	Stage                 string
 	Provider              string
 	Model                 string
@@ -131,7 +132,9 @@ type GetAiUsageEventByCallRow struct {
 	LatencyMs             int32
 	EstimatedCostMicroUsd int64
 	FallbackUsed          bool
+	FallbackReason        pgtype.Text
 	RepairUsed            bool
+	PolicyVersion         string
 	ErrorCode             pgtype.Text
 	CreatedAt             pgtype.Timestamptz
 }
@@ -146,6 +149,7 @@ func (q *Queries) GetAiUsageEventByCall(ctx context.Context, arg GetAiUsageEvent
 		&i.RunID,
 		&i.CallID,
 		&i.AttemptNo,
+		&i.AttemptCount,
 		&i.Stage,
 		&i.Provider,
 		&i.Model,
@@ -157,7 +161,9 @@ func (q *Queries) GetAiUsageEventByCall(ctx context.Context, arg GetAiUsageEvent
 		&i.LatencyMs,
 		&i.EstimatedCostMicroUsd,
 		&i.FallbackUsed,
+		&i.FallbackReason,
 		&i.RepairUsed,
+		&i.PolicyVersion,
 		&i.ErrorCode,
 		&i.CreatedAt,
 	)
@@ -210,16 +216,16 @@ func (q *Queries) GetOrgTokenLimit(ctx context.Context, id string) (int32, error
 
 const insertAiUsageEvent = `-- name: InsertAiUsageEvent :one
 INSERT INTO ai_usage_events(
- tenant_id, document_id, job_id, run_id, call_id, attempt_no, stage, provider, model, prompt_version,
+ tenant_id, document_id, job_id, run_id, call_id, attempt_no, attempt_count, stage, provider, model, prompt_version,
  status, input_tokens, output_tokens, cache_tokens, latency_ms, estimated_cost_micro_usd,
- fallback_used, repair_used, error_code
+ fallback_used, fallback_reason, repair_used, policy_version, error_code
 ) VALUES (
- $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19
+ $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22
 )
 ON CONFLICT (tenant_id, call_id, attempt_no) DO NOTHING
-RETURNING id, document_id, job_id, run_id, call_id, attempt_no, stage, provider, model, prompt_version,
+RETURNING id, document_id, job_id, run_id, call_id, attempt_no, attempt_count, stage, provider, model, prompt_version,
  status, input_tokens, output_tokens, cache_tokens, latency_ms, estimated_cost_micro_usd,
- fallback_used, repair_used, error_code, created_at
+ fallback_used, fallback_reason, repair_used, policy_version, error_code, created_at
 `
 
 type InsertAiUsageEventParams struct {
@@ -229,6 +235,7 @@ type InsertAiUsageEventParams struct {
 	RunID                 pgtype.UUID
 	CallID                string
 	AttemptNo             int32
+	AttemptCount          int32
 	Stage                 string
 	Provider              string
 	Model                 string
@@ -240,7 +247,9 @@ type InsertAiUsageEventParams struct {
 	LatencyMs             int32
 	EstimatedCostMicroUsd int64
 	FallbackUsed          bool
+	FallbackReason        pgtype.Text
 	RepairUsed            bool
+	PolicyVersion         string
 	ErrorCode             pgtype.Text
 }
 
@@ -251,6 +260,7 @@ type InsertAiUsageEventRow struct {
 	RunID                 pgtype.UUID
 	CallID                string
 	AttemptNo             int32
+	AttemptCount          int32
 	Stage                 string
 	Provider              string
 	Model                 string
@@ -262,7 +272,9 @@ type InsertAiUsageEventRow struct {
 	LatencyMs             int32
 	EstimatedCostMicroUsd int64
 	FallbackUsed          bool
+	FallbackReason        pgtype.Text
 	RepairUsed            bool
+	PolicyVersion         string
 	ErrorCode             pgtype.Text
 	CreatedAt             pgtype.Timestamptz
 }
@@ -275,6 +287,7 @@ func (q *Queries) InsertAiUsageEvent(ctx context.Context, arg InsertAiUsageEvent
 		arg.RunID,
 		arg.CallID,
 		arg.AttemptNo,
+		arg.AttemptCount,
 		arg.Stage,
 		arg.Provider,
 		arg.Model,
@@ -286,7 +299,9 @@ func (q *Queries) InsertAiUsageEvent(ctx context.Context, arg InsertAiUsageEvent
 		arg.LatencyMs,
 		arg.EstimatedCostMicroUsd,
 		arg.FallbackUsed,
+		arg.FallbackReason,
 		arg.RepairUsed,
+		arg.PolicyVersion,
 		arg.ErrorCode,
 	)
 	var i InsertAiUsageEventRow
@@ -297,6 +312,7 @@ func (q *Queries) InsertAiUsageEvent(ctx context.Context, arg InsertAiUsageEvent
 		&i.RunID,
 		&i.CallID,
 		&i.AttemptNo,
+		&i.AttemptCount,
 		&i.Stage,
 		&i.Provider,
 		&i.Model,
@@ -308,7 +324,9 @@ func (q *Queries) InsertAiUsageEvent(ctx context.Context, arg InsertAiUsageEvent
 		&i.LatencyMs,
 		&i.EstimatedCostMicroUsd,
 		&i.FallbackUsed,
+		&i.FallbackReason,
 		&i.RepairUsed,
+		&i.PolicyVersion,
 		&i.ErrorCode,
 		&i.CreatedAt,
 	)
@@ -316,9 +334,9 @@ func (q *Queries) InsertAiUsageEvent(ctx context.Context, arg InsertAiUsageEvent
 }
 
 const listAiUsageEvents = `-- name: ListAiUsageEvents :many
-SELECT id, document_id, job_id, run_id, call_id, attempt_no, stage, provider, model, prompt_version,
+SELECT id, document_id, job_id, run_id, call_id, attempt_no, attempt_count, stage, provider, model, prompt_version,
  status, input_tokens, output_tokens, cache_tokens, latency_ms, estimated_cost_micro_usd,
- fallback_used, repair_used, error_code, created_at
+ fallback_used, fallback_reason, repair_used, policy_version, error_code, created_at
 FROM ai_usage_events
 WHERE id > $1::uuid
   AND ($2::text = '' OR (created_at AT TIME ZONE 'UTC')::date = NULLIF($2::text, '')::date)
@@ -341,6 +359,7 @@ type ListAiUsageEventsRow struct {
 	RunID                 pgtype.UUID
 	CallID                string
 	AttemptNo             int32
+	AttemptCount          int32
 	Stage                 string
 	Provider              string
 	Model                 string
@@ -352,7 +371,9 @@ type ListAiUsageEventsRow struct {
 	LatencyMs             int32
 	EstimatedCostMicroUsd int64
 	FallbackUsed          bool
+	FallbackReason        pgtype.Text
 	RepairUsed            bool
+	PolicyVersion         string
 	ErrorCode             pgtype.Text
 	CreatedAt             pgtype.Timestamptz
 }
@@ -378,6 +399,7 @@ func (q *Queries) ListAiUsageEvents(ctx context.Context, arg ListAiUsageEventsPa
 			&i.RunID,
 			&i.CallID,
 			&i.AttemptNo,
+			&i.AttemptCount,
 			&i.Stage,
 			&i.Provider,
 			&i.Model,
@@ -389,7 +411,9 @@ func (q *Queries) ListAiUsageEvents(ctx context.Context, arg ListAiUsageEventsPa
 			&i.LatencyMs,
 			&i.EstimatedCostMicroUsd,
 			&i.FallbackUsed,
+			&i.FallbackReason,
 			&i.RepairUsed,
+			&i.PolicyVersion,
 			&i.ErrorCode,
 			&i.CreatedAt,
 		); err != nil {

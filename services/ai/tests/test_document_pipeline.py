@@ -532,6 +532,10 @@ def test_at33_bounded_repair_fallback_and_budget_exhaustion() -> None:
     assert out_429.fallback_used is True
     assert out_429.repair_attempts == 0
     assert len(core_429.usage_events) == 2
+    assert core_429.usage_events[0]["attemptCount"] == 1
+    assert core_429.usage_events[1]["attemptCount"] == 2
+    assert core_429.usage_events[1]["fallbackReason"] == "PROVIDER_429"
+    assert core_429.usage_events[1]["policyVersion"] == "provider-policy-v1"
 
     core_schema = StubCoreForExtract(
         content=csv_bytes, filename="q.csv", declared_mime="text/csv"

@@ -122,10 +122,35 @@ def _check_text(raw: bytes) -> None:
 
 
 def _scoped(store: Path, relative: str) -> Path:
-    root = store.resolve()
-    candidate = root / relative
-    if candidate.resolve() != candidate or not candidate.is_relative_to(root):
+    store_path = Path(store)
+    current_store = Path(os.path.abspath(store_path))
+    while True:
+        if current_store.is_symlink() or current_store.is_junction():
+            raise ValueError("untrusted storage path")
+        if current_store.parent == current_store:
+            break
+        current_store = current_store.parent
+    root = store_path.resolve()
+    relative_path = Path(relative)
+    if (
+        not relative_path.parts
+        or relative_path.is_absolute()
+        or relative_path.drive
+        or any(
+            part in {"", ".", ".."} for part in relative_path.parts
+        )
+    ):
         raise ValueError("untrusted storage path")
+    candidate = root.joinpath(*relative_path.parts)
+    if not candidate.is_relative_to(root):
+        raise ValueError("untrusted storage path")
+    current = candidate
+    while True:
+        if current.is_symlink() or current.is_junction():
+            raise ValueError("untrusted storage path")
+        if current == root:
+            break
+        current = current.parent
     return candidate
 
 

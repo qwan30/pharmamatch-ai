@@ -63,3 +63,13 @@ func TestParseWeeklyArgsValidation(t *testing.T) {
 		t.Fatalf("valid optimize args failed: args=%+v cap=%d err=%v", args, capVnd, okErr)
 	}
 }
+
+func TestParseNeedByDateUsesVietnamTimezone(t *testing.T) {
+	due, err := parseNeedByDate("2026-12-29")
+	if err != nil {
+		t.Fatalf("parseNeedByDate failed: %v", err)
+	}
+	if due.Location() != vnLocation || due.UTC().Format(time.RFC3339) != "2026-12-28T17:00:00Z" {
+		t.Fatalf("expected Vietnam-local midnight, got %v", due)
+	}
+}

@@ -163,3 +163,37 @@ func TestOptimizeWeeklyMultiSupplierViewOnlyAndGuards(t *testing.T) {
 		t.Fatalf("expected empty non-nil PermittedDocumentIDs to reject offer, got %+v", denied)
 	}
 }
+
+func TestUsableLotBaseUnitsExcludesExpiredAndHeldInventory(t *testing.T) {
+	asOf := time.Date(2026, 12, 10, 4, 0, 0, 0, time.UTC)
+	lots := []WeeklyInventoryLot{
+		{LotID: "usable", WarehouseID: "wh-1", SkuID: "sku-1", Disposition: "AVAILABLE", ExpiryDate: "2027-01-01", AvailableBaseUnits: 12},
+		{LotID: "expired", WarehouseID: "wh-1", SkuID: "sku-1", Disposition: "AVAILABLE", ExpiryDate: "2026-12-10", AvailableBaseUnits: 20},
+		{LotID: "held", WarehouseID: "wh-1", SkuID: "sku-1", Disposition: "HELD", ExpiryDate: "2027-01-01", AvailableBaseUnits: 30},
+		{LotID: "other-warehouse", WarehouseID: "wh-2", SkuID: "sku-1", Disposition: "AVAILABLE", ExpiryDate: "2027-01-01", AvailableBaseUnits: 40},
+	}
+	got, excluded := UsableLotBaseUnits(lots, "wh-1", "sku-1", asOf)
+	if got != 12 {
+		t.Fatalf("expected only usable stock to count, got %d", got)
+	}
+	if len(excluded) != 2 {
+		t.Fatalf("expected expired and held lots excluded, got %+v", excluded)
+	}
+}
+
+func TestInventoryPriorityFactsAggregatesUsableAndNearExpiryLots(t *testing.T) {
+	asOf := time.Date(2026, 12, 10, 4, 0, 0, 0, time.UTC)
+	lots := []WeeklyInventoryLot{
+		{WarehouseID: "wh-1", SkuID: "sku-1", Disposition: "AVAILABLE", ExpiryDate: "2027-01-01", AvailableBaseUnits: 12},
+		{WarehouseID: "wh-1", SkuID: "sku-1", Disposition: "QUARANTINE", ExpiryDate: "2027-01-01", AvailableBaseUnits: 20},
+		{WarehouseID: "wh-1", SkuID: "sku-3", Disposition: "AVAILABLE", ExpiryDate: "2027-01-01", AvailableBaseUnits: 0},
+		{WarehouseID: "wh-1", SkuID: "sku-2", Disposition: "AVAILABLE", ExpiryDate: "2027-04-01", AvailableBaseUnits: 30},
+	}
+	available, nearExpiry := InventoryPriorityFacts(lots, "wh-1", asOf)
+	if available["sku-1"] != 12 || available["sku-2"] != 30 {
+		t.Fatalf("unexpected usable inventory: %+v", available)
+	}
+	if !nearExpiry["sku-1"] || nearExpiry["sku-2"] || nearExpiry["sku-3"] {
+		t.Fatalf("unexpected near-expiry facts: %+v", nearExpiry)
+	}
+}

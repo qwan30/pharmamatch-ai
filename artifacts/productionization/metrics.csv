@@ -1,0 +1,28 @@
+metric,value,denominator,status,evidence
+inventory_files,3216,repository files in bounded roots,verified-local-only,artifacts/data-audit/inventory.json
+confirmed_customer_records,0,provenance inventory,synthetic-only,artifacts/data-audit/DATA_PROVENANCE.md
+provider_calls,0,this audit run,not-measured,artifacts/productionization/baseline.json
+real_user_study,false,this audit run,not-measured,artifacts/productionization/baseline.json
+browser_scopes_passed,8,8 HEAD-pinned recorded scopes; source_worktree_digest=fe83df4887d7ac84bf9b785d736dc65c5c365fd13061f588cb5ee054fcef6df0; worktree_dirty=true,verified-local-only,artifacts/productionization/BROWSER_VERIFICATION.md
+browser_recording_contract,complete,required per-journey evidence fields,verified-local-only,artifacts/productionization/BROWSER_VERIFICATION.md
+browser_evidence_consistency,consistent,ledger status compared with referenced artifacts,verified-local-only,artifacts/productionization/BROWSER_VERIFICATION.md
+development_matching_cases,12000,synthetic development manifest,synthetic-only,artifacts/data-audit/inventory.json
+development_documents,260,synthetic development manifest,synthetic-only,artifacts/data-audit/inventory.json
+development_test_matching_cases,2400,synthetic development manifest test split,synthetic-only,artifacts/data-audit/inventory.json
+ci_workflows,4,.github/workflows inventory,verified-local-only,artifacts/productionization/CI_AUDIT.md
+current_branch_pr_observed,false,gh pr status read-only observation,verified-local-only,artifacts/productionization/CI_AUDIT.md
+dataset_verify_returncode,0,dataset-verify command,verified-local-only,artifacts/productionization/EXECUTION_LOG.md
+data_pipeline_returncode,0,dp-lint dp-test command,verified-local-only,artifacts/productionization/EXECUTION_LOG.md
+synthetic_eval_verdict,PASS,synthetic validation smoke; release_eligible=false,synthetic-only,artifacts/productionization/EXECUTION_LOG.md
+synthetic_eval_validation_rows,24,synthetic validation smoke rows,synthetic-only,artifacts/productionization/EXECUTION_LOG.md
+synthetic_eval_unsafe_acceptance,0,synthetic validation smoke rows,synthetic-only,artifacts/productionization/EXECUTION_LOG.md
+provider_smoke_status,NOT_RUN,no-key provider configuration smoke; network_attempted=false,verified-local-only,artifacts/productionization/EXECUTION_LOG.md
+provider_smoke_network_attempted,false,no-key provider configuration smoke,verified-local-only,artifacts/productionization/EXECUTION_LOG.md
+ai_suite_returncode,0,services/ai/tests full unit suite,verified-local-only,artifacts/productionization/EXECUTION_LOG.md
+security_suite_tests,10,standalone local security suite,verified-local-only,artifacts/wp01/security-scenarios.log
+security_suite_failures,0,standalone local security suite,verified-local-only,artifacts/wp01/security-scenarios.log
+security_suite_subtests,12,standalone local security suite,verified-local-only,artifacts/wp01/security-scenarios.log
+tenant_and_write_boundary_checks,passed,synthetic verifier API/RLS assertions,verified-local-only,artifacts/verify/auth-and-tenant-isolation/test-results.json
+identity_gate_checks,passed,synthetic G01-G11 matching verifier,verified-local-only,artifacts/wp05/at08-at09-hard-negatives-and-review.log
+copilot_safety_checks,passed,synthetic bounded Copilot and export API tests,verified-local-only,artifacts/verify/procurement-copilot-and-ai-ops/api-tests.xml
+integer_vnd_and_simulated_procurement,passed,synthetic sourcing and simulated dispatch evidence,verified-local-only,artifacts/wp07/at16-split-sourcing.log
