@@ -91,6 +91,7 @@ const groups: [string, string, Entry[]][] = [
 const settings: Entry = ["settings", "Settings", "Cài đặt", Settings2]
 export const entries = [...groups.flatMap((g) => g[2]), settings]
 export function servicePage(route: string, permissions?: string[], actorRoles: string[] = []) {
+  if (permissions?.includes("portal.submit")) return route === "documents"
   if (route === "settings") return true
   if (route === "dashboard") return !!permissions?.includes("report.procurement.read")
   if (route === "reports") return !!permissions?.some((p) => p === "report.procurement.read" || p === "report.ai.read")
@@ -284,7 +285,7 @@ export function Sidebar({
               ? "/dashboard"
               : w.permissions?.includes("catalog.read")
                 ? "/catalog"
-                : w.permissions?.includes("document.read") || w.permissions?.includes("document.upload")
+                : w.permissions?.includes("portal.submit") || w.permissions?.includes("document.read") || w.permissions?.includes("document.upload")
                   ? "/documents"
                   : w.permissions?.includes("job.inspect") || w.permissions?.includes("job.retry")
                     ? "/operations/jobs"

@@ -13,6 +13,8 @@ USERS = {
     "manager": "10000000-0000-4000-8000-000000000002",
     "admin": "10000000-0000-4000-8000-000000000003",
     "south": "10000000-0000-4000-8000-000000000004",
+    "portal1": "10000000-0000-4000-8000-000000000006",
+    "portal2": "10000000-0000-4000-8000-000000000007",
     "invite": "10000000-0000-4000-8000-000000000005",
 }
 
@@ -58,12 +60,15 @@ def configure():
         ):
             raise ValueError("Check local WP01 configuration for " + key)
     os.environ.update(values)
+    port = int(os.environ.get("PM_POSTGRES_PORT", "55431"))
+    if not 1 <= port <= 65535:
+        raise ValueError("Invalid PM_POSTGRES_PORT")
     for user, key, name in [
         ("postgres", "PM_DB_PASSWORD", "MIGRATION_URL"),
         ("pharmamatch_login", "PM_APP_PASSWORD", "INTEGRATION_URL"),
     ]:
         os.environ[name] = (
-            f"postgresql://{user}:{values[key]}@127.0.0.1:55431/pharmamatch?sslmode=disable"
+            f"postgresql://{user}:{values[key]}@127.0.0.1:{port}/pharmamatch?sslmode=disable"
         )
     env()
     return values

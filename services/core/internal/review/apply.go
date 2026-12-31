@@ -23,17 +23,18 @@ import (
 )
 
 type DocumentApplyInput struct {
-	Reason      string  `json:"reason"`
-	ValidFrom   *string `json:"validFrom"`
-	ValidTo     *string `json:"validTo"`
-	LeadDays    *int32  `json:"leadDays"`
-	ShippingVnd *string `json:"shippingVnd"`
-	QuoteDate   *string `json:"quoteDate"`
-	WarehouseID *string `json:"warehouseId"`
-	NeedByDate  *string `json:"needByDate"`
-	PoID        *string `json:"poId"`
-	InvoiceNo   *string `json:"invoiceNo"`
-	InvoiceDate *string `json:"invoiceDate"`
+	MissingTaxBps *int32  `json:"missingTaxBps"`
+	Reason        string  `json:"reason"`
+	ValidFrom     *string `json:"validFrom"`
+	ValidTo       *string `json:"validTo"`
+	LeadDays      *int32  `json:"leadDays"`
+	ShippingVnd   *string `json:"shippingVnd"`
+	QuoteDate     *string `json:"quoteDate"`
+	WarehouseID   *string `json:"warehouseId"`
+	NeedByDate    *string `json:"needByDate"`
+	PoID          *string `json:"poId"`
+	InvoiceNo     *string `json:"invoiceNo"`
+	InvoiceDate   *string `json:"invoiceDate"`
 }
 
 type DocumentApplyResultView struct {
@@ -77,7 +78,9 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 		return command.Result{}, nil, command.Stale(doc.Version)
 	}
 
-	// Idempotent zero-duplicate replay on an already-APPLIED document.
+	if in.MissingTaxBps != nil && (doc.DeclaredType != "SUPPLIER_QUOTE" || *in.MissingTaxBps < 0 || *in.MissingTaxBps > 10000) {
+		return command.Result{}, nil, command.Problem("INVALID", 422)
+	}
 	if doc.Status == "APPLIED" {
 		existingOffers, oerr := tx.Queries().ListOfferIDsAppliedFromDocument(ctx, pgUUIDFromStr(doc.ID))
 		if oerr != nil {
@@ -126,8 +129,12 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 		return res, nil, ierr
 	}
 
-	if doc.Status != "READY" && doc.Status != "NEEDS_REVIEW" {
+	if doc.Status != "READY" && doc.Status != "NEEDS_REVIEW" || doc.DeclaredType == "UNKNOWN" {
 		return command.Result{}, nil, command.Problem("INVALID_STATE", 409)
+	}
+	run, err := currentReviewRun(ctx, tx, doc)
+	if err != nil {
+		return command.Result{}, nil, err
 	}
 
 	unresolved, err := tx.Queries().CountUnresolvedReviewTasksForDocument(ctx, doc.ID)
@@ -145,15 +152,16 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 	var matchedRows []q.ListCurrentDocumentRowsForApplyRow
 	var excludedCount int64
 	for _, r := range rows {
+		run.anchors.Bind(r.SourceRowKey, r.EvidenceIds)
+	}
+	for _, r := range rows {
 		if r.Decision.String == "EXCLUDED" || r.Disposition == "EXCLUDED" {
 			excludedCount++
 			continue
 		}
 		if (r.Decision.String == "AUTO_MATCHED" || r.Decision.String == "MANUAL_MATCHED") && r.SelectedSkuID.Valid && r.SelectedSkuRevisionID.Valid {
-			if doc.DeclaredType == "SUPPLIER_QUOTE" || doc.DeclaredType == "PURCHASE_LIST" {
-				if failure := validateApplySKU(r); failure != nil {
-					return command.Result{}, nil, failure
-				}
+			if err := verifyApplyRow(ctx, tx, doc, run, r); err != nil {
+				return command.Result{}, nil, err
 			}
 			matchedRows = append(matchedRows, r)
 		} else {
@@ -271,13 +279,13 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 			if len(offerKey) > 160 {
 				offerKey = offerKey[:160]
 			}
-			priceVnd := int64(0)
-			if row.UnitPriceVnd.Valid && row.UnitPriceVnd.Int64 >= 0 {
-				priceVnd = row.UnitPriceVnd.Int64
-			}
+			var confirmedTax pgtype.Int4
 			taxBps := int32(0)
 			if row.TaxBps.Valid && row.TaxBps.Int32 >= 0 && row.TaxBps.Int32 <= 10000 {
 				taxBps = row.TaxBps.Int32
+			} else if !row.TaxBps.Valid && in.MissingTaxBps != nil {
+				taxBps = *in.MissingTaxBps
+				confirmedTax = pgtype.Int4{Int32: taxBps, Valid: true}
 			}
 			source := fmt.Sprintf("document:%s:row:%s", doc.ID, row.RowID)
 			if len(source) > 160 {
@@ -335,10 +343,11 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 				SkuRevisionID:         uuidVal(row.SelectedSkuRevisionID),
 				OrderUnit:             row.SkuOrderUnit,
 				BaseUnitsPerOrderPack: row.BaseUnitsPerOrderPack,
-				PriceVndPerOrderPack:  priceVnd,
+				PriceVndPerOrderPack:  row.UnitPriceVnd.Int64,
 				TaxBps:                taxBps,
 				DiscountVnd:           0,
 				ShippingVnd:           shippingVnd,
+				ConfirmedTaxBps:       confirmedTax,
 				Moq:                   1,
 				AvailableQtySnapshot:  row.QtyPacks,
 				ValidFrom:             pgtype.Date{Time: validFrom, Valid: true},
@@ -358,16 +367,12 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 		prLines := make([]procurement.DocumentPRLine, 0, len(matchedRows))
 		for _, row := range matchedRows {
 			skuID := uuidVal(row.SelectedSkuID)
-			qty := int32(1)
-			if row.QtyPacks.Valid && row.QtyPacks.Int32 > 0 {
-				qty = row.QtyPacks.Int32
-			}
 			prLines = append(prLines, procurement.DocumentPRLine{
 				SkuID:          skuID,
 				SkuRevisionID:  uuidVal(row.SelectedSkuRevisionID),
 				OrderUnit:      row.SkuOrderUnit,
 				BaseUnitsPack:  row.BaseUnitsPerOrderPack,
-				RequestedPacks: qty,
+				RequestedPacks: row.QtyPacks.Int32,
 				SourceRowID:    row.RowID,
 			})
 		}
@@ -384,22 +389,14 @@ func applyDocument(ctx context.Context, tx *db.TenantTx, req command.Request, tr
 		}
 		invLines := make([]invoicing.DocumentInvoiceLine, 0, len(matchedRows))
 		for _, row := range matchedRows {
-			qty := int32(1)
-			if row.QtyPacks.Valid && row.QtyPacks.Int32 > 0 {
-				qty = row.QtyPacks.Int32
-			}
-			price := int64(0)
-			if row.UnitPriceVnd.Valid && row.UnitPriceVnd.Int64 >= 0 {
-				price = row.UnitPriceVnd.Int64
-			}
 			taxBps := int32(0)
 			if row.TaxBps.Valid && row.TaxBps.Int32 >= 0 && row.TaxBps.Int32 <= 10000 {
 				taxBps = row.TaxBps.Int32
 			}
 			invLines = append(invLines, invoicing.DocumentInvoiceLine{
 				SkuID:        uuidVal(row.SelectedSkuID),
-				BilledPacks:  qty,
-				UnitPriceVnd: price,
+				BilledPacks:  row.QtyPacks.Int32,
+				UnitPriceVnd: row.UnitPriceVnd.Int64,
 				TaxBps:       taxBps,
 			})
 		}

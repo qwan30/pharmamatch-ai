@@ -94,6 +94,9 @@ func ProposalCommand(ctx context.Context, tx *db.TenantTx, req command.Request) 
 		if err := json.Unmarshal(row.Inputs, &in); err != nil {
 			return command.Result{}, err
 		}
+		if err := validateWeeklyDraft(ctx, tx, req.Actor, in); err != nil {
+			return command.Result{}, err
+		}
 		order, err := procurement.CreateConfirmedCopilotDraft(ctx, tx, req.Actor, in, row.ExpectedHash)
 		if err != nil {
 			return command.Result{}, err

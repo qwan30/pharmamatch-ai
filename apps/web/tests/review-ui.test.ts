@@ -566,6 +566,21 @@ it("renders Review Center with INV-14 zero-override gating, CONFLICT danger pill
   expect(taskHtml).toContain("Exclude row")
   expect(taskHtml).toContain("Save correction")
 
+  queryClient.setQueryData(tenantQueryKey(tenantId, "master", "review/tasks/" + taskId), {
+    data: {
+      ...sampleTaskDetail,
+      row: { ...sampleTaskDetail.row, issues: ["LINE_TOTAL_MISMATCH"], lineTotalVnd: "25000", priceBasis: null },
+    },
+    meta: { request_id: "r3", version: 3 },
+  })
+  const held = renderView("review", "/review/" + taskId, ["review.read", "review.decide"])
+  expect(held).toContain("Check the quantity and unit price against the source total.")
+  expect(held).toContain("25,000")
+  expect(held).not.toContain("Confirm match")
+  expect(held).toContain("G11:UNKNOWN")
+  expect(held).not.toContain("G11:PASS")
+  expect(held).toMatch(/name="unitPriceVnd"[^>]*value=""/)
+
   const docHtml = renderView("documents", "/documents/" + docId, ["document.read", "review.apply"])
   expect(docHtml).toContain("badge danger\">G02:CONFLICT")
   expect(docHtml).toContain("Apply document")

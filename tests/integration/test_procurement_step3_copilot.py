@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -120,61 +121,6 @@ def test_step3_research_disabled_default_and_wp09_intact() -> None:
     assert wp09["data"]["state"] == "RUNNING"
 
 
-def _resolve_leftover_quote_tasks(admin: str, manager: str, buyer: str) -> None:
-    actor_tokens = {
-        USERS["admin"]: admin,
-        USERS["manager"]: manager,
-        USERS["buyer"]: buyer,
-    }
-    _, _, docs_res = _req(
-        admin,
-        "GET",
-        "documents?declaredType=SUPPLIER_QUOTE&status=NEEDS_REVIEW&limit=50",
-        expected_status=200,
-    )
-    for doc in docs_res.get("data") or []:
-        _, _, tasks_res = _req(
-            admin,
-            "GET",
-            f"review/tasks?documentId={doc['id']}&limit=50",
-            expected_status=200,
-        )
-        for task in tasks_res.get("data") or []:
-            if task["status"] not in ("OPEN", "IN_PROGRESS"):
-                continue
-            cur = _get_task_detail(admin, TENANT_A, task["id"])["task"]
-            if cur["status"] == "IN_PROGRESS":
-                claimer_tok = actor_tokens.get(cur.get("claimedBy") or "")
-                if claimer_tok is not None and claimer_tok != admin:
-                    _req(
-                        claimer_tok,
-                        "POST",
-                        f"review/tasks/{cur['id']}/release",
-                        version=cur["version"],
-                        body={"reason": "Release prior fixture task"},
-                        expected_status=(200, 409),
-                    )
-                    cur = _get_task_detail(admin, TENANT_A, cur["id"])["task"]
-            if cur["status"] == "OPEN":
-                _, claimed = _claim_task(
-                    admin, TENANT_A, cur["id"], cur["version"], expected_status=200
-                )
-                cur = claimed["data"]
-            decide_tok = actor_tokens.get(cur.get("claimedBy") or "", admin)
-            _req(
-                decide_tok,
-                "POST",
-                f"review/tasks/{cur['id']}/decide",
-                version=cur["version"],
-                body={
-                    "decision": "EXCLUDE_ROW",
-                    "exclusionCode": "NON_PRODUCT",
-                    "reason": "Exclude prior fixture row before weekly scenario",
-                },
-                expected_status=200,
-            )
-
-
 def test_step3_enabled_weekly_packet_wp09_rollback_and_inventory_stale_proposal() -> (
     None
 ):
@@ -236,8 +182,6 @@ def test_step3_enabled_weekly_packet_wp09_rollback_and_inventory_stale_proposal(
         for ev in mgr_done["events"]
     ), mgr_done["events"]
 
-    _resolve_leftover_quote_tasks(admin, manager, buyer)
-
     sku = _create_sku(
         admin,
         TENANT_A,
@@ -251,7 +195,7 @@ def test_step3_enabled_weekly_packet_wp09_rollback_and_inventory_stale_proposal(
         [
             (
                 f"WQ-{tag}",
-                f"Weekly Med {tag} 500mg tablet oral immediate BOX 100 SYN-MFR-01",
+                f"Weekly Med {tag} ING-A 500 mg/tablet oral immediate BOX 100 TABLET SYN-MFR-01",
                 "10",
                 "15000000",
             )
@@ -282,7 +226,8 @@ def test_step3_enabled_weekly_packet_wp09_rollback_and_inventory_stale_proposal(
         version=cl["data"]["version"],
         body={
             "brand": f"Weekly Med {tag}",
-            "strengthRaw": ["500 mg"],
+            "ingredientsRaw": ["ING-A"],
+            "strengthRaw": ["500 mg/tablet"],
             "dosageForm": "TABLET",
             "route": "ORAL",
             "releaseType": "IMMEDIATE",
@@ -320,6 +265,7 @@ def test_step3_enabled_weekly_packet_wp09_rollback_and_inventory_stale_proposal(
             "validTo": (today_vn + timedelta(days=30)).isoformat(),
             "leadDays": 1,
             "shippingVnd": "500000",
+            "missingTaxBps": 0,
             "quoteDate": today_vn.isoformat(),
         },
         expected_status=200,
@@ -347,7 +293,26 @@ def test_step3_enabled_weekly_packet_wp09_rollback_and_inventory_stale_proposal(
     assert pr["purchaseRequest"]["warehouseId"] == wh_id
 
     m1_inv_rev = ""
-    for arch in ("M1", "S1"):
+    req_id = pr["purchaseRequest"]["id"]
+    if os.getenv("PM_WEEKLY_BROWSER") == "1":
+        for lang in ("en", "vi"):
+            ui_request = _create_pr(
+                admin, TENANT_A, warehouse_id=wh_id, title=f"Weekly UI {lang} {tag}",
+                lines=[{"skuId": sku["id"], "requestedPacks": 1}],
+            )["purchaseRequest"]["id"]
+            subprocess.run(
+                [
+                    "node",
+                    "--experimental-strip-types",
+                    ".agents/skills/verify-pharmamatch/scripts/weekly.ts",
+                    wh_id,
+                    ui_request,
+                    lang,
+                ],
+                check=True,
+                timeout=130,
+            )
+    for arch in ("D0", "M1", "S1"):
         thread = _create_thread(buyer, f"{arch}-{tag}")
         started = _post_turn_message(
             buyer,
@@ -359,10 +324,12 @@ def test_step3_enabled_weekly_packet_wp09_rollback_and_inventory_stale_proposal(
                 ),
                 "locale": "en",
                 "architecture": arch,
+                "goal": "ANALYZE" if arch == "D0" else "PROPOSE",
                 "maxModelTurns": 5,
                 "analysisRequest": {
                     "warehouseId": wh_id,
                     "weekStartVn": week_monday,
+                    "requestId": req_id,
                     "budgetCapVnd": 500_000_000,
                 },
             },
@@ -379,6 +346,10 @@ def test_step3_enabled_weekly_packet_wp09_rollback_and_inventory_stale_proposal(
         assert pkt["draftEligible"] is True
         assert pkt["isMultiSupplier"] is False
 
+        assert pkt["scope"]["requestId"] == req_id
+        assert pkt["allocations"][0]["qtyPacks"] == 6
+        if arch == "D0":
+            assert not any(e.get("proposalId") for e in done["events"])
         if arch == "M1":
             prop_ids = [
                 ev["proposalId"] for ev in done["events"] if ev.get("proposalId")
@@ -449,6 +420,15 @@ def test_step3_enabled_weekly_packet_wp09_rollback_and_inventory_stale_proposal(
             )
             assert confirmed["data"]["state"] == "CONSUMED", confirmed["data"]
             po_id = confirmed["data"]["purchaseOrderId"]
+            _, _, replay = _req(
+                buyer,
+                "POST",
+                f"copilot/proposals/{s1_prop_id}/confirm",
+                version=s1_prop["data"]["version"],
+                body={"confirm": True},
+                expected_status=200,
+            )
+            assert replay["data"]["purchaseOrderId"] == po_id
             _, _, po_saved = _req(
                 buyer, "GET", f"purchase-orders/{po_id}", expected_status=200
             )

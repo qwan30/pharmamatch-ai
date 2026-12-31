@@ -16,6 +16,7 @@ from pharmamatch.clients.core_internal import (
 from pharmamatch.matching.engine import match_document_rows
 from pharmamatch.matching.retrieval import MatchLookup, retrieve_match_rows
 from pharmamatch.observability import observe
+from pharmamatch.stage_timings import AttemptTimings, measure
 from pharmamatch.workers.base import (
     LeaseHeartbeater,
     default_traceparent,
@@ -74,9 +75,11 @@ def execute_match_job(
         cast(list[dict[str, Any]], raw_rows) if isinstance(raw_rows, list) else []
     )
 
+    timings = AttemptTimings("EMBEDDING", "RETRIEVAL", "RERANKING", "MATCHING")
     if not document_id or not tenant_id or not input_hash:
         try:
             core.fail_job(
+                observations=timings.observations(),
                 job_id=job_id,
                 worker_id=resolved_worker,
                 fence_token=claim.fence_token,
@@ -106,7 +109,10 @@ def execute_match_job(
             if abort_event.is_set():
                 raise StaleFenceError("Lease lost before match retrieval")
 
-            with observe("match", traceparent or active_trace) as match_trace:
+            with (
+                timings.collect(),
+                observe("match", traceparent or active_trace) as match_trace,
+            ):
                 with observe("retrieve", match_trace):
                     retrieved, degraded, index_generation = retrieve_match_rows(
                         MatchLookup(
@@ -121,7 +127,7 @@ def execute_match_job(
                         rows=rows,
                         simulate_outage=simulate_outage,
                     )
-                with observe("decision", match_trace):
+                with observe("decision", match_trace), measure("MATCHING") as matching:
                     report = match_document_rows(
                         document_id=document_id,
                         run_id=run_id,
@@ -134,6 +140,9 @@ def execute_match_job(
                         simulate_qdrant_outage=degraded,
                         retrieved_rows=retrieved,
                     )
+                    matching.degraded = report["retrievalDegraded"] or timings.degraded(
+                        "RERANKING"
+                    )
 
             if abort_event.is_set():
                 raise StaleFenceError("Lease lost before match commit")
@@ -141,6 +150,7 @@ def execute_match_job(
             recorded = core.record_match_result(
                 document_id=document_id,
                 payload={
+                    "observations": timings.observations(),
                     "jobId": job_id,
                     "runId": run_id,
                     "workerId": resolved_worker,
@@ -176,11 +186,17 @@ def execute_match_job(
                 return {"status": "ABORTED_STALE_FENCE", "jobId": job_id}
             try:
                 core.fail_job(
+                    observations=timings.observations(),
                     job_id=job_id,
                     worker_id=resolved_worker,
                     fence_token=claim.fence_token,
-                    error_code="MATCH_INFRA_ERROR",
-                    error_message=str(exc)[:500] or "Match infrastructure error",
+                    error_code="TIMEOUT"
+                    if isinstance(
+                        exc,
+                        (SoftTimeLimitExceeded, httpx.TimeoutException, TimeoutError),
+                    )
+                    else "MATCH_INFRA_ERROR",
+                    error_message="Match infrastructure error",
                     retryable=True,
                     retry_after_seconds=15,
                     request_id=resolved_req,

@@ -13,12 +13,13 @@ import (
 )
 
 type TurnGrant struct {
-	TenantID string   `json:"tenantId"`
-	ActorID  string   `json:"actorId"`
-	ThreadID string   `json:"threadId"`
-	TurnID   string   `json:"turnId"`
-	Expires  int64    `json:"expires"`
-	Tools    []string `json:"tools"`
+	Scope    *ResearchAnalysisRequest `json:"scope,omitempty"`
+	TenantID string                   `json:"tenantId"`
+	ActorID  string                   `json:"actorId"`
+	ThreadID string                   `json:"threadId"`
+	TurnID   string                   `json:"turnId"`
+	Expires  int64                    `json:"expires"`
+	Tools    []string                 `json:"tools"`
 }
 
 func signGrant(key []byte, grant TurnGrant) (string, error) {

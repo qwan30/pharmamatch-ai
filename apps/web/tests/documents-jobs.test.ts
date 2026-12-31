@@ -703,4 +703,5 @@ it("renders connected Documents and Operations Jobs screens with RBAC gating and
   expect(jobDetailReadOnly).not.toContain("Retry job")
   const jobDetailAdmin = renderScreen("operations", "/operations/jobs/" + jobId, ["job.inspect", "job.retry"])
   expect(jobDetailAdmin).toContain("Retry job")
+  expect(jobDetailAdmin).toContain("/operations/jobs?job=" + jobId)
 })

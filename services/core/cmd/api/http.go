@@ -202,7 +202,7 @@ func (h handler) process(ctx context.Context, r *http.Request, req *tenant.Reque
 		}
 	}
 	for key, values := range r.URL.Query() {
-		if len(values) != 1 || !strings.HasPrefix(op, "list") {
+		if len(values) != 1 || (!strings.HasPrefix(op, "list") && (op != "getAiTrace" || key != "kind" && key != "id")) {
 			return empty, invalid
 		}
 		switch key {
@@ -253,7 +253,7 @@ func (h handler) process(ctx context.Context, r *http.Request, req *tenant.Reque
 			return empty, tenant.Problem("MEDIA", 415)
 		}
 		size := 65536
-		if op == "createImport" {
+		if op == "createImport" || op == "submitPortalDelivery" {
 			size = 3 << 20
 		}
 		buf, err := io.ReadAll(io.LimitReader(r.Body, int64(size)+1))

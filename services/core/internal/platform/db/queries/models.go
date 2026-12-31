@@ -29,3 +29,17 @@ type OutboxEvent struct {
 	PublishedAt      pgtype.Timestamptz
 	CreatedAt        pgtype.Timestamptz
 }
+
+type PortalDelivery struct {
+	ID          string
+	TenantID    string
+	DocumentID  string
+	UserID      string
+	SupplierID  string
+	ExternalID  string
+	ClaimedCode string
+	Digest      string
+	State       string
+	Conflict    string
+	Reason      string
+}

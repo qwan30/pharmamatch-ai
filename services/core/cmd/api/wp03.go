@@ -143,7 +143,7 @@ func (h handler) streamEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	allowed := false
-	err = h.service.Store.InTenant(ctx, user, tenantID, "", false,
+	err = h.service.Store.InTenant(ctx, user, tenantID, "internal.member", false,
 		func(_ *db.TenantTx) error {
 			allowed = true
 			return nil

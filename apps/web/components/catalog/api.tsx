@@ -244,6 +244,9 @@ export function useSave() {
                 url.startsWith("inventory/") ||
                 url.startsWith("invoices")
               )
+            if (url.startsWith("ai/trace?"))
+              return ["jobs", "documents", "review", "catalog/index"].includes(resource)
+            if (resource === "delivery-reviews") return url.startsWith("delivery-reviews") || url.startsWith("documents")
             if (path.startsWith("review/") || path.endsWith("/apply"))
               return (
                 url.startsWith("review/") ||
@@ -270,5 +273,5 @@ export function useSave() {
       setPending(false)
     }
   }
-  return { save, pending, feedback: error ? <Feedback error={error} /> : null }
+  return { save, pending, failedStatus: error instanceof Problem ? error.status : undefined, feedback: error ? <Feedback error={error} /> : null }
 }

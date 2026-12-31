@@ -132,6 +132,28 @@ func (s *Service) Execute(ctx context.Context, r Request) (Result, *Failure) {
 		return logDenial(tx, "Authorization denied")
 	}
 	perform := func(tx *db.TenantTx) error {
+		if r.Operation == "submitPortalDelivery" || r.Operation == "retryPortalDelivery" || r.Operation == "listPortalDeliveries" {
+			if _, e := tx.Queries().PortalBinding(ctx, r.User.ID); errors.Is(e, pgx.ErrNoRows) {
+				return auditDenial(tx)
+			} else if e != nil {
+				return e
+			}
+		}
+		if r.Operation == "previewSourcingPlan" || r.Operation == "commitSourcingPlan" {
+			var scope struct{ Strategy string }
+			if json.Unmarshal(r.Body, &scope) == nil && scope.Strategy == "LOWEST_LANDED_COST" {
+				member, e := tx.Queries().CheckMember(ctx, r.User.ID)
+				if e != nil {
+					return e
+				}
+				permissions := db.Permissions(member.Roles)
+				for _, p := range []string{"procurement.write", "document.read", "inventory.read"} {
+					if !slices.Contains(permissions, p) {
+						return auditDenial(tx)
+					}
+				}
+			}
+		}
 		var err error
 		if r.Key != "" {
 			out, emitted, err = s.mutate(ctx, tx, r)
@@ -156,7 +178,9 @@ func (s *Service) Execute(ctx context.Context, r Request) (Result, *Failure) {
 			permission = "member.manage"
 		case "listAudit":
 			permission = "audit.read"
-		case "getSettings", "listPolicies", "listWarehouses", "selectOrganization":
+		case "selectOrganization":
+		case "getSettings", "listPolicies", "listWarehouses":
+			permission = "internal.member"
 		default:
 			route, ok := Master(r.Operation)
 			if !ok {
@@ -288,7 +312,7 @@ func (s *Service) mutate(ctx context.Context, t *db.TenantTx, r Request) (Result
 		}
 	}
 	reason := "Authorized " + action
-	if action == "cancelGoodsReceipt" {
+	if action == "cancelGoodsReceipt" || action == "decideDeliveryReview" || action == "retryPortalDelivery" || action == "runInvoicePilot" {
 		var input struct{ Reason string }
 		if err = json.Unmarshal(r.Body, &input); err != nil {
 			return Result{}, nil, err

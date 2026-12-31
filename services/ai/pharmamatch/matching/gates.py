@@ -216,7 +216,17 @@ def evaluate_gates_from_dict(
         else set()
     )
 
-    if obs_generic_only or _is_missing_token(obs_brand):
+    raw_brand = normalize_identity_text(observed.get("rawBrand"))
+    stripped_brand = normalize_identity_text(observed.get("brandWithoutIngredient"))
+    labels = cand_aliases | {cand_brand}
+    if (
+        raw_brand
+        and raw_brand not in labels
+        and stripped_brand
+        and stripped_brand not in labels
+    ):
+        g02 = "CONFLICT"
+    elif obs_generic_only or _is_missing_token(obs_brand):
         g02 = "PASS" if verified_mapping_supplies else "UNKNOWN"
     elif obs_brand == cand_brand or obs_brand in cand_aliases:
         g02 = "PASS"
@@ -240,7 +250,11 @@ def evaluate_gates_from_dict(
             return "UNKNOWN"
         return "PASS" if obs_v == cand_v else "CONFLICT"
 
-    g05 = _eval_attr("dosageForm", "dosageForm")
+    g05 = (
+        "CONFLICT"
+        if observed.get("formEvidenceConflict")
+        else _eval_attr("dosageForm", "dosageForm")
+    )
     g06 = (
         "CONFLICT"
         if observed.get("routeEvidenceConflict")
@@ -251,7 +265,11 @@ def evaluate_gates_from_dict(
         if observed.get("releaseEvidenceConflict")
         else _eval_attr("releaseType", "releaseType")
     )
-    g08 = _eval_attr("manufacturerCode", "manufacturerCode")
+    g08 = (
+        "CONFLICT"
+        if observed.get("manufacturerEvidenceConflict")
+        else _eval_attr("manufacturerCode", "manufacturerCode")
+    )
 
     obs_order = normalize_identity_text(str(observed.get("packOrderUnit") or ""))
     obs_base = normalize_identity_text(str(observed.get("packBaseUnit") or ""))

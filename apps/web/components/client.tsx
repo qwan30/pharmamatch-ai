@@ -163,7 +163,7 @@ function Provider() {
     return () => events.close()
   }, [actor, session, w, locale, switching])
   useEffect(() => {
-    if (!session || session.demo || !actor || !activeTenantId || switching) return
+    if (!session || session.demo || !actor || actor.roles.includes("SupplierPortal") || !activeTenantId || switching) return
     const events = new EventSource("/api/events")
     const handleEvent = (raw: string) => {
       try {
@@ -185,6 +185,7 @@ function Provider() {
               url.startsWith("jobs") ||
               url.startsWith("offers") ||
               url.startsWith("ai/usage") ||
+              url.startsWith("ai/trace?") ||
               url.startsWith("catalog/index")
             )
           },
@@ -280,7 +281,7 @@ function Provider() {
           action === "logout"
             ? "/login"
             : !session.demo
-              ? "/settings"
+              ? value.result?.portal ? "/documents" : "/settings"
               : action === "login" && response.session.orgs.length > 1
                 ? "/select-organization"
                 : "/dashboard",

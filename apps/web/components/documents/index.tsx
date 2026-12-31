@@ -1,5 +1,5 @@
 "use client"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { ArrowUpRight, CheckCircle2, ClipboardCheck, Download, FileText, ShieldAlert, UploadCloud } from "lucide-react"
 import { z } from "zod"
@@ -17,6 +17,7 @@ import { Badge, Button, Empty, Modal, PageHeader, Search, Status, Tabs } from "@
 import { Feedback, Results, send, useDirectory, useList, useResource, useSave } from "@/components/catalog/api"
 import { Back, Confirm, Grid } from "@/components/catalog/shared"
 import { reason } from "@/components/catalog/reasons"
+import { SupplierPortal } from "./portal"
 import { UploadModal } from "./upload-modal"
 import { ExtractedWorkspace } from "./extracted"
 import { MatchesPanel } from "./matches"
@@ -27,6 +28,7 @@ import "./documents.css"
 export default function Documents() {
   const { path, w, t } = useApp()
   const [, area, id, extra] = path.split("/")
+  if (!id && w.permissions?.includes("portal.submit")) return <SupplierPortal />
   const canRead = !!(w.permissions?.includes("document.read") || w.permissions?.includes("document.upload"))
   if (!canRead) return <Empty title={t("Access restricted", "Không có quyền truy cập")} />
   if (area === "documents" && !extra) {
@@ -301,6 +303,13 @@ function DocumentDetailView({ id }: { id: string }) {
     !!doc && ["QUEUED_FOR_MATCH", "NEEDS_REVIEW", "READY", "APPLIED"].includes(doc.status)
   const extractedQuery = useResource<DocumentExtracted>("documents/" + id + "/extracted", {}, hasExtraction)
   const matchesQuery = useResource<DocumentMatches>("documents/" + id + "/matches", {}, hasMatches)
+  const rowsReady = !!matchesQuery.data?.data.rows.length && !extractedQuery.isLoading
+  useEffect(() => {
+    if (!rowsReady || !window.location.hash.startsWith("#row-")) return
+    const target = document.getElementById(window.location.hash.slice(1))
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: "start" })
+  }, [id, rowsReady])
   const canUpload = !!w.permissions?.includes("document.upload")
   const canReview = !!(w.permissions?.includes("review.read") || w.permissions?.includes("review.decide"))
   const canApply = !!w.permissions?.includes("review.apply") && !!doc && doc.status === "READY"
@@ -598,6 +607,8 @@ function DocumentDetailView({ id }: { id: string }) {
                     const fd = new FormData(event.currentTarget)
                     const validFrom = String(fd.get("validFrom") ?? "").trim()
                     const validTo = String(fd.get("validTo") ?? "").trim()
+                    const shipping = String(fd.get("shippingVnd") ?? "").trim()
+                    const missingTax = String(fd.get("missingTaxBps") ?? "").trim()
                     const leadRaw = String(fd.get("leadDays") ?? "").trim()
                     const warehouseId = String(fd.get("warehouseId") ?? "").trim()
                     const needByDate = String(fd.get("needByDate") ?? "").trim()
@@ -612,6 +623,8 @@ function DocumentDetailView({ id }: { id: string }) {
                         validFrom: validFrom || null,
                         validTo: validTo || null,
                         leadDays: leadRaw ? Number(leadRaw) : null,
+                        ...(shipping !== "" && { shippingVnd: shipping }),
+                        ...(missingTax !== "" && { missingTaxBps: Number(missingTax) }),
                         warehouseId: warehouseId || null,
                         needByDate: needByDate || null,
                         poId: poId || null,
@@ -638,6 +651,20 @@ function DocumentDetailView({ id }: { id: string }) {
                         {t("Lead days (optional)", "Số ngày giao (tùy chọn)")}
                         <input type="number" name="leadDays" min={0} max={365} disabled={applying} />
                       </label>
+                      <label className="field">
+                        {t("Freight per selected row (VND)", "Phí vận chuyển mỗi dòng được chọn (VND)")}
+                        <input name="shippingVnd" inputMode="numeric" pattern="0|[1-9][0-9]{0,18}" disabled={applying} />
+                      </label>
+                      <label className="field">
+                        {t("Tax for rows missing a rate (bps)", "Thuế cho các dòng thiếu thuế suất (điểm cơ bản)")}
+                        <input name="missingTaxBps" type="number" min={0} max={10000} disabled={applying} />
+                      </label>
+                      <p className="small muted">
+                        {t(
+                          "500 bps = 5%. Enter 0 only if confirmed. Leave unknown terms blank. Orders with a budget require both freight and tax.",
+                          "500 điểm cơ bản = 5%. Chỉ nhập 0 khi đã xác nhận. Để trống nếu chưa rõ. Chọn nguồn theo hạn mức cần đủ phí vận chuyển và thuế.",
+                        )}
+                      </p>
                     </div>
                   )}
                   {doc.declaredType === "PURCHASE_LIST" && (

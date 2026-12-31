@@ -228,12 +228,11 @@ def test_at34_and_at01_catalog_index_rebuild_mismatch_preservation_and_qdrant_is
     logs.append("AT-34 exclusive cursor and full-catalog digest across pages PASS")
 
     # AT-34: Simulate interrupted rebuild & count-mismatch promotion -> preserves previous active generation
-    jwt_ai_idx = workload_jwt(env, "catalog.index", aud="pm-ai")
     _, _, rep_int = api_request(
         "POST",
         "/ai/v1/index/rebuild",
         base=AI_ORIGIN,
-        token=jwt_ai_idx,
+        token=workload_jwt(env, "catalog.index", aud="pm-ai"),
         body={
             "tenantId": TENANT_A,
             "jobId": str(uuid.uuid4()),
@@ -279,7 +278,7 @@ def test_at34_and_at01_catalog_index_rebuild_mismatch_preservation_and_qdrant_is
             "POST",
             "/ai/v1/index/rebuild",
             base=AI_ORIGIN,
-            token=jwt_ai_idx,
+            token=workload_jwt(env, "catalog.index", aud="pm-ai"),
             body={
                 "tenantId": TENANT_A,
                 "jobId": mm_job_id,

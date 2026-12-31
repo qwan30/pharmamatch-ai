@@ -96,6 +96,7 @@ class JobFailInput(TypedDict):
     errorMessage: str
     retryable: bool
     retryAfterSeconds: NotRequired[int | None]
+    observations: NotRequired[list[StageObservation]]
 
 
 class JobFailureRecorded(TypedDict):
@@ -258,6 +259,7 @@ class DocumentExtractionResultInput(TypedDict):
     promptInjectionFlags: list[str]
     issues: list[ExtractionIssue]
     retryable: bool
+    observations: NotRequired[list[StageObservation]]
 
 
 class DocumentExtractionRecorded(TypedDict):
@@ -395,6 +397,7 @@ class DocumentMatchResultInput(TypedDict):
     retrievalDegraded: bool
     modelVersion: str
     rows: list[RowMatchResult]
+    observations: NotRequired[list[StageObservation]]
 
 
 class DocumentMatchRecorded(TypedDict):
@@ -623,6 +626,13 @@ class DecisionPacket(TypedDict):
     truncated: bool
     inventoryRevision: NotRequired[str | None]
     scopeSnapshotHash: NotRequired[str | None]
+
+
+class StageObservation(TypedDict):
+    stage: str
+    status: str
+    durationMs: int
+    calls: int
 
 
 class Client:

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -22,8 +21,6 @@ import (
 	"pharmamatch/core/internal/platform/db"
 	q "pharmamatch/core/internal/platform/db/queries"
 )
-
-var vndStringPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,18})$`)
 
 type ReviewTaskView struct {
 	ID                    string   `json:"id"`
@@ -375,13 +372,10 @@ func correctReviewRow(ctx context.Context, tx *db.TenantTx, req command.Request,
 	if task.Status == "RESOLVED_MATCH" || task.Status == "RESOLVED_EXCLUDED" || task.Status == "SUPERSEDED" {
 		return command.Result{}, command.Problem("INVALID_STATE", 409)
 	}
-	if task.LeaseActive.Bool && task.ClaimedBy.Valid && uuidVal(task.ClaimedBy) != req.Actor {
+	if !task.LeaseActive.Bool || !task.ClaimedBy.Valid || uuidVal(task.ClaimedBy) != req.Actor || task.Version != req.Version {
 		return command.Result{}, &command.Failure{Code: "CLAIM_CONFLICT", Status: 409, Current: task.Version}
 	}
-	if task.Version != req.Version {
-		return command.Result{}, &command.Failure{Code: "CLAIM_CONFLICT", Status: 409, Current: task.Version}
-	}
-	curRow, err := tx.Queries().GetExtractedRowByID(ctx, task.RowID)
+	doc, curRow, run, err := lockReviewRow(ctx, tx, task)
 	if err != nil {
 		return command.Result{}, err
 	}
@@ -407,9 +401,9 @@ func correctReviewRow(ctx context.Context, tx *db.TenantTx, req command.Request,
 	if in.StrengthRaw != nil {
 		strengths = in.StrengthRaw
 	}
-	evidenceIDs := curRow.EvidenceIds
-	if len(in.EvidenceIDs) > 0 {
-		evidenceIDs = in.EvidenceIDs
+	evidenceIDs, err := correctionEvidence(run, curRow, in)
+	if err != nil {
+		return command.Result{}, err
 	}
 
 	qtyPacks := curRow.QtyPacks
@@ -428,16 +422,15 @@ func correctReviewRow(ctx context.Context, tx *db.TenantTx, req command.Request,
 	}
 	unitPrice := curRow.UnitPriceVnd
 	if in.UnitPriceVnd != nil {
-		s := strings.TrimSpace(*in.UnitPriceVnd)
-		if !vndStringPattern.MatchString(s) {
+		unitPrice, err = documents.ParseOptionalVnd(in.UnitPriceVnd)
+		if err != nil || !unitPrice.Valid {
 			return command.Result{}, command.Problem("INVALID", 422)
 		}
-		n, perr := strconv.ParseInt(s, 10, 64)
-		if perr != nil || n < 0 {
-			return command.Result{}, command.Problem("INVALID", 422)
-		}
-		unitPrice = pgtype.Int8{Int64: n, Valid: true}
 	}
+	if (in.UnitPriceVnd != nil || in.PriceBasis != nil) && priceBasis.String != "NET" {
+		return command.Result{}, command.Problem("INVALID", 422)
+	}
+	fields := documents.FinancialFields{Qty: qtyPacks, Price: unitPrice, Basis: priceBasis, Total: curRow.LineTotalVnd}
 
 	nextRevNo := curRow.CurrentRevisionNo + 1
 	insertedRev, err := tx.Queries().InsertRowRevision(ctx, q.InsertRowRevisionParams{
@@ -469,7 +462,7 @@ func correctReviewRow(ctx context.Context, tx *db.TenantTx, req command.Request,
 		ConfidenceBps:        10000,
 		EvidenceIds:          nonNilStrings(evidenceIDs),
 		Warnings:             nonNilStrings(curRow.Warnings),
-		Issues:               []string{},
+		Issues:               correctedIssues(doc.DeclaredType, curRow, run.issues, in, fields),
 		PromptInjectionFlags: nonNilStrings(curRow.PromptInjectionFlags),
 	})
 	if err != nil {
@@ -490,10 +483,6 @@ func correctReviewRow(ctx context.Context, tx *db.TenantTx, req command.Request,
 
 	var rematchJobID *string
 	if in.TriggerRematch {
-		doc, derr := tx.Queries().GetDocumentForUpdate(ctx, task.DocumentID)
-		if derr != nil {
-			return command.Result{}, derr
-		}
 		maxGen, gerr := tx.Queries().MaxJobGenerationForEntityStage(ctx, q.MaxJobGenerationForEntityStageParams{
 			EntityID: doc.ID,
 			Stage:    matching.StageMatchRows,
@@ -574,6 +563,10 @@ func decideReviewTask(ctx context.Context, tx *db.TenantTx, req command.Request,
 	if err != nil {
 		return command.Result{}, nil, command.Problem("INVALID", 422)
 	}
+	doc, curRow, run, err := lockReviewRow(ctx, tx, task)
+	if err != nil {
+		return command.Result{}, nil, err
+	}
 
 	var nextTaskStatus string
 	var selectedSkuID, selectedSkuRevID *string
@@ -586,13 +579,9 @@ func decideReviewTask(ctx context.Context, tx *db.TenantTx, req command.Request,
 		if in.SkuID == nil || uuid.Validate(*in.SkuID) != nil {
 			return command.Result{}, nil, command.Problem("INVALID", 422)
 		}
-		curRow, rerr := tx.Queries().GetExtractedRowByID(ctx, task.RowID)
-		if rerr != nil {
-			return command.Result{}, nil, rerr
-		}
-		doc, err := tx.Queries().GetDocument(ctx, curRow.DocumentID)
-		if err != nil {
-			return command.Result{}, nil, err
+		fields := documents.FinancialFields{Qty: curRow.QtyPacks, Price: curRow.UnitPriceVnd, Basis: curRow.PriceBasis, Total: curRow.LineTotalVnd}
+		if !run.anchors.Supports(curRow.SourceRowKey, curRow.EvidenceIds) || len(fields.Issues(doc.DeclaredType, curRow.Ordinal)) != 0 {
+			return command.Result{}, nil, command.Problem("HARD_GATE_CONFLICT", 422)
 		}
 		gateSum, skuRow, gerr := matching.VerifyRowAgainstSKUFromSQL(ctx, tx, matching.SQLRowIdentity{
 			SupplierID:           doc.SupplierID.String(),
@@ -702,10 +691,6 @@ func decideReviewTask(ctx context.Context, tx *db.TenantTx, req command.Request,
 		return command.Result{}, nil, err
 	}
 
-	doc, err := tx.Queries().GetDocumentForUpdate(ctx, task.DocumentID)
-	if err != nil {
-		return command.Result{}, nil, err
-	}
 	docStatus := doc.Status
 	unresolved, err := tx.Queries().CountUnresolvedReviewTasksForDocument(ctx, doc.ID)
 	if err != nil {

@@ -8,6 +8,8 @@ import { AxeBuilder } from "@axe-core/playwright"
 import { chromium, expect } from "@playwright/test"
 import { VisualError, type Step } from "./journey.ts"
 
+import { verifyAiTrace } from "./ai-trace.ts"
+
 const site = "http://127.0.0.1:3180"
 const exportPath = "/api/master/exports"
 const desktop = { width: 1920, height: 1080 }
@@ -354,6 +356,8 @@ export async function copilotJourney(out: string, locale: "vi" | "en", headed: b
         save("comparison", registration)
       })
     }
+    await step("Trace AI processing by document, request and job ID", () => verifyAiTrace(page, out, site, desktop, scan))
+
     await step("Verify forced RLS and successful export attachment invariants", async () => {
       save("db-invariants", checkIsolation())
       assert.deepEqual(errors, [])

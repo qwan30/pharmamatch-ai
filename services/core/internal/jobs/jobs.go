@@ -152,12 +152,13 @@ type CompletionView struct {
 }
 
 type FailInput struct {
-	WorkerID          string `json:"workerId"`
-	FenceToken        int64  `json:"fenceToken"`
-	ErrorCode         string `json:"errorCode"`
-	ErrorMessage      string `json:"errorMessage"`
-	Retryable         bool   `json:"retryable"`
-	RetryAfterSeconds *int32 `json:"retryAfterSeconds"`
+	Observations      []StageObservation `json:"observations"`
+	WorkerID          string             `json:"workerId"`
+	FenceToken        int64              `json:"fenceToken"`
+	ErrorCode         string             `json:"errorCode"`
+	ErrorMessage      string             `json:"errorMessage"`
+	Retryable         bool               `json:"retryable"`
+	RetryAfterSeconds *int32             `json:"retryAfterSeconds"`
 }
 
 type FailureRecordedView struct {
@@ -287,6 +288,9 @@ func retryJob(ctx context.Context, tx *db.TenantTx, req command.Request) (comman
 	if cur.State != StateDeadLetter {
 		return command.Result{}, command.Problem("INVALID_STATE", 409)
 	}
+	if err := prepareRetry(ctx, tx, cur); err != nil {
+		return command.Result{}, err
+	}
 	updated, err := tx.Queries().RetryJobRow(ctx, q.RetryJobRowParams{ID: req.ID, Version: req.Version})
 	if err != nil {
 		return command.Result{}, err
@@ -401,13 +405,7 @@ func Claim(ctx context.Context, tx *db.TenantTx, jobID string, in ClaimInput) (C
 	if err != nil {
 		return ClaimResult{}, 0, command.Problem("UNAVAILABLE", 503)
 	}
-	if _, err := tx.Queries().InsertJobAttempt(ctx, q.InsertJobAttemptParams{
-		TenantID:   tx.ID(),
-		JobID:      claimed.ID,
-		AttemptNo:  claimed.AttemptCount,
-		FenceToken: claimed.FenceToken,
-		WorkerID:   in.WorkerID,
-	}); err != nil {
+	if _, err := tx.Queries().InsertJobAttempt(ctx, claimed.ID); err != nil {
 		return ClaimResult{}, 0, command.Problem("UNAVAILABLE", 503)
 	}
 	if claimed.Stage == StageDocumentExtract {
@@ -581,6 +579,10 @@ func Fail(ctx context.Context, tx *db.TenantTx, jobID string, in FailInput, requ
 	if fail := ValidateActiveLease(cur.State, textVal(cur.LeaseOwner), in.WorkerID, cur.FenceToken, in.FenceToken, cur.LeaseValid); fail != nil {
 		return FailureRecordedView{}, 0, nil, fail
 	}
+	metrics, bad := ObservationMetrics(cur.Stage, in.Observations)
+	if bad != nil {
+		return FailureRecordedView{}, 0, nil, bad
+	}
 	nextState := StateDeadLetter
 	attemptOutcome := "PERMANENT_FAILURE"
 	dueTime := cur.DbNow.Time.UTC()
@@ -609,6 +611,7 @@ func Fail(ctx context.Context, tx *db.TenantTx, jobID string, in FailInput, requ
 	}
 	if err := tx.Queries().FinishJobAttempt(ctx, q.FinishJobAttemptParams{
 		Outcome:      attemptOutcome,
+		Metrics:      metrics,
 		ErrorCode:    pgtype.Text{String: in.ErrorCode, Valid: true},
 		ErrorMessage: pgtype.Text{String: in.ErrorMessage, Valid: true},
 		JobID:        jobID,
@@ -776,30 +779,30 @@ func ReconcileTenant(ctx context.Context, tx *db.TenantTx, graceSeconds, cooldow
 }
 
 func ViewFromInsertRow(r q.InsertJobRow) JobView {
-	return buildJobView(r.ID, r.Version, r.EntityType, r.EntityID, r.RunID, r.Stage, r.ChunkID, r.Queue, r.State, r.Generation, r.FenceToken, r.AttemptCount, r.MaxAttempts, r.LeaseOwner, r.LeaseUntil, r.DueAt, r.LastDispatchedAt, r.InputHash, r.LastErrorCode, r.LastErrorMessage, r.TraceID, r.RequestedBy, r.CreatedAt, r.UpdatedAt)
+	return buildJobView(r.ID, r.Version, r.EntityType, r.EntityID, r.RunID, r.Stage, r.ChunkID, r.Queue, r.State, r.Generation, r.FenceToken, r.AttemptCount, r.MaxAttempts, r.LeaseUntil, r.DueAt, r.LastDispatchedAt, r.InputHash, r.LastErrorCode, r.TraceID, r.RequestedBy, r.CreatedAt, r.UpdatedAt)
 }
 
 func ViewFromEntityRow(r q.ListEntityJobsRow) JobView {
-	return buildJobView(r.ID, r.Version, r.EntityType, r.EntityID, r.RunID, r.Stage, r.ChunkID, r.Queue, r.State, r.Generation, r.FenceToken, r.AttemptCount, r.MaxAttempts, r.LeaseOwner, r.LeaseUntil, r.DueAt, r.LastDispatchedAt, r.InputHash, r.LastErrorCode, r.LastErrorMessage, r.TraceID, r.RequestedBy, r.CreatedAt, r.UpdatedAt)
+	return buildJobView(r.ID, r.Version, r.EntityType, r.EntityID, r.RunID, r.Stage, r.ChunkID, r.Queue, r.State, r.Generation, r.FenceToken, r.AttemptCount, r.MaxAttempts, r.LeaseUntil, r.DueAt, r.LastDispatchedAt, r.InputHash, r.LastErrorCode, r.TraceID, r.RequestedBy, r.CreatedAt, r.UpdatedAt)
 }
 
 func viewFromListRow(r q.ListJobsRow) JobView {
-	return buildJobView(r.ID, r.Version, r.EntityType, r.EntityID, r.RunID, r.Stage, r.ChunkID, r.Queue, r.State, r.Generation, r.FenceToken, r.AttemptCount, r.MaxAttempts, r.LeaseOwner, r.LeaseUntil, r.DueAt, r.LastDispatchedAt, r.InputHash, r.LastErrorCode, r.LastErrorMessage, r.TraceID, r.RequestedBy, r.CreatedAt, r.UpdatedAt)
+	return buildJobView(r.ID, r.Version, r.EntityType, r.EntityID, r.RunID, r.Stage, r.ChunkID, r.Queue, r.State, r.Generation, r.FenceToken, r.AttemptCount, r.MaxAttempts, r.LeaseUntil, r.DueAt, r.LastDispatchedAt, r.InputHash, r.LastErrorCode, r.TraceID, r.RequestedBy, r.CreatedAt, r.UpdatedAt)
 }
 
 func viewFromGetRow(r q.GetJobRow) JobView {
-	return buildJobView(r.ID, r.Version, r.EntityType, r.EntityID, r.RunID, r.Stage, r.ChunkID, r.Queue, r.State, r.Generation, r.FenceToken, r.AttemptCount, r.MaxAttempts, r.LeaseOwner, r.LeaseUntil, r.DueAt, r.LastDispatchedAt, r.InputHash, r.LastErrorCode, r.LastErrorMessage, r.TraceID, r.RequestedBy, r.CreatedAt, r.UpdatedAt)
+	return buildJobView(r.ID, r.Version, r.EntityType, r.EntityID, r.RunID, r.Stage, r.ChunkID, r.Queue, r.State, r.Generation, r.FenceToken, r.AttemptCount, r.MaxAttempts, r.LeaseUntil, r.DueAt, r.LastDispatchedAt, r.InputHash, r.LastErrorCode, r.TraceID, r.RequestedBy, r.CreatedAt, r.UpdatedAt)
 }
 
 func viewFromRetryRow(r q.RetryJobRowRow) JobView {
-	return buildJobView(r.ID, r.Version, r.EntityType, r.EntityID, r.RunID, r.Stage, r.ChunkID, r.Queue, r.State, r.Generation, r.FenceToken, r.AttemptCount, r.MaxAttempts, r.LeaseOwner, r.LeaseUntil, r.DueAt, r.LastDispatchedAt, r.InputHash, r.LastErrorCode, r.LastErrorMessage, r.TraceID, r.RequestedBy, r.CreatedAt, r.UpdatedAt)
+	return buildJobView(r.ID, r.Version, r.EntityType, r.EntityID, r.RunID, r.Stage, r.ChunkID, r.Queue, r.State, r.Generation, r.FenceToken, r.AttemptCount, r.MaxAttempts, r.LeaseUntil, r.DueAt, r.LastDispatchedAt, r.InputHash, r.LastErrorCode, r.TraceID, r.RequestedBy, r.CreatedAt, r.UpdatedAt)
 }
 
 func viewFromCancelRow(r q.CancelJobRowRow) JobView {
-	return buildJobView(r.ID, r.Version, r.EntityType, r.EntityID, r.RunID, r.Stage, r.ChunkID, r.Queue, r.State, r.Generation, r.FenceToken, r.AttemptCount, r.MaxAttempts, r.LeaseOwner, r.LeaseUntil, r.DueAt, r.LastDispatchedAt, r.InputHash, r.LastErrorCode, r.LastErrorMessage, r.TraceID, r.RequestedBy, r.CreatedAt, r.UpdatedAt)
+	return buildJobView(r.ID, r.Version, r.EntityType, r.EntityID, r.RunID, r.Stage, r.ChunkID, r.Queue, r.State, r.Generation, r.FenceToken, r.AttemptCount, r.MaxAttempts, r.LeaseUntil, r.DueAt, r.LastDispatchedAt, r.InputHash, r.LastErrorCode, r.TraceID, r.RequestedBy, r.CreatedAt, r.UpdatedAt)
 }
 
-func buildJobView(id string, version int64, entityType, entityID, runID, stage, chunkID, queue, state string, generation int32, fenceToken int64, attemptCount, maxAttempts int32, leaseOwner pgtype.Text, leaseUntil, dueAt, lastDispatched pgtype.Timestamptz, inputHash string, lastErrCode, lastErrMsg pgtype.Text, traceID, requestedBy string, createdAt, updatedAt pgtype.Timestamptz) JobView {
+func buildJobView(id string, version int64, entityType, entityID, runID, stage, chunkID, queue, state string, generation int32, fenceToken int64, attemptCount, maxAttempts int32, leaseUntil, dueAt, lastDispatched pgtype.Timestamptz, inputHash string, lastErrCode pgtype.Text, traceID, requestedBy string, createdAt, updatedAt pgtype.Timestamptz) JobView {
 	return JobView{
 		ID:               id,
 		Version:          version,
@@ -814,13 +817,13 @@ func buildJobView(id string, version int64, entityType, entityID, runID, stage, 
 		FenceToken:       fenceToken,
 		AttemptCount:     attemptCount,
 		MaxAttempts:      maxAttempts,
-		LeaseOwner:       textPtr(leaseOwner),
+		LeaseOwner:       nil,
 		LeaseUntil:       tsPtr(leaseUntil),
 		DueAt:            dueAt.Time.UTC().Format(time.RFC3339),
 		LastDispatchedAt: tsPtr(lastDispatched),
 		InputHash:        inputHash,
-		LastErrorCode:    textPtr(lastErrCode),
-		LastErrorMessage: textPtr(lastErrMsg),
+		LastErrorCode:    publicError(lastErrCode),
+		LastErrorMessage: nil,
 		TraceID:          traceID,
 		RequestedBy:      requestedBy,
 		CreatedAt:        createdAt.Time.UTC().Format(time.RFC3339),
@@ -836,10 +839,10 @@ func attemptsView(rows []q.ListJobAttemptsRow) []AttemptView {
 			JobID:        r.JobID,
 			AttemptNo:    r.AttemptNo,
 			FenceToken:   r.FenceToken,
-			WorkerID:     r.WorkerID,
+			WorkerID:     "worker",
 			Outcome:      r.Outcome,
-			ErrorCode:    textPtr(r.ErrorCode),
-			ErrorMessage: textPtr(r.ErrorMessage),
+			ErrorCode:    publicError(r.ErrorCode),
+			ErrorMessage: nil,
 			StartedAt:    r.StartedAt.Time.UTC().Format(time.RFC3339),
 			FinishedAt:   tsPtr(r.FinishedAt),
 		})
@@ -852,14 +855,6 @@ func textVal(t pgtype.Text) string {
 		return ""
 	}
 	return t.String
-}
-
-func textPtr(t pgtype.Text) *string {
-	if !t.Valid {
-		return nil
-	}
-	v := t.String
-	return &v
 }
 
 func tsPtr(t pgtype.Timestamptz) *string {

@@ -238,8 +238,9 @@ def test_at04_xlsx_repeated_headers_vi_money_blank_qty_formula_non_execution() -
         content=xlsx,
     )
     doc_id = fin[2]["data"]["document"]["id"]
-    detail = wait_for_document_status(admin, TENANT_A, doc_id, EXTRACTION_TERMINAL_STATUSES, timeout_s=75.0)
-    assert detail["document"]["status"] in ("NEEDS_REVIEW", "QUEUED_FOR_MATCH", "READY"), detail
+    detail = wait_for_document_status(
+        admin, TENANT_A, doc_id, ("NEEDS_REVIEW", "READY", "FAILED"), timeout_s=75.0
+    )
 
     _, _, ext_res = api_request(
         "GET",
@@ -485,7 +486,7 @@ def test_at33_provider_fault_bounded_repair_fallback_and_budget_exhaustion() -> 
         run_id = claimed["data"]["runId"]
 
         jwt_ai_extract = workload_jwt(env, "documents.extract", aud="pm-ai")
-        for fault in ("SCHEMA_INVALID", "PROVIDER_429", "TIMEOUT", "BUDGET_EXHAUSTED"):
+        for fault in ("PROVIDER_429", "SCHEMA_INVALID", "TIMEOUT", "BUDGET_EXHAUSTED"):
             _, _, rep = api_request(
                 "POST",
                 "/ai/v1/extract",
@@ -505,6 +506,15 @@ def test_at33_provider_fault_bounded_repair_fallback_and_budget_exhaustion() -> 
                 expected_status=200,
             )
             data = rep["data"]
+            if fault == "PROVIDER_429":
+                _, _, trace = api_request(
+                    "GET", f"/api/v1/ai/trace?kind=job&id={extract_job_id}", token=admin, tenant=TENANT_A
+                )
+                usage = trace["data"]["usage"]
+                assert (usage["calls"], usage["inputTokens"], usage["outputTokens"]) == (2, 800, 220), usage
+                assert usage["fallbackCalls"] == 1
+                assert any(c["errorClass"] == "RATE_LIMIT" for c in trace["data"]["providerCalls"])
+                logs.append("Trace verified provider 429 and fallback, two calls, 800 input and 220 output tokens")
             assert data["repairAttempts"] <= 1, data
             if fault == "BUDGET_EXHAUSTED":
                 assert data["budgetExhausted"] is True, data

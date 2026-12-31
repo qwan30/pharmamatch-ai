@@ -5,7 +5,8 @@ import io
 import re
 import zipfile
 from collections.abc import Sequence
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 from xml.etree import ElementTree
 
 from openpyxl import load_workbook  # type: ignore[import-untyped]
@@ -18,6 +19,7 @@ from pharmamatch.contracts.document_ir import (
     ExtractionIssueData,
 )
 from pharmamatch.parsers.money_and_fields import (
+    MAX_VND,
     classify_document_type,
     detect_prompt_injections,
     extract_pharma_attributes,
@@ -54,7 +56,15 @@ HEADER_SYNONYMS: dict[str, tuple[str, ...]] = {
     "pack": ("quy cách", "quy cach", "pack", "đóng gói", "unit", "đơn vị"),
     "qty": ("số lượng", "so luong", "qty", "qty packs", "quantity", "sl"),
     "price": ("đơn giá", "don gia", "unit price", "price", "giá"),
-    "total": ("thành tiền", "thanh tien", "line total", "total", "tổng"),
+    "total": (
+        "thành tiền",
+        "thanh tien",
+        "line total",
+        "line amount",
+        "total amount",
+        "total",
+        "tổng",
+    ),
     "manufacturer": ("nhà sản xuất", "nsx", "manufacturer", "hãng"),
     "lot": ("lô", "số lô", "lot", "lot number", "batch"),
     "expiry": ("hsd", "hạn dùng", "expiry", "expiry date", "exp"),
@@ -79,19 +89,192 @@ def _col_letter(index_zero_based: int) -> str:
     return out
 
 
-def detect_header_map(cells: Sequence[object]) -> dict[str, int]:
+BASIS_RE = re.compile(
+    r"\b(?:tax|vat|gst|thuế|thue|gtgt|discount|chiết khấu|chiet khau|giảm giá|giam gia|ck|gross|price basis)\b",
+    re.IGNORECASE,
+)
+SUMMARY_RE = re.compile(
+    r"^(?:(?:(?:grand|invoice|net|gross|tax|sub)\s*)?total(?:\s+(?:amount|due|vnd))?|"
+    r"tổng(?:\s+(?:tiền|cộng|giá trị))?|tong(?:\s+(?:tien|cong|gia tri))?|cộng tiền hàng|"
+    r"vat|tax|discount|thuế(?: gtgt)?|chiết khấu)(?:\s*[:=]|\s+[0-9]|$)",
+    re.IGNORECASE,
+)
+SUMMARY_LIKE_PRODUCT_RE = re.compile(
+    r"(?:total|tổng|tong)\s+([0-9][a-z0-9-]*)", re.IGNORECASE
+)
+
+
+def classify_summary_row(
+    cells: Sequence[object], layout: TableHeader | None
+) -> Literal["DETAIL", "SUMMARY", "AMBIGUOUS"]:
+    first = next(
+        (str(c).strip() for c in cells if c is not None and str(c).strip()), ""
+    )
+    label = re.sub(
+        r"\s*\(\s*(?:vn[dđ]|đ|₫|usd|eur)\s*\)", "", first, flags=re.IGNORECASE
+    )
+    if not SUMMARY_RE.match(label):
+        return "DETAIL"
+    numbered = SUMMARY_LIKE_PRODUCT_RE.fullmatch(first)
+    if layout is None or numbered is None:
+        return "SUMMARY"
+
+    def cell(field: str) -> object:
+        column = layout.columns.get(field)
+        return cells[column] if column is not None and column < len(cells) else None
+
+    if str(cell("name")).strip() != first:
+        return "SUMMARY"
+    price, _ = parse_vnd_money(cell("price"))
+    if price is None:
+        return "SUMMARY"
+    sku = cell("sku")
+    sku_key = re.sub(r"[\W_]+", "", str(sku).casefold())
+    if sku_key not in {"", "na", "none", "null"}:
+        return "DETAIL"
+    qty, _ = parse_positive_qty(cell("qty"))
+    if qty is None:
+        return "SUMMARY"
+    label_amount, _ = parse_vnd_money(numbered[1])
+    if label_amount in {price, str(qty * int(price))}:
+        return "SUMMARY"
+    return "AMBIGUOUS"
+
+
+def summary_issue(evidence_id: str) -> ExtractionIssueData:
+    return ExtractionIssueData(
+        code="UNSUPPORTED_TOTAL",
+        severity="BLOCKING",
+        scope="document",
+        message=f"Summary amount requires source review ({evidence_id})",
+    )
+
+
+@dataclass(frozen=True)
+class TableHeader:
+    columns: dict[str, int]
+    width: int
+    duplicates: frozenset[str] = frozenset()
+    uncertain_basis: bool = False
+    foreign_currency: bool = False
+
+
+def table_header(cells: Sequence[object]) -> TableHeader | None:
     mapping: dict[str, int] = {}
+    duplicates: set[str] = set()
+    width = 0
+    uncertain_basis = False
+    foreign_currency = False
     for idx, val in enumerate(cells):
+        if val is None or not str(val).strip():
+            continue
+        width = idx + 1
         if not isinstance(val, str):
             continue
         text = (normalize_text(val.replace("_", " ")) or "").lower().rstrip(":")
         key = re.sub(r"\s*\(?(?:vn[dđ]|đ|₫)\)?$", "", text)
+        if re.search(r"\b(?:usd|eur|gbp|jpy|cny)\b|[$€£¥]", text):
+            foreign_currency = True
+            key = re.sub(r"\s*\(?(?:usd|eur|gbp|jpy|cny|[$€£¥])\)?$", "", key)
+        uncertain_basis |= bool(BASIS_RE.search(key))
         field = HEADER_FIELDS.get(key)
         if field:
+            if field in mapping and field in {"price", "qty", "total"}:
+                duplicates.add(field)
             mapping.setdefault(field, idx)
     if len(mapping) < 2 or not ("name" in mapping or "sku" in mapping):
-        return {}
-    return mapping
+        return None
+    return TableHeader(
+        mapping, width, frozenset(duplicates), uncertain_basis, foreign_currency
+    )
+
+
+def detect_header_map(cells: Sequence[object]) -> dict[str, int]:
+    header = table_header(cells)
+    return header.columns if header else {}
+
+
+@dataclass(frozen=True)
+class RowAmounts:
+    qty: int | None
+    price: str | None
+    total: str | None
+    price_basis: str | None
+    issues: list[ExtractionIssueData]
+
+
+def parse_row_amounts(
+    header: TableHeader,
+    cells: Sequence[object],
+    ordinal: int,
+    doc_type: str,
+    *,
+    formulas: frozenset[int] = frozenset(),
+) -> RowAmounts:
+    issues: list[ExtractionIssueData] = []
+
+    def block(code: str, field: str = "") -> None:
+        scope = f"row:{ordinal}" + (f":{field}" if field else "")
+        issues.append(
+            ExtractionIssueData(
+                code=code,
+                severity="BLOCKING",
+                scope=scope,
+                message=f"Row {ordinal} {field} issue: {code}",
+            )
+        )
+
+    if any(c is not None and str(c).strip() for c in cells[header.width :]) or any(
+        col >= header.width for col in formulas
+    ):
+        block("COLUMN_COUNT_MISMATCH")
+        return RowAmounts(None, None, None, None, issues)
+
+    def cell(field: str) -> object:
+        idx = header.columns.get(field)
+        if idx is None or idx >= len(cells) or field in header.duplicates:
+            return None
+        return "=" if idx in formulas and cells[idx] is None else cells[idx]
+
+    if header.foreign_currency:
+        block("UNSUPPORTED_CURRENCY")
+        return RowAmounts(None, None, None, None, issues)
+    if header.duplicates:
+        block("AMBIGUOUS_COLUMNS")
+    qty, qty_error = parse_positive_qty(cell("qty"))
+    price, price_error = parse_vnd_money(cell("price"))
+    total, total_error = parse_vnd_money(cell("total"))
+    if (
+        "qty" not in header.duplicates
+        and qty_error
+        and (
+            qty_error != "MISSING_REQUIRED_FIELD"
+            or doc_type != "SUPPLIER_QUOTE"
+            or total is not None
+            or ("qty" in header.columns and price_error is not None)
+        )
+    ):
+        block(qty_error, "qtyPacks")
+    if price == "0" and doc_type in {"SUPPLIER_QUOTE", "SUPPLIER_INVOICE"}:
+        block("ZERO_PRICE_UNVERIFIED", "unitPriceVnd")
+    if price_error:
+        block(price_error, "unitPriceVnd")
+    elif (
+        price is None
+        and "price" not in header.duplicates
+        and (doc_type in {"SUPPLIER_QUOTE", "SUPPLIER_INVOICE"} or total is not None)
+    ):
+        block("MISSING_REQUIRED_FIELD", "unitPriceVnd")
+    if total_error:
+        block(total_error, "lineTotalVnd")
+    if header.uncertain_basis:
+        block("UNKNOWN_PRICE_BASIS", "priceBasis")
+    elif qty is not None and price is not None:
+        product = qty * int(price)
+        if product > MAX_VND or (total is not None and int(total) != product):
+            block("LINE_TOTAL_MISMATCH", "lineTotalVnd")
+    basis = "NET" if price is not None and not header.uncertain_basis else None
+    return RowAmounts(qty, price, total, basis, issues)
 
 
 def _column_index(letters: str) -> int:
@@ -167,9 +350,12 @@ def _parse_tabular_rows(
                 preview_path=None,
             )
         )
-        col_map: dict[str, int] = {}
+        layout: TableHeader | None = None
+        doc_type = classify_document_type(" ".join(preamble_lines), filename)
         sheet_formulas = formula_cells.get(sheet_idx, set())
-        formula_rows = {r for r, _ in sheet_formulas}
+        formula_rows: dict[int, set[int]] = {}
+        for row_index, col_index in sheet_formulas:
+            formula_rows.setdefault(row_index, set()).add(col_index)
         sheet_merges = merged_cells.get(sheet_idx, {})
 
         for row_num, raw_cells in enumerate(grid, start=1):
@@ -192,9 +378,13 @@ def _parse_tabular_rows(
                 if flag not in doc_injections:
                     doc_injections.append(flag)
 
-            if mapping := detect_header_map(raw_cells):
-                col_map = mapping
+            if mapping := table_header(raw_cells):
+                layout = mapping
+                doc_type = classify_document_type(" ".join(preamble_lines), filename)
                 continue
+            col_map = layout.columns if layout else {}
+            summary_kind = classify_summary_row(raw_cells, layout)
+            summary = summary_kind == "SUMMARY"
 
             footer = None
             if (
@@ -208,7 +398,7 @@ def _parse_tabular_rows(
                     col_map.get(k) for k in ("name", "sku", "qty", "price", "total")
                 }:
                     footer = sheet_merges.get((row_num, idx))
-            if not col_map or footer:
+            if not layout or footer or summary:
                 ev_id = f"ev-sheet-{sheet_idx}-h{row_num}"
                 last_col = _col_letter(max(len(raw_cells) - 1, 0))
                 anchors.append(
@@ -226,6 +416,10 @@ def _parse_tabular_rows(
                         artifact_sha256=artifact_sha256,
                     )
                 )
+                if summary:
+                    issues.append(summary_issue(ev_id))
+                    header_evidence_ids.append(ev_id)
+                    continue
                 if footer:
                     continue
                 preamble_lines.append(joined_text)
@@ -272,17 +466,19 @@ def _parse_tabular_rows(
                     return None
                 return cells[idx]
 
-            def _is_formula_col(
-                field_name: str,
-                rnum: int = row_num,
-                cmap: dict[str, int] = col_map,
-                fset: set[tuple[int, int]] = sheet_formulas,
-            ) -> bool:
-                idx = cmap.get(field_name)
-                return idx is not None and (rnum, idx) in fset
-
-            row_issues: list[str] = []
+            formula_columns = frozenset(formula_rows.get(row_num, set()))
+            amounts = parse_row_amounts(
+                layout, raw_cells, ordinal, doc_type, formulas=formula_columns
+            )
+            issues.extend(amounts.issues)
+            row_issues = list(dict.fromkeys(issue.code for issue in amounts.issues))
+            if summary_kind == "AMBIGUOUS":
+                issue = summary_issue(ev_id)
+                issues.append(issue)
+                row_issues.append(issue.code)
             row_warnings: list[str] = []
+            if col_map.get("price") in formula_columns and amounts.price is not None:
+                row_warnings.append("FORMULA_CACHED_VALUE_USED")
 
             sku_val = (
                 normalize_text(str(_cell("sku"))) if _cell("sku") is not None else None
@@ -302,56 +498,6 @@ def _parse_tabular_rows(
                 if _cell("manufacturer") is not None
                 else None
             )
-
-            raw_qty = _cell("qty")
-            if _is_formula_col("qty") and raw_qty is None:
-                qty_val, qty_err = None, "UNSUPPORTED_FORMULA"
-            else:
-                qty_val, qty_err = parse_positive_qty(raw_qty)
-            if qty_err:
-                row_issues.append(qty_err)
-                issues.append(
-                    ExtractionIssueData(
-                        code=qty_err,
-                        severity="BLOCKING",
-                        scope=f"row:{ordinal}:qtyPacks",
-                        message=f"Row {ordinal} quantity issue: {qty_err}",
-                    )
-                )
-
-            raw_price = _cell("price")
-            if _is_formula_col("price") and raw_price is None:
-                price_val, price_err = None, "UNSUPPORTED_FORMULA"
-            else:
-                price_val, price_err = parse_vnd_money(raw_price)
-            if _is_formula_col("price") and price_val is not None:
-                row_warnings.append("FORMULA_CACHED_VALUE_USED")
-            if price_err:
-                row_issues.append(price_err)
-                issues.append(
-                    ExtractionIssueData(
-                        code=price_err,
-                        severity="BLOCKING",
-                        scope=f"row:{ordinal}:unitPriceVnd",
-                        message=f"Row {ordinal} price issue: {price_err}",
-                    )
-                )
-
-            raw_total = _cell("total")
-            if _is_formula_col("total") and raw_total is None:
-                total_val, total_err = None, "UNSUPPORTED_FORMULA"
-            else:
-                total_val, total_err = parse_vnd_money(raw_total)
-            if total_err:
-                row_issues.append(total_err)
-                issues.append(
-                    ExtractionIssueData(
-                        code=total_err,
-                        severity="BLOCKING",
-                        scope=f"row:{ordinal}:lineTotalVnd",
-                        message=f"Row {ordinal} total issue: {total_err}",
-                    )
-                )
 
             if inj:
                 row_issues.append("PROMPT_INJECTION_DETECTED")
@@ -388,12 +534,12 @@ def _parse_tabular_rows(
                     expiry_date=normalize_text(str(_cell("expiry")))
                     if _cell("expiry") is not None
                     else None,
-                    qty_packs=qty_val,
-                    order_unit="PACK" if qty_val is not None else None,
-                    unit_price_vnd=price_val,
-                    price_basis="NET" if price_val is not None else None,
+                    qty_packs=amounts.qty,
+                    order_unit="PACK" if amounts.qty is not None else None,
+                    unit_price_vnd=amounts.price,
+                    price_basis=amounts.price_basis,
                     tax_bps=None,
-                    line_total_vnd=total_val,
+                    line_total_vnd=amounts.total,
                     notes=None,
                     provenance="DETERMINISTIC",
                     confidence_bps=row_conf,

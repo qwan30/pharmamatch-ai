@@ -252,6 +252,7 @@ func loadPurchaseRequestDetail(ctx context.Context, tx *db.TenantTx, prID string
 	plans := make([]SourcingPlanSummaryView, 0, len(planRows))
 	for _, p := range planRows {
 		plans = append(plans, SourcingPlanSummaryView{
+			BudgetVnd: p.BudgetVnd, RecommendationHash: p.RecommendationHash,
 			ID:              p.ID,
 			RequestID:       p.RequestID,
 			Strategy:        p.Strategy,

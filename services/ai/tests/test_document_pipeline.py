@@ -91,7 +91,7 @@ def _build_at04_xlsx() -> bytes:
     return buf.getvalue()
 
 
-def _pdf_with_pages(page_texts: list[str]) -> bytes:
+def pdf_with_pages(page_texts: list[str]) -> bytes:
     objects: list[bytes] = []
     objects.append(b"<< /Type /Catalog /Pages 2 0 R >>")
     page_obj_ids: list[int] = []
@@ -368,10 +368,18 @@ class StubCoreForExtract:
         error_message: str,
         retryable: bool,
         retry_after_seconds: int | None,
+        observations: list[dict[str, object]] | None = None,
         request_id: str,
         traceparent: str,
     ) -> dict[str, Any]:
-        self.failures.append({"job_id": job_id, "error_code": error_code})
+        self.failures.append(
+            {
+                "job_id": job_id,
+                "error_code": error_code,
+                "error_message": error_message,
+                "observations": observations,
+            }
+        )
         return {"jobId": job_id, "state": "RETRY_WAIT"}
 
     def get_catalog_index_snapshot(
@@ -439,7 +447,7 @@ def test_at04_xlsx_repeated_headers_vi_money_blank_qty_and_formula_non_execution
 
 
 def test_at05_pdf_mixed_routing_and_rotated_photo_orientation() -> None:
-    mixed_pdf = _pdf_with_pages(
+    mixed_pdf = pdf_with_pages(
         [
             (
                 "SUPPLIER QUOTE\nSupplier: Synthetic Pharma Co\n"
@@ -585,7 +593,7 @@ def test_extract_worker_uploads_artifacts_commits_and_aborts_on_stale_fence() ->
         "extract",
         "pharmamatch.extract.document",
     )
-    pdf_bytes = _pdf_with_pages(
+    pdf_bytes = pdf_with_pages(
         [
             "SUPPLIER QUOTE\nSupplier: Synthetic Co\nSYN-PM-0101 | Paracetamol 500mg | Box 100 | 10 | 95.000đ"
         ]

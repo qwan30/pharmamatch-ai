@@ -40,6 +40,8 @@ USERS = {
     "manager": "10000000-0000-4000-8000-000000000002",
     "admin": "10000000-0000-4000-8000-000000000003",
     "south": "10000000-0000-4000-8000-000000000004",
+    "portal1": "10000000-0000-4000-8000-000000000006",
+    "portal2": "10000000-0000-4000-8000-000000000007",
     "invite": "10000000-0000-4000-8000-000000000005",
 }
 
@@ -193,6 +195,7 @@ def api_request(
     idempotency_key: str | None | bool = None,
     expected_status: int | tuple[int, ...] | None = 200,
     trace_id: str | None = None,
+    request_id: str | None = None,
     timeout: float = 20.0,
     last_event_id: str | None = None,
 ) -> tuple[int, dict[str, str], Any]:
@@ -232,7 +235,7 @@ def api_request(
     resp_headers: dict[str, str] = {}
     parsed: Any = None
     for attempt in range(7):
-        req_id = str(uuid.uuid4())
+        req_id = request_id or str(uuid.uuid4())
         headers["X-Request-Id"] = req_id
         req = urllib.request.Request(url, method=method.upper(), headers=headers, data=raw_body)
         try:

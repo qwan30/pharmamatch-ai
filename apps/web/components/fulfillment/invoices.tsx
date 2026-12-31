@@ -14,6 +14,7 @@ import { useApp } from "@/lib/app"
 import { formatVnd } from "@/lib/design/money"
 import { Badge, Button, Empty, Modal, PageHeader, Status, Tabs } from "@/components/ui"
 import { Results, useDirectory, useList, useResource, useSave } from "@/components/catalog/api"
+import { InvoicePilot } from "./pilot"
 import { Back, Confirm, Grid } from "@/components/catalog/shared"
 
 const NO_PAYMENT_NOTICE = "Payment initiation: disabled (local simulation)"
@@ -387,6 +388,7 @@ export function InvoiceDetailView({ id }: { id: string }) {
                 />
               )}
             </PageHeader>
+            {canWrite && inv.status === "ACCEPTED" && <InvoicePilot id={id} />}
             {reconciling && <ReconcileInvoiceModal invoice={inv} onClose={() => setReconciling(false)} />}
 
             <div role="status" className="notice warning row">

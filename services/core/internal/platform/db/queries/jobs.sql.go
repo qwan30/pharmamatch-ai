@@ -378,6 +378,7 @@ UPDATE job_attempts
 SET outcome = $1,
     error_code = $2,
     error_message = $3,
+    usage = usage || COALESCE($6::jsonb, '{}'::jsonb),
     finished_at = clock_timestamp()
 WHERE job_id = $4 AND fence_token = $5 AND outcome = 'RUNNING'
 `
@@ -388,6 +389,7 @@ type FinishJobAttemptParams struct {
 	ErrorMessage pgtype.Text
 	JobID        string
 	FenceToken   int64
+	Metrics      []byte
 }
 
 func (q *Queries) FinishJobAttempt(ctx context.Context, arg FinishJobAttemptParams) error {
@@ -397,6 +399,7 @@ func (q *Queries) FinishJobAttempt(ctx context.Context, arg FinishJobAttemptPara
 		arg.ErrorMessage,
 		arg.JobID,
 		arg.FenceToken,
+		arg.Metrics,
 	)
 	return err
 }
@@ -640,18 +643,16 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) (InsertJob
 }
 
 const insertJobAttempt = `-- name: InsertJobAttempt :one
-INSERT INTO job_attempts(tenant_id, job_id, attempt_no, fence_token, worker_id, outcome)
-VALUES ($1, $2, $3, $4, $5, 'RUNNING')
+INSERT INTO job_attempts(tenant_id, job_id, attempt_no, fence_token, worker_id, outcome, usage, started_at)
+SELECT j.tenant_id, j.id, COALESCE((
+  SELECT max(a.attempt_no) FROM job_attempts a WHERE a.tenant_id = j.tenant_id AND a.job_id = j.id
+), 0) + 1, j.fence_token, j.lease_owner, 'RUNNING',
+ jsonb_build_object('generation', j.generation, 'generationAttempt', j.attempt_count,
+                    'queueWaitMs', GREATEST(0, floor(extract(epoch FROM j.updated_at - j.due_at) * 1000)::bigint)),
+ j.updated_at
+FROM jobs j WHERE j.id = $1::uuid AND j.state = 'RUNNING'
 RETURNING id, job_id, attempt_no, fence_token, worker_id, outcome, error_code, error_message, started_at, finished_at
 `
-
-type InsertJobAttemptParams struct {
-	TenantID   string
-	JobID      string
-	AttemptNo  int32
-	FenceToken int64
-	WorkerID   string
-}
 
 type InsertJobAttemptRow struct {
 	ID           string
@@ -666,14 +667,8 @@ type InsertJobAttemptRow struct {
 	FinishedAt   pgtype.Timestamptz
 }
 
-func (q *Queries) InsertJobAttempt(ctx context.Context, arg InsertJobAttemptParams) (InsertJobAttemptRow, error) {
-	row := q.db.QueryRow(ctx, insertJobAttempt,
-		arg.TenantID,
-		arg.JobID,
-		arg.AttemptNo,
-		arg.FenceToken,
-		arg.WorkerID,
-	)
+func (q *Queries) InsertJobAttempt(ctx context.Context, jobID string) (InsertJobAttemptRow, error) {
+	row := q.db.QueryRow(ctx, insertJobAttempt, jobID)
 	var i InsertJobAttemptRow
 	err := row.Scan(
 		&i.ID,
@@ -688,6 +683,21 @@ func (q *Queries) InsertJobAttempt(ctx context.Context, arg InsertJobAttemptPara
 		&i.FinishedAt,
 	)
 	return i, err
+}
+
+const latestDocumentJob = `-- name: LatestDocumentJob :one
+SELECT j.id FROM jobs j
+JOIN documents d ON d.tenant_id = j.tenant_id AND d.id = j.entity_id
+WHERE j.entity_id = $1 AND j.entity_type = 'DOCUMENT' AND d.retention_state = 'ACTIVE'
+ORDER BY j.created_at DESC, j.id DESC
+LIMIT 1
+`
+
+func (q *Queries) LatestDocumentJob(ctx context.Context, entityID string) (string, error) {
+	row := q.db.QueryRow(ctx, latestDocumentJob, entityID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const listEntityJobs = `-- name: ListEntityJobs :many

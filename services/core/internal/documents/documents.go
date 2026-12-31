@@ -211,6 +211,18 @@ func ValidateUploadURLInput(in UploadURLInput) *command.Failure {
 
 func Run(ctx context.Context, tx *db.TenantTx, req command.Request, deps RuntimeDeps) (command.Result, []events.Event, error) {
 	switch req.Operation {
+	case "finalizeDocument", "retryDocument", "cancelDocument":
+		portal, err := tx.Queries().IsPortalDelivery(ctx, req.ID)
+		if err != nil {
+			return command.Result{}, nil, err
+		}
+		if portal {
+			return command.Result{}, nil, command.Problem("FORBIDDEN", 403)
+		}
+	case "listPortalDeliveries", "listDeliveryReviews", "submitPortalDelivery", "decideDeliveryReview", "retryPortalDelivery":
+		return portalCommand(ctx, tx, req, deps)
+	}
+	switch req.Operation {
 	case "createDocumentUploadUrl":
 		res, err := createUploadURL(ctx, tx, req, deps)
 		return res, nil, err

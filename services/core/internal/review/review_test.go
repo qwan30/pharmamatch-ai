@@ -3,6 +3,7 @@ package review
 import (
 	"testing"
 
+	"pharmamatch/core/internal/documents"
 	"pharmamatch/core/internal/platform/command"
 	"pharmamatch/core/internal/platform/db"
 	q "pharmamatch/core/internal/platform/db/queries"
@@ -73,13 +74,13 @@ func TestZeroOverrideRejectsUnknownOverrideField(t *testing.T) {
 func TestVNDPatternValidation(t *testing.T) {
 	valid := []string{"0", "1", "95000", "125000000"}
 	for _, v := range valid {
-		if !vndStringPattern.MatchString(v) {
+		if amount, err := documents.ParseOptionalVnd(&v); err != nil || !amount.Valid {
 			t.Fatalf("expected %q to match VND pattern", v)
 		}
 	}
 	invalid := []string{"", "-100", "95000.50", "0123", "95,000"}
 	for _, v := range invalid {
-		if vndStringPattern.MatchString(v) {
+		if amount, err := documents.ParseOptionalVnd(&v); err == nil && amount.Valid {
 			t.Fatalf("expected %q to be rejected by VND pattern", v)
 		}
 	}

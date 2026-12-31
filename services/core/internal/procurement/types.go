@@ -86,30 +86,38 @@ type PurchaseRequestView struct {
 }
 
 type SourcingCandidateOfferView struct {
-	OfferID               string   `json:"offerId"`
-	OfferRevisionID       string   `json:"offerRevisionId"`
-	SupplierID            string   `json:"supplierId"`
-	SupplierCode          string   `json:"supplierCode"`
-	SupplierName          string   `json:"supplierName"`
-	SkuID                 string   `json:"skuId"`
-	SkuRevisionID         string   `json:"skuRevisionId"`
-	OrderUnit             string   `json:"orderUnit"`
-	BaseUnitsPerOrderPack int64    `json:"baseUnitsPerOrderPack"`
-	PriceVndPerOrderPack  string   `json:"priceVndPerOrderPack"`
-	TaxBps                int32    `json:"taxBps"`
-	DiscountVnd           string   `json:"discountVnd"`
-	ShippingVnd           string   `json:"shippingVnd"`
-	Moq                   int32    `json:"moq"`
-	AvailableQtySnapshot  *int32   `json:"availableQtySnapshot"`
-	LeadDays              int32    `json:"leadDays"`
-	ValidFrom             string   `json:"validFrom"`
-	ValidTo               string   `json:"validTo"`
-	Eligible              bool     `json:"eligible"`
-	IneligibilityReasons  []string `json:"ineligibilityReasons"`
-	AvailabilityUnknown   bool     `json:"availabilityUnknown"`
+	TrackRecord           *SupplierTrackRecord `json:"trackRecord,omitempty"`
+	SourceDocumentID      string               `json:"sourceDocumentId,omitempty"`
+	SourceRowID           string               `json:"sourceRowId,omitempty"`
+	ShippingUnknown       bool                 `json:"shippingUnknown,omitempty"`
+	TaxUnknown            bool                 `json:"taxUnknown,omitempty"`
+	OfferID               string               `json:"offerId"`
+	OfferRevisionID       string               `json:"offerRevisionId"`
+	SupplierID            string               `json:"supplierId"`
+	SupplierCode          string               `json:"supplierCode"`
+	SupplierName          string               `json:"supplierName"`
+	SkuID                 string               `json:"skuId"`
+	SkuRevisionID         string               `json:"skuRevisionId"`
+	OrderUnit             string               `json:"orderUnit"`
+	BaseUnitsPerOrderPack int64                `json:"baseUnitsPerOrderPack"`
+	PriceVndPerOrderPack  string               `json:"priceVndPerOrderPack"`
+	TaxBps                int32                `json:"taxBps"`
+	DiscountVnd           string               `json:"discountVnd"`
+	ShippingVnd           string               `json:"shippingVnd"`
+	Moq                   int32                `json:"moq"`
+	AvailableQtySnapshot  *int32               `json:"availableQtySnapshot"`
+	LeadDays              int32                `json:"leadDays"`
+	ValidFrom             string               `json:"validFrom"`
+	ValidTo               string               `json:"validTo"`
+	Eligible              bool                 `json:"eligible"`
+	IneligibilityReasons  []string             `json:"ineligibilityReasons"`
+	AvailabilityUnknown   bool                 `json:"availabilityUnknown"`
 }
 
 type SourcingAllocationItemView struct {
+	DiscountVnd          string `json:"discountVnd,omitempty"`
+	ShippingVnd          string `json:"shippingVnd,omitempty"`
+	LandedTotalVnd       string `json:"landedTotalVnd,omitempty"`
 	RequestLineID        string `json:"requestLineId"`
 	SkuID                string `json:"skuId"`
 	OfferID              string `json:"offerId"`
@@ -126,16 +134,22 @@ type SourcingAllocationItemView struct {
 }
 
 type SourcingPreviewLineView struct {
-	RequestLineID       string                       `json:"requestLineId"`
-	SkuID               string                       `json:"skuId"`
-	SkuCode             string                       `json:"skuCode"`
-	SkuName             string                       `json:"skuName"`
-	RequestedPacks      int32                        `json:"requestedPacks"`
-	RemainingPacks      int32                        `json:"remainingPacks"`
-	Candidates          []SourcingCandidateOfferView `json:"candidates"`
-	ProposedAllocations []SourcingAllocationItemView `json:"proposedAllocations"`
-	UnallocatedPacks    int32                        `json:"unallocatedPacks"`
-	Warnings            []string                     `json:"warnings"`
+	OtherOpenRequests     int32                        `json:"otherOpenRequests,omitempty"`
+	OpenOrderedPacks      string                       `json:"openOrderedPacks,omitempty"`
+	ExpiringBaseUnits     string                       `json:"expiringBaseUnits,omitempty"`
+	AvailableBaseUnits    string                       `json:"availableBaseUnits,omitempty"`
+	BaseUnitsPerOrderPack int64                        `json:"baseUnitsPerOrderPack,omitempty"`
+	OrderUnit             string                       `json:"orderUnit,omitempty"`
+	RequestLineID         string                       `json:"requestLineId"`
+	SkuID                 string                       `json:"skuId"`
+	SkuCode               string                       `json:"skuCode"`
+	SkuName               string                       `json:"skuName"`
+	RequestedPacks        int32                        `json:"requestedPacks"`
+	RemainingPacks        int32                        `json:"remainingPacks"`
+	Candidates            []SourcingCandidateOfferView `json:"candidates"`
+	ProposedAllocations   []SourcingAllocationItemView `json:"proposedAllocations"`
+	UnallocatedPacks      int32                        `json:"unallocatedPacks"`
+	Warnings              []string                     `json:"warnings"`
 }
 
 type SourcingPreviewAllocationOverride struct {
@@ -146,24 +160,31 @@ type SourcingPreviewAllocationOverride struct {
 }
 
 type SourcingPreviewInput struct {
+	BudgetVnd   *string                             `json:"budgetVnd,omitempty"`
 	Strategy    string                              `json:"strategy"`
 	AsOfDate    *string                             `json:"asOfDate"`
 	Allocations []SourcingPreviewAllocationOverride `json:"allocations"`
 }
 
 type SourcingPlanPreviewView struct {
-	RequestID     string                    `json:"requestId"`
-	Strategy      string                    `json:"strategy"`
-	AsOfDate      string                    `json:"asOfDate"`
-	Lines         []SourcingPreviewLineView `json:"lines"`
-	SubtotalVnd   string                    `json:"subtotalVnd"`
-	DiscountVnd   string                    `json:"discountVnd"`
-	NetTotalVnd   string                    `json:"netTotalVnd"`
-	TaxVnd        string                    `json:"taxVnd"`
-	ShippingVnd   string                    `json:"shippingVnd"`
-	TotalVnd      string                    `json:"totalVnd"`
-	SupplierCount int64                     `json:"supplierCount"`
-	Warnings      []string                  `json:"warnings"`
+	FastestTotalVnd    string                    `json:"fastestTotalVnd,omitempty"`
+	SavingsVnd         string                    `json:"savingsVnd,omitempty"`
+	BudgetVnd          string                    `json:"budgetVnd,omitempty"`
+	RemainingBudgetVnd string                    `json:"remainingBudgetVnd,omitempty"`
+	RecommendationHash string                    `json:"recommendationHash,omitempty"`
+	RequestVersion     int64                     `json:"requestVersion,omitempty"`
+	RequestID          string                    `json:"requestId"`
+	Strategy           string                    `json:"strategy"`
+	AsOfDate           string                    `json:"asOfDate"`
+	Lines              []SourcingPreviewLineView `json:"lines"`
+	SubtotalVnd        string                    `json:"subtotalVnd"`
+	DiscountVnd        string                    `json:"discountVnd"`
+	NetTotalVnd        string                    `json:"netTotalVnd"`
+	TaxVnd             string                    `json:"taxVnd"`
+	ShippingVnd        string                    `json:"shippingVnd"`
+	TotalVnd           string                    `json:"totalVnd"`
+	SupplierCount      int64                     `json:"supplierCount"`
+	Warnings           []string                  `json:"warnings"`
 }
 
 type CommitSourcingAllocationInput struct {
@@ -174,20 +195,24 @@ type CommitSourcingAllocationInput struct {
 }
 
 type CommitSourcingPlanInput struct {
-	Strategy    string                          `json:"strategy"`
-	Notes       *string                         `json:"notes"`
-	Allocations []CommitSourcingAllocationInput `json:"allocations"`
+	BudgetVnd          *string                         `json:"budgetVnd,omitempty"`
+	RecommendationHash *string                         `json:"recommendationHash,omitempty"`
+	Strategy           string                          `json:"strategy"`
+	Notes              *string                         `json:"notes"`
+	Allocations        []CommitSourcingAllocationInput `json:"allocations"`
 }
 
 type SourcingPlanSummaryView struct {
-	ID              string `json:"id"`
-	RequestID       string `json:"requestId"`
-	Strategy        string `json:"strategy"`
-	Status          string `json:"status"`
-	TotalVnd        string `json:"totalVnd"`
-	AllocationCount int32  `json:"allocationCount"`
-	CreatedBy       string `json:"createdBy"`
-	CreatedAt       string `json:"createdAt"`
+	BudgetVnd          string `json:"budgetVnd,omitempty"`
+	RecommendationHash string `json:"recommendationHash,omitempty"`
+	ID                 string `json:"id"`
+	RequestID          string `json:"requestId"`
+	Strategy           string `json:"strategy"`
+	Status             string `json:"status"`
+	TotalVnd           string `json:"totalVnd"`
+	AllocationCount    int32  `json:"allocationCount"`
+	CreatedBy          string `json:"createdBy"`
+	CreatedAt          string `json:"createdAt"`
 }
 
 type PurchaseOrderLineInput struct {

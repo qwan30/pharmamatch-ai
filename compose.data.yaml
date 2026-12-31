@@ -26,7 +26,7 @@ services:
     ports: ["127.0.0.1:39099:9000"]
     volumes: ["lake:/bitnami/minio/data"]
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
+      test: ["CMD-SHELL", "grep -qx minio /proc/1/comm && curl -fsS http://localhost:9000/minio/health/ready"]
       interval: 3s
       retries: 30
     mem_limit: 512m

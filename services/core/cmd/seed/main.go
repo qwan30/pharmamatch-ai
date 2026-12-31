@@ -40,7 +40,7 @@ func seed(ctx context.Context) error {
 			log.Print("seed rollback failed")
 		}
 	}()
-	for i, name := range []string{"buyer", "manager", "admin", "south", "invite"} {
+	for i, name := range []string{"buyer", "manager", "admin", "south", "invite", "portal1", "portal2"} {
 		uid := fmt.Sprintf("10000000-0000-4000-8000-%012d", i+1)
 		_, err = tx.Exec(ctx, "INSERT INTO users(id,oidc_issuer,oidc_subject,email,name) VALUES($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING", uid, issuer, uid, name+"@example.invalid", strings.ToUpper(name[:1])+name[1:]+" Synthetic")
 		if err != nil {
@@ -80,6 +80,20 @@ func seed(ctx context.Context) error {
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO approval_policies(id,tenant_id,name,threshold_vnd,approvers,active,enabled_at)
    VALUES($1,$1,'Independent approval',20000000,2,true,now()) ON CONFLICT DO NOTHING`, org.id); err != nil {
+			return err
+		}
+	}
+	for i := 1; i <= 2; i++ {
+		uid := fmt.Sprintf("10000000-0000-4000-8000-%012d", 5+i)
+		sid := fmt.Sprintf("50000000-0000-4000-8000-%012d", i)
+		code := fmt.Sprintf("SYN-PORTAL-%d", i)
+		if _, err = tx.Exec(ctx, `INSERT INTO memberships(tenant_id,user_id,display_name,status,roles) VALUES($1,$2,$3,'ACTIVE',ARRAY['SupplierPortal']) ON CONFLICT DO NOTHING`, north, uid, code); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO suppliers(id,tenant_id,code,name,status,lead_days,created_by) VALUES($1,$2,$3,$3,'ACTIVE',2,'10000000-0000-4000-8000-000000000003') ON CONFLICT DO NOTHING`, sid, north, code); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO portal_bindings(tenant_id,user_id,supplier_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, north, uid, sid); err != nil {
 			return err
 		}
 	}

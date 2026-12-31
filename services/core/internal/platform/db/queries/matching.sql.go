@@ -141,6 +141,28 @@ func (q *Queries) CountCatalogSkusByStatus(ctx context.Context) (CountCatalogSku
 	return i, err
 }
 
+const currentMatchInputRun = `-- name: CurrentMatchInputRun :one
+SELECT dr.id FROM document_runs dr
+WHERE dr.document_id = $1::uuid AND dr.is_current AND dr.status = 'QUEUED_FOR_MATCH'
+ AND NOT EXISTS (
+    SELECT 1 FROM jobs j
+    WHERE j.tenant_id = dr.tenant_id AND j.run_id = dr.id AND j.entity_id = dr.document_id
+      AND j.stage = 'MATCH_ROWS' AND j.generation > $2::int
+ )
+`
+
+type CurrentMatchInputRunParams struct {
+	DocumentID string
+	Generation int32
+}
+
+func (q *Queries) CurrentMatchInputRun(ctx context.Context, arg CurrentMatchInputRunParams) (string, error) {
+	row := q.db.QueryRow(ctx, currentMatchInputRun, arg.DocumentID, arg.Generation)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const failCatalogIndexGeneration = `-- name: FailCatalogIndexGeneration :one
 UPDATE catalog_index_generations
 SET status = 'FAILED',
@@ -1088,6 +1110,60 @@ func (q *Queries) LockCatalogIndexGeneration(ctx context.Context, id string) (Lo
 		&i.Version,
 	)
 	return i, err
+}
+
+const lockMatchReviewTasks = `-- name: LockMatchReviewTasks :many
+SELECT rt.row_revision_id AS task_revision_id, md.row_id, md.row_revision_id, md.decision, md.decision_reason,
+ md.selected_sku_id, md.selected_sku_revision_id, md.reason_codes,
+ (rt.claimed_by IS NOT NULL AND rt.lease_until IS NOT NULL AND rt.lease_until > clock_timestamp())::boolean AS lease_active
+FROM review_tasks rt
+JOIN match_decisions md ON md.tenant_id = rt.tenant_id AND md.row_id = rt.row_id
+ AND md.is_current
+WHERE rt.document_id = $1
+ORDER BY rt.id
+FOR UPDATE OF rt, md
+`
+
+type LockMatchReviewTasksRow struct {
+	TaskRevisionID        string
+	RowID                 string
+	RowRevisionID         string
+	Decision              string
+	DecisionReason        string
+	SelectedSkuID         pgtype.UUID
+	SelectedSkuRevisionID pgtype.UUID
+	ReasonCodes           []string
+	LeaseActive           bool
+}
+
+func (q *Queries) LockMatchReviewTasks(ctx context.Context, documentID string) ([]LockMatchReviewTasksRow, error) {
+	rows, err := q.db.Query(ctx, lockMatchReviewTasks, documentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockMatchReviewTasksRow{}
+	for rows.Next() {
+		var i LockMatchReviewTasksRow
+		if err := rows.Scan(
+			&i.TaskRevisionID,
+			&i.RowID,
+			&i.RowRevisionID,
+			&i.Decision,
+			&i.DecisionReason,
+			&i.SelectedSkuID,
+			&i.SelectedSkuRevisionID,
+			&i.ReasonCodes,
+			&i.LeaseActive,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const nextCatalogIndexGenerationNo = `-- name: NextCatalogIndexGenerationNo :one

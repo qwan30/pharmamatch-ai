@@ -902,17 +902,18 @@ type ReviewDecisionResult struct {
 	FailedGates           []string   `json:"failedGates"`
 }
 type DocumentApplyInput struct {
-	Reason      string  `json:"reason"`
-	ValidFrom   *string `json:"validFrom,omitempty"`
-	ValidTo     *string `json:"validTo,omitempty"`
-	LeadDays    *int64  `json:"leadDays,omitempty"`
-	ShippingVnd *string `json:"shippingVnd,omitempty"`
-	QuoteDate   *string `json:"quoteDate,omitempty"`
-	WarehouseId *string `json:"warehouseId,omitempty"`
-	NeedByDate  *string `json:"needByDate,omitempty"`
-	PoId        *string `json:"poId,omitempty"`
-	InvoiceNo   *string `json:"invoiceNo,omitempty"`
-	InvoiceDate *string `json:"invoiceDate,omitempty"`
+	Reason        string  `json:"reason"`
+	ValidFrom     *string `json:"validFrom,omitempty"`
+	ValidTo       *string `json:"validTo,omitempty"`
+	LeadDays      *int64  `json:"leadDays,omitempty"`
+	ShippingVnd   *string `json:"shippingVnd,omitempty"`
+	QuoteDate     *string `json:"quoteDate,omitempty"`
+	WarehouseId   *string `json:"warehouseId,omitempty"`
+	NeedByDate    *string `json:"needByDate,omitempty"`
+	PoId          *string `json:"poId,omitempty"`
+	InvoiceNo     *string `json:"invoiceNo,omitempty"`
+	InvoiceDate   *string `json:"invoiceDate,omitempty"`
+	MissingTaxBps int64   `json:"missingTaxBps,omitempty"`
 }
 type DocumentApplyResult struct {
 	DocumentId               string   `json:"documentId"`
@@ -980,27 +981,32 @@ type PurchaseRequest struct {
 	UpdatedAt           string  `json:"updatedAt"`
 }
 type SourcingCandidateOffer struct {
-	OfferId               string   `json:"offerId"`
-	OfferRevisionId       string   `json:"offerRevisionId"`
-	SupplierId            string   `json:"supplierId"`
-	SupplierCode          string   `json:"supplierCode"`
-	SupplierName          string   `json:"supplierName"`
-	SkuId                 string   `json:"skuId"`
-	SkuRevisionId         string   `json:"skuRevisionId"`
-	OrderUnit             string   `json:"orderUnit"`
-	BaseUnitsPerOrderPack int64    `json:"baseUnitsPerOrderPack"`
-	PriceVndPerOrderPack  string   `json:"priceVndPerOrderPack"`
-	TaxBps                int64    `json:"taxBps"`
-	DiscountVnd           string   `json:"discountVnd"`
-	ShippingVnd           string   `json:"shippingVnd"`
-	Moq                   int64    `json:"moq"`
-	AvailableQtySnapshot  *int64   `json:"availableQtySnapshot"`
-	LeadDays              int64    `json:"leadDays"`
-	ValidFrom             string   `json:"validFrom"`
-	ValidTo               string   `json:"validTo"`
-	Eligible              bool     `json:"eligible"`
-	IneligibilityReasons  []string `json:"ineligibilityReasons"`
-	AvailabilityUnknown   bool     `json:"availabilityUnknown"`
+	OfferId               string              `json:"offerId"`
+	OfferRevisionId       string              `json:"offerRevisionId"`
+	SupplierId            string              `json:"supplierId"`
+	SupplierCode          string              `json:"supplierCode"`
+	SupplierName          string              `json:"supplierName"`
+	SkuId                 string              `json:"skuId"`
+	SkuRevisionId         string              `json:"skuRevisionId"`
+	OrderUnit             string              `json:"orderUnit"`
+	BaseUnitsPerOrderPack int64               `json:"baseUnitsPerOrderPack"`
+	PriceVndPerOrderPack  string              `json:"priceVndPerOrderPack"`
+	TaxBps                int64               `json:"taxBps"`
+	DiscountVnd           string              `json:"discountVnd"`
+	ShippingVnd           string              `json:"shippingVnd"`
+	Moq                   int64               `json:"moq"`
+	AvailableQtySnapshot  *int64              `json:"availableQtySnapshot"`
+	LeadDays              int64               `json:"leadDays"`
+	ValidFrom             string              `json:"validFrom"`
+	ValidTo               string              `json:"validTo"`
+	Eligible              bool                `json:"eligible"`
+	IneligibilityReasons  []string            `json:"ineligibilityReasons"`
+	AvailabilityUnknown   bool                `json:"availabilityUnknown"`
+	SourceDocumentId      string              `json:"sourceDocumentId,omitempty"`
+	SourceRowId           string              `json:"sourceRowId,omitempty"`
+	ShippingUnknown       bool                `json:"shippingUnknown,omitempty"`
+	TaxUnknown            bool                `json:"taxUnknown,omitempty"`
+	TrackRecord           SupplierTrackRecord `json:"trackRecord,omitempty"`
 }
 type SourcingAllocationItem struct {
 	RequestLineId        string `json:"requestLineId"`
@@ -1016,18 +1022,27 @@ type SourcingAllocationItem struct {
 	LineTaxVnd           string `json:"lineTaxVnd"`
 	LineTotalVnd         string `json:"lineTotalVnd"`
 	LeadDays             int64  `json:"leadDays"`
+	DiscountVnd          string `json:"discountVnd,omitempty"`
+	ShippingVnd          string `json:"shippingVnd,omitempty"`
+	LandedTotalVnd       string `json:"landedTotalVnd,omitempty"`
 }
 type SourcingPreviewLine struct {
-	RequestLineId       string                   `json:"requestLineId"`
-	SkuId               string                   `json:"skuId"`
-	SkuCode             string                   `json:"skuCode"`
-	SkuName             string                   `json:"skuName"`
-	RequestedPacks      int64                    `json:"requestedPacks"`
-	RemainingPacks      int64                    `json:"remainingPacks"`
-	Candidates          []SourcingCandidateOffer `json:"candidates"`
-	ProposedAllocations []SourcingAllocationItem `json:"proposedAllocations"`
-	UnallocatedPacks    int64                    `json:"unallocatedPacks"`
-	Warnings            []string                 `json:"warnings"`
+	RequestLineId         string                   `json:"requestLineId"`
+	SkuId                 string                   `json:"skuId"`
+	SkuCode               string                   `json:"skuCode"`
+	SkuName               string                   `json:"skuName"`
+	RequestedPacks        int64                    `json:"requestedPacks"`
+	RemainingPacks        int64                    `json:"remainingPacks"`
+	Candidates            []SourcingCandidateOffer `json:"candidates"`
+	ProposedAllocations   []SourcingAllocationItem `json:"proposedAllocations"`
+	UnallocatedPacks      int64                    `json:"unallocatedPacks"`
+	Warnings              []string                 `json:"warnings"`
+	AvailableBaseUnits    string                   `json:"availableBaseUnits,omitempty"`
+	BaseUnitsPerOrderPack int64                    `json:"baseUnitsPerOrderPack,omitempty"`
+	OrderUnit             string                   `json:"orderUnit,omitempty"`
+	OtherOpenRequests     int64                    `json:"otherOpenRequests,omitempty"`
+	OpenOrderedPacks      string                   `json:"openOrderedPacks,omitempty"`
+	ExpiringBaseUnits     string                   `json:"expiringBaseUnits,omitempty"`
 }
 type SourcingPreviewAllocationOverride struct {
 	RequestLineId   string `json:"requestLineId"`
@@ -1039,20 +1054,27 @@ type SourcingPreviewInput struct {
 	Strategy    string                              `json:"strategy"`
 	AsOfDate    *string                             `json:"asOfDate,omitempty"`
 	Allocations []SourcingPreviewAllocationOverride `json:"allocations,omitempty"`
+	BudgetVnd   string                              `json:"budgetVnd,omitempty"`
 }
 type SourcingPlanPreview struct {
-	RequestId     string                `json:"requestId"`
-	Strategy      string                `json:"strategy"`
-	AsOfDate      string                `json:"asOfDate"`
-	Lines         []SourcingPreviewLine `json:"lines"`
-	SubtotalVnd   string                `json:"subtotalVnd"`
-	DiscountVnd   string                `json:"discountVnd"`
-	NetTotalVnd   string                `json:"netTotalVnd"`
-	TaxVnd        string                `json:"taxVnd"`
-	ShippingVnd   string                `json:"shippingVnd"`
-	TotalVnd      string                `json:"totalVnd"`
-	SupplierCount int64                 `json:"supplierCount"`
-	Warnings      []string              `json:"warnings"`
+	RequestId          string                `json:"requestId"`
+	Strategy           string                `json:"strategy"`
+	AsOfDate           string                `json:"asOfDate"`
+	Lines              []SourcingPreviewLine `json:"lines"`
+	SubtotalVnd        string                `json:"subtotalVnd"`
+	DiscountVnd        string                `json:"discountVnd"`
+	NetTotalVnd        string                `json:"netTotalVnd"`
+	TaxVnd             string                `json:"taxVnd"`
+	ShippingVnd        string                `json:"shippingVnd"`
+	TotalVnd           string                `json:"totalVnd"`
+	SupplierCount      int64                 `json:"supplierCount"`
+	Warnings           []string              `json:"warnings"`
+	BudgetVnd          string                `json:"budgetVnd,omitempty"`
+	RecommendationHash string                `json:"recommendationHash,omitempty"`
+	RemainingBudgetVnd string                `json:"remainingBudgetVnd,omitempty"`
+	RequestVersion     int64                 `json:"requestVersion,omitempty"`
+	FastestTotalVnd    string                `json:"fastestTotalVnd,omitempty"`
+	SavingsVnd         string                `json:"savingsVnd,omitempty"`
 }
 type CommitSourcingAllocationInput struct {
 	RequestLineId   string `json:"requestLineId"`
@@ -1061,19 +1083,23 @@ type CommitSourcingAllocationInput struct {
 	AllocatedPacks  int64  `json:"allocatedPacks"`
 }
 type CommitSourcingPlanInput struct {
-	Strategy    string                          `json:"strategy"`
-	Notes       *string                         `json:"notes,omitempty"`
-	Allocations []CommitSourcingAllocationInput `json:"allocations"`
+	Strategy           string                          `json:"strategy"`
+	Notes              *string                         `json:"notes,omitempty"`
+	Allocations        []CommitSourcingAllocationInput `json:"allocations"`
+	BudgetVnd          string                          `json:"budgetVnd,omitempty"`
+	RecommendationHash string                          `json:"recommendationHash,omitempty"`
 }
 type SourcingPlanSummary struct {
-	Id              string `json:"id"`
-	RequestId       string `json:"requestId"`
-	Strategy        string `json:"strategy"`
-	Status          string `json:"status"`
-	TotalVnd        string `json:"totalVnd"`
-	AllocationCount int64  `json:"allocationCount"`
-	CreatedBy       string `json:"createdBy"`
-	CreatedAt       string `json:"createdAt"`
+	Id                 string `json:"id"`
+	RequestId          string `json:"requestId"`
+	Strategy           string `json:"strategy"`
+	Status             string `json:"status"`
+	TotalVnd           string `json:"totalVnd"`
+	AllocationCount    int64  `json:"allocationCount"`
+	CreatedBy          string `json:"createdBy"`
+	CreatedAt          string `json:"createdAt"`
+	BudgetVnd          string `json:"budgetVnd,omitempty"`
+	RecommendationHash string `json:"recommendationHash,omitempty"`
 }
 type PurchaseOrderLineInput struct {
 	SkuId               string  `json:"skuId"`
@@ -1714,14 +1740,18 @@ type DecisionAllocation struct {
 	SkuCode         string `json:"skuCode,omitempty"`
 	QtyPacks        int64  `json:"qtyPacks"`
 	LineTotalVnd    string `json:"lineTotalVnd"`
+	RequestId       string `json:"requestId,omitempty"`
+	UsableBaseUnits string `json:"usableBaseUnits,omitempty"`
 }
 type DecisionShortfall struct {
-	RequestLineId  string `json:"requestLineId"`
-	SkuId          string `json:"skuId"`
-	RequestedPacks int64  `json:"requestedPacks"`
-	AllocatedPacks int64  `json:"allocatedPacks"`
-	ShortfallPacks int64  `json:"shortfallPacks"`
-	Reason         string `json:"reason,omitempty"`
+	RequestLineId   string `json:"requestLineId"`
+	SkuId           string `json:"skuId"`
+	RequestedPacks  int64  `json:"requestedPacks"`
+	AllocatedPacks  int64  `json:"allocatedPacks"`
+	ShortfallPacks  int64  `json:"shortfallPacks"`
+	Reason          string `json:"reason,omitempty"`
+	RequestId       string `json:"requestId,omitempty"`
+	UsableBaseUnits string `json:"usableBaseUnits,omitempty"`
 }
 type ExcludedOfferSummary struct {
 	OfferRevisionId string   `json:"offerRevisionId"`
@@ -1764,6 +1794,235 @@ type StartResearchCopilotTurnInput struct {
 	Architecture    string          `json:"architecture"`
 	MaxModelTurns   int64           `json:"maxModelTurns,omitempty"`
 	AnalysisRequest AnalysisRequest `json:"analysisRequest,omitempty"`
+	Goal            string          `json:"goal,omitempty"`
+}
+type TraceStage struct {
+	Stage      string `json:"stage"`
+	Status     string `json:"status"`
+	DurationMs int64  `json:"durationMs"`
+	Calls      int64  `json:"calls"`
+}
+type TraceAttempt struct {
+	AttemptNo    int64        `json:"attemptNo"`
+	Generation   *int64       `json:"generation"`
+	Outcome      string       `json:"outcome"`
+	StartedAt    string       `json:"startedAt"`
+	FinishedAt   *string      `json:"finishedAt"`
+	DurationMs   *int64       `json:"durationMs"`
+	QueueWaitMs  *int64       `json:"queueWaitMs"`
+	ErrorClass   *string      `json:"errorClass"`
+	ErrorCode    *string      `json:"errorCode"`
+	Observations []TraceStage `json:"observations"`
+}
+type TraceJob struct {
+	Id                string         `json:"id"`
+	Stage             string         `json:"stage"`
+	State             string         `json:"state"`
+	RunId             string         `json:"runId"`
+	TraceId           *string        `json:"traceId"`
+	Generation        int64          `json:"generation"`
+	CreatedAt         string         `json:"createdAt"`
+	Attempts          []TraceAttempt `json:"attempts"`
+	AttemptsTruncated bool           `json:"attemptsTruncated"`
+}
+type TraceUsage struct {
+	Calls                 int64  `json:"calls"`
+	InputTokens           int64  `json:"inputTokens"`
+	OutputTokens          int64  `json:"outputTokens"`
+	CacheTokens           int64  `json:"cacheTokens"`
+	CacheRateBps          *int64 `json:"cacheRateBps"`
+	EstimatedCostMicroUsd int64  `json:"estimatedCostMicroUsd"`
+	FallbackCalls         int64  `json:"fallbackCalls"`
+	RepairCalls           int64  `json:"repairCalls"`
+}
+type TraceProviderCall struct {
+	JobId                 *string `json:"jobId"`
+	Provider              string  `json:"provider"`
+	Model                 string  `json:"model"`
+	Status                string  `json:"status"`
+	LatencyMs             int64   `json:"latencyMs"`
+	AttemptNo             int64   `json:"attemptNo"`
+	FallbackUsed          bool    `json:"fallbackUsed"`
+	RepairUsed            bool    `json:"repairUsed"`
+	ErrorClass            *string `json:"errorClass"`
+	InputTokens           int64   `json:"inputTokens"`
+	OutputTokens          int64   `json:"outputTokens"`
+	CacheTokens           int64   `json:"cacheTokens"`
+	EstimatedCostMicroUsd int64   `json:"estimatedCostMicroUsd"`
+}
+type TraceRow struct {
+	Ordinal        int64    `json:"ordinal"`
+	ConfidenceBps  int64    `json:"confidenceBps"`
+	EvidenceCount  int64    `json:"evidenceCount"`
+	Decision       *string  `json:"decision"`
+	Reasons        []string `json:"reasons"`
+	CandidateCount int64    `json:"candidateCount"`
+	TopScoreBps    *int64   `json:"topScoreBps"`
+	FailedGates    []string `json:"failedGates"`
+	Exact          bool     `json:"exact"`
+}
+type AiTrace struct {
+	EntityType        string              `json:"entityType"`
+	EntityId          string              `json:"entityId"`
+	RequestIds        []string            `json:"requestIds"`
+	RequestsTruncated bool                `json:"requestsTruncated"`
+	Jobs              []TraceJob          `json:"jobs"`
+	JobsTruncated     bool                `json:"jobsTruncated"`
+	UsageVisible      bool                `json:"usageVisible"`
+	Usage             TraceUsage          `json:"usage"`
+	ProviderCalls     []TraceProviderCall `json:"providerCalls"`
+	CallsTruncated    bool                `json:"callsTruncated"`
+	DocumentStatus    *string             `json:"documentStatus"`
+	DocumentType      *string             `json:"documentType"`
+	PageCount         *int64              `json:"pageCount"`
+	InputBytes        *int64              `json:"inputBytes"`
+	CurrentRunId      *string             `json:"currentRunId"`
+	ExtractionMethod  *string             `json:"extractionMethod"`
+	ParserVersion     *string             `json:"parserVersion"`
+	ModelVersion      *string             `json:"modelVersion"`
+	ConfidenceBps     *int64              `json:"confidenceBps"`
+	RetrievalDegraded *bool               `json:"retrievalDegraded"`
+	RowCount          *int64              `json:"rowCount"`
+	Rows              []TraceRow          `json:"rows"`
+	RowsTruncated     bool                `json:"rowsTruncated"`
+	DocumentReasons   []string            `json:"documentReasons"`
+}
+type QuotePricePoint struct {
+	Day        string `json:"day"`
+	PriceVnd   string `json:"priceVnd"`
+	DocumentId string `json:"documentId"`
+	RowId      string `json:"rowId"`
+}
+type SupplierTrackRecord struct {
+	Receipts      int64             `json:"receipts"`
+	CleanReceipts int64             `json:"cleanReceipts"`
+	PriorPrices   []QuotePricePoint `json:"priorPrices"`
+	PriceDeltaVnd string            `json:"priceDeltaVnd,omitempty"`
+}
+type ImpactObservation struct {
+	CaseId             string `json:"caseId"`
+	Arm                string `json:"arm"`
+	Confirmed          bool   `json:"confirmed"`
+	Valid              bool   `json:"valid"`
+	ReviewSeconds      int64  `json:"reviewSeconds"`
+	ProcurementSeconds int64  `json:"procurementSeconds"`
+	CheckingSeconds    int64  `json:"checkingSeconds"`
+	CorrectionSeconds  int64  `json:"correctionSeconds"`
+	AiWaitSeconds      int64  `json:"aiWaitSeconds"`
+	ElapsedSeconds     int64  `json:"elapsedSeconds"`
+	Rows               int64  `json:"rows"`
+	AutoMatched        int64  `json:"autoMatched"`
+	Reviewed           int64  `json:"reviewed"`
+	KnownDiscrepancies int64  `json:"knownDiscrepancies"`
+	Detected           int64  `json:"detected"`
+	FalsePositives     int64  `json:"falsePositives"`
+	Rework             int64  `json:"rework"`
+	HourlyVnd          int64  `json:"hourlyVnd"`
+	AiVnd              int64  `json:"aiVnd"`
+	ReadySeconds       int64  `json:"readySeconds,omitempty"`
+	LeadSeconds        int64  `json:"leadSeconds,omitempty"`
+}
+type ImpactReceipt struct {
+	Id string `json:"id"`
+}
+type ImpactArm struct {
+	Arm                 string `json:"arm"`
+	ReviewSeconds       int64  `json:"reviewSeconds"`
+	ProcurementSeconds  int64  `json:"procurementSeconds"`
+	CheckingSeconds     int64  `json:"checkingSeconds"`
+	CorrectionSeconds   int64  `json:"correctionSeconds"`
+	AiWaitSeconds       int64  `json:"aiWaitSeconds"`
+	ElapsedSeconds      int64  `json:"elapsedSeconds"`
+	Rows                int64  `json:"rows"`
+	AutoMatched         int64  `json:"autoMatched"`
+	Reviewed            int64  `json:"reviewed"`
+	KnownDiscrepancies  int64  `json:"knownDiscrepancies"`
+	Detected            int64  `json:"detected"`
+	FalsePositives      int64  `json:"falsePositives"`
+	Rework              int64  `json:"rework"`
+	Attempts            int64  `json:"attempts"`
+	Valid               int64  `json:"valid"`
+	ReadySeconds        int64  `json:"readySeconds"`
+	ReadyCount          int64  `json:"readyCount"`
+	LeadSeconds         int64  `json:"leadSeconds"`
+	LeadCount           int64  `json:"leadCount"`
+	AiVnd               int64  `json:"aiVnd"`
+	LaborVnd            int64  `json:"laborVnd"`
+	ActiveSeconds       int64  `json:"activeSeconds"`
+	ValidElapsedSeconds int64  `json:"validElapsedSeconds"`
+	MinActiveSeconds    int64  `json:"minActiveSeconds"`
+	MaxActiveSeconds    int64  `json:"maxActiveSeconds"`
+	Missed              int64  `json:"missed"`
+}
+type ImpactReport struct {
+	Documents         int64       `json:"documents"`
+	ReadyDocuments    int64       `json:"readyDocuments"`
+	DocumentSeconds   int64       `json:"documentSeconds"`
+	Orders            int64       `json:"orders"`
+	ReceivedOrders    int64       `json:"receivedOrders"`
+	OrderSeconds      int64       `json:"orderSeconds"`
+	Reviews           int64       `json:"reviews"`
+	ResolvedReviews   int64       `json:"resolvedReviews"`
+	ReviewSeconds     int64       `json:"reviewSeconds"`
+	Rows              int64       `json:"rows"`
+	AutoMatched       int64       `json:"autoMatched"`
+	Reviewed          int64       `json:"reviewed"`
+	Calls             int64       `json:"calls"`
+	Cases             int64       `json:"cases"`
+	Triplets          int64       `json:"triplets"`
+	EstimatedMicroUsd string      `json:"estimatedMicroUsd"`
+	AllArms           []ImpactArm `json:"allArms"`
+	MatchedArms       []ImpactArm `json:"matchedArms"`
+}
+type PortalSubmission struct {
+	ExternalId    string `json:"externalId"`
+	SupplierCode  string `json:"supplierCode"`
+	Filename      string `json:"filename"`
+	DeclaredType  string `json:"declaredType"`
+	ContentType   string `json:"contentType"`
+	ContentBase64 string `json:"contentBase64"`
+}
+type PortalDelivery struct {
+	Id           string `json:"id"`
+	Version      int64  `json:"version"`
+	SupplierId   string `json:"supplierId"`
+	SupplierCode string `json:"supplierCode"`
+	ClaimedCode  string `json:"claimedCode"`
+	ExternalId   string `json:"externalId"`
+	Filename     string `json:"filename"`
+	Sha256       string `json:"sha256"`
+	Status       string `json:"status"`
+	Conflict     string `json:"conflict"`
+	Reason       string `json:"reason"`
+	CreatedAt    string `json:"createdAt"`
+}
+type PortalDecision struct {
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
+}
+type PortalRecovery struct {
+	Reason string `json:"reason"`
+}
+type PilotRequest struct {
+	SimulateFailure bool   `json:"simulateFailure"`
+	Reason          string `json:"reason"`
+}
+type PilotReceipt struct {
+	Id              string `json:"id"`
+	Version         int64  `json:"version"`
+	EventId         string `json:"eventId"`
+	Status          string `json:"status"`
+	Attempts        int64  `json:"attempts"`
+	TotalVnd        string `json:"totalVnd"`
+	SupplierId      string `json:"supplierId"`
+	ReceiptId       string `json:"receiptId"`
+	InvoiceNo       string `json:"invoiceNo"`
+	InvoiceDate     string `json:"invoiceDate"`
+	PurchaseOrderId string `json:"purchaseOrderId"`
+	NetVnd          string `json:"netVnd"`
+	TaxVnd          string `json:"taxVnd"`
+	ShippingVnd     string `json:"shippingVnd"`
+	Currency        string `json:"currency"`
 }
 type Client struct {
 	Base string
@@ -4552,6 +4811,195 @@ func (c Client) GetEvalRun(ctx context.Context, id string, headers http.Header, 
 func (c Client) StartResearchCopilotTurn(ctx context.Context, threadId string, body StartResearchCopilotTurnInput, headers http.Header, query url.Values) (*http.Response, error) {
 	path := "/api/v1/copilot/threads/{threadId}/research-messages"
 	path = strings.Replace(path, "{threadId}", url.PathEscape(threadId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetAiTrace(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/ai/trace"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListImpactReport(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/reports/impact"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) CreateImpactObservation(ctx context.Context, body ImpactObservation, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/reports/impact"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListPortalDeliveries(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/portal-deliveries"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) SubmitPortalDelivery(ctx context.Context, body PortalSubmission, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/portal-deliveries"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RetryPortalDelivery(ctx context.Context, documentId string, body PortalRecovery, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/portal-deliveries/{documentId}/retry"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) ListDeliveryReviews(ctx context.Context, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/delivery-reviews"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) DecideDeliveryReview(ctx context.Context, documentId string, body PortalDecision, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/delivery-reviews/{documentId}/decide"
+	path = strings.Replace(path, "{documentId}", url.PathEscape(documentId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	content = bytes.NewReader(payload)
+	req, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) GetInvoicePilot(ctx context.Context, invoiceId string, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/invoices/{invoiceId}/pilot"
+	path = strings.Replace(path, "{invoiceId}", url.PathEscape(invoiceId), 1)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var content io.Reader
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(c.Base, "/")+path, content)
+	if err != nil {
+		return nil, err
+	}
+	if headers != nil {
+		req.Header = headers.Clone()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.HTTP.Do(req)
+}
+func (c Client) RunInvoicePilot(ctx context.Context, invoiceId string, body PilotRequest, headers http.Header, query url.Values) (*http.Response, error) {
+	path := "/api/v1/invoices/{invoiceId}/pilot"
+	path = strings.Replace(path, "{invoiceId}", url.PathEscape(invoiceId), 1)
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}

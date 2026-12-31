@@ -2,6 +2,7 @@ package matching
 
 import (
 	"math/big"
+	"regexp"
 	"strings"
 
 	"pharmamatch/core/internal/platform/identity"
@@ -14,6 +15,11 @@ const (
 	VerdictNotApplicable = "NOT_APPLICABLE"
 
 	PolicyVersionV1 = "policy-v1"
+)
+
+var (
+	ingredientToken = regexp.MustCompile(`(?i)\b(amoxicillin|paracetamol|acetaminophen|caffeine|ibuprofen|ing-[a-z0-9-]+|syn-[0-9]+-[a-z]+)\b`)
+	mfrCodeRe       = regexp.MustCompile(`(?i)\b(SYN-MFR-[A-Z0-9-]+|MFR-[A-Z0-9-]+)\b`)
 )
 
 type GateEvaluations struct {
@@ -31,27 +37,30 @@ type GateEvaluations struct {
 }
 
 type ObservedIdentity struct {
-	ReleaseEvidenceConflict   bool                 `json:"releaseEvidenceConflict"`
-	RouteEvidenceConflict     bool                 `json:"routeEvidenceConflict"`
-	PackEvidenceConflict      bool                 `json:"packEvidenceConflict"`
-	ComponentEvidenceConflict bool                 `json:"componentEvidenceConflict"`
-	IdentifierKind            string               `json:"identifierKind"`
-	IdentifierValue           string               `json:"identifierValue"`
-	IdentifierVerified        bool                 `json:"identifierVerified"`
-	IdentifierMatchesSku      bool                 `json:"identifierMatchesSku"`
-	IdentifierConflict        bool                 `json:"identifierConflict"`
-	Brand                     string               `json:"brand"`
-	GenericOnly               bool                 `json:"genericOnly"`
-	Components                []identity.Component `json:"components"`
-	DosageForm                string               `json:"dosageForm"`
-	Route                     string               `json:"route"`
-	ReleaseType               string               `json:"releaseType"`
-	ManufacturerCode          string               `json:"manufacturerCode"`
-	PackOrderUnit             string               `json:"packOrderUnit"`
-	PackBaseUnit              string               `json:"packBaseUnit"`
-	PackBaseUnitsPerOrderPack int64                `json:"packBaseUnitsPerOrderPack"`
-	EvidenceSupported         bool                 `json:"evidenceSupported"`
-	HasCriticalIssue          bool                 `json:"hasCriticalIssue"`
+	RawBrand                     string               `json:"rawBrand"`
+	FormEvidenceConflict         bool                 `json:"formEvidenceConflict"`
+	ManufacturerEvidenceConflict bool                 `json:"manufacturerEvidenceConflict"`
+	ReleaseEvidenceConflict      bool                 `json:"releaseEvidenceConflict"`
+	RouteEvidenceConflict        bool                 `json:"routeEvidenceConflict"`
+	PackEvidenceConflict         bool                 `json:"packEvidenceConflict"`
+	ComponentEvidenceConflict    bool                 `json:"componentEvidenceConflict"`
+	IdentifierKind               string               `json:"identifierKind"`
+	IdentifierValue              string               `json:"identifierValue"`
+	IdentifierVerified           bool                 `json:"identifierVerified"`
+	IdentifierMatchesSku         bool                 `json:"identifierMatchesSku"`
+	IdentifierConflict           bool                 `json:"identifierConflict"`
+	Brand                        string               `json:"brand"`
+	GenericOnly                  bool                 `json:"genericOnly"`
+	Components                   []identity.Component `json:"components"`
+	DosageForm                   string               `json:"dosageForm"`
+	Route                        string               `json:"route"`
+	ReleaseType                  string               `json:"releaseType"`
+	ManufacturerCode             string               `json:"manufacturerCode"`
+	PackOrderUnit                string               `json:"packOrderUnit"`
+	PackBaseUnit                 string               `json:"packBaseUnit"`
+	PackBaseUnitsPerOrderPack    int64                `json:"packBaseUnitsPerOrderPack"`
+	EvidenceSupported            bool                 `json:"evidenceSupported"`
+	HasCriticalIssue             bool                 `json:"hasCriticalIssue"`
 }
 
 type CandidateIdentity struct {
@@ -100,6 +109,9 @@ func VerifyAllGates(obs ObservedIdentity, cand CandidateIdentity) (GateSummary, 
 	g.G02 = evalG02(obs, cand, verifiedID)
 	g.G03, g.G04 = evalG03G04(obs, cand, verifiedID)
 	g.G05 = evalScalar(obs.DosageForm, cand.DosageForm, verifiedID)
+	if obs.FormEvidenceConflict {
+		g.G05 = VerdictConflict
+	}
 	g.G06 = evalScalar(obs.Route, cand.Route, verifiedID)
 	if obs.RouteEvidenceConflict {
 		g.G06 = VerdictConflict
@@ -109,6 +121,9 @@ func VerifyAllGates(obs ObservedIdentity, cand CandidateIdentity) (GateSummary, 
 		g.G07 = VerdictConflict
 	}
 	g.G08 = evalScalar(obs.ManufacturerCode, cand.ManufacturerCode, verifiedID)
+	if obs.ManufacturerEvidenceConflict {
+		g.G08 = VerdictConflict
+	}
 	g.G09 = evalG09(obs, cand, verifiedID)
 	g.G10 = evalG10(cand)
 	g.G11 = evalG11(obs)
@@ -170,22 +185,35 @@ func evalG01(obs ObservedIdentity) string {
 }
 
 func evalG02(obs ObservedIdentity, cand CandidateIdentity, verifiedID bool) string {
+	if identity.Known(obs.RawBrand) && !brandMatches(obs.RawBrand, cand) {
+		label := strings.TrimSpace(ingredientToken.ReplaceAllString(mfrCodeRe.ReplaceAllString(obs.RawBrand, ""), ""))
+		if identity.Known(label) && !brandMatches(label, cand) {
+			return VerdictConflict
+		}
+	}
 	if obs.GenericOnly || !identity.Known(obs.Brand) {
 		if verifiedID {
 			return VerdictPass
 		}
 		return VerdictUnknown
 	}
-	obsBrand := identity.Canonical(obs.Brand)
-	if identity.Known(cand.Brand) && obsBrand == identity.Canonical(cand.Brand) {
+	if brandMatches(obs.Brand, cand) {
 		return VerdictPass
+	}
+	return VerdictConflict
+}
+
+func brandMatches(brand string, cand CandidateIdentity) bool {
+	obsBrand := identity.Canonical(brand)
+	if identity.Known(cand.Brand) && obsBrand == identity.Canonical(cand.Brand) {
+		return true
 	}
 	for _, alias := range cand.VerifiedAliases {
 		if identity.Known(alias) && obsBrand == identity.Canonical(alias) {
-			return VerdictPass
+			return true
 		}
 	}
-	return VerdictConflict
+	return false
 }
 
 func evalG03G04(obs ObservedIdentity, cand CandidateIdentity, verifiedID bool) (string, string) {

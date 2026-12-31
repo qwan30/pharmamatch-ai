@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server"
 import { z } from "zod"
+import { traceLookup } from "@/lib/trace-lookup"
 import { check, DomainError } from "@/lib/permissions"
 import { failure, json, readJsonText } from "@/server/transport"
 import { settings } from "@/server/identity/config"
@@ -7,6 +8,7 @@ import { profileForTenant, requestCore } from "@/server/identity/core"
 import { clearCookie, invalidate, lookup, refresh } from "@/server/identity/session"
 
 const lists = [
+  "portal-deliveries",
   "catalog/skus",
   "catalog/ingredients",
   "catalog/manufacturers",
@@ -23,6 +25,9 @@ const lists = [
 ]
 const details = ["catalog/skus/:id", "suppliers/:id", "offers/:id", "purchase-orders/:id"]
 const transitions = [
+  "delivery-reviews/:id/decide",
+  "portal-deliveries/:id/retry",
+  "invoices/:id/pilot",
   "catalog/skus/:id/archive",
   "catalog/aliases/:id/approve",
   "catalog/aliases/:id/revoke",
@@ -65,6 +70,8 @@ const transitions = [
   "jobs/:id/cancel",
 ]
 const reads = [
+  "delivery-reviews",
+  "invoices/:id/pilot",
   ...lists,
   ...details,
   "catalog/search",
@@ -94,8 +101,10 @@ const reads = [
   "eval-runs",
   "eval-runs/:id",
   "ai/usage",
+  "ai/trace",
   "dashboard",
   "reports/procurement",
+  "reports/impact",
   "reports/ai-quality",
   "audit-events",
   "warehouses",
@@ -107,6 +116,7 @@ const reads = [
   "copilot/proposals/:id",
 ]
 const creates = [
+  "reports/impact",
   ...lists,
   "catalog/imports",
   "catalog/exports",
@@ -117,10 +127,12 @@ const creates = [
   "purchase-requests/:id/sourcing/preview",
   "copilot/threads",
   "copilot/threads/:id/messages",
+  "copilot/threads/:id/research-messages",
 ]
 const filters: Record<string, string[]> = {
   "audit-events": ["q", "action"],
   "reports/procurement": ["startDate", "endDate", "warehouseId", "supplierId", "status"],
+  "reports/impact": ["startDate", "endDate"],
   "reports/ai-quality": ["startDate", "endDate"],
   "catalog/aliases": ["skuId"],
   offers: ["skuId", "supplierId"],
@@ -185,9 +197,13 @@ async function handle(req: NextRequest) {
   if (method === "GET") {
     check(reads.includes(route), "NOT_FOUND", 404)
     const extra = filters[route === "catalog/search" ? "catalog/skus" : route] ?? []
+    const allowed = route === "ai/trace" ? ["id", "kind"] : ["limit", "cursor", ...extra]
+    if (route === "ai/trace") {
+      check(traceLookup.safeParse(Object.fromEntries(req.nextUrl.searchParams)).success, "INVALID", 400)
+    }
     for (const [name, value] of req.nextUrl.searchParams) {
       check(
-        ["limit", "cursor", ...extra].includes(name) &&
+        allowed.includes(name) &&
           value.length <= 1024 &&
           req.nextUrl.searchParams.getAll(name).length === 1,
         "INVALID",
@@ -220,7 +236,7 @@ async function handle(req: NextRequest) {
         .parse(Number(match.slice(1, -1)))
     } else check(!match, "INVALID", 400)
     check(!req.nextUrl.search, "INVALID", 400)
-    const limit = route === "catalog/imports" ? 3 * 1024 * 1024 : 256 * 1024
+    const limit = route === "catalog/imports" || route === "portal-deliveries" ? 3 * 1024 * 1024 : 256 * 1024
     const body = await readJsonText(req, limit)
     z.record(z.string(), z.unknown()).parse(JSON.parse(body))
     write = { method, body, key, version } as const

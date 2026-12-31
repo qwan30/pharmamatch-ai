@@ -73,3 +73,20 @@ func TestParseNeedByDateUsesVietnamTimezone(t *testing.T) {
 		t.Fatalf("expected Vietnam-local midnight, got %v", due)
 	}
 }
+
+func TestWeeklyProposalRequiresExplicitScope(t *testing.T) {
+	warehouse, week, req := uuid.NewString(), "2026-12-07", uuid.NewString()
+	input := ResearchTurnInput{Architecture: "D0", Goal: "PROPOSE", AnalysisRequest: &ResearchAnalysisRequest{WarehouseID: &warehouse, WeekStartVN: &week, BudgetCapVnd: 500000000}}
+	if validateWeeklyScope(input) == nil {
+		t.Fatal("whole-warehouse proposal accepted")
+	}
+	input.AnalysisRequest.RequestID = &req
+	if err := validateWeeklyScope(input); err != nil {
+		t.Fatal(err)
+	}
+	asOf := "2027-01-01T04:00:00Z"
+	input.AnalysisRequest.AsOf = &asOf
+	if validateWeeklyScope(input) == nil {
+		t.Fatal("external clock accepted")
+	}
+}

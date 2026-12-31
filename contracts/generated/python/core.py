@@ -999,6 +999,7 @@ class DocumentApplyInput(TypedDict):
     poId: NotRequired[str | None]
     invoiceNo: NotRequired[str | None]
     invoiceDate: NotRequired[str | None]
+    missingTaxBps: NotRequired[int]
 
 
 class DocumentApplyResult(TypedDict):
@@ -1094,6 +1095,11 @@ class SourcingCandidateOffer(TypedDict):
     eligible: bool
     ineligibilityReasons: list[str]
     availabilityUnknown: bool
+    sourceDocumentId: NotRequired[str]
+    sourceRowId: NotRequired[str]
+    shippingUnknown: NotRequired[bool]
+    taxUnknown: NotRequired[bool]
+    trackRecord: NotRequired[SupplierTrackRecord]
 
 
 class SourcingAllocationItem(TypedDict):
@@ -1110,6 +1116,9 @@ class SourcingAllocationItem(TypedDict):
     lineTaxVnd: str
     lineTotalVnd: str
     leadDays: int
+    discountVnd: NotRequired[str]
+    shippingVnd: NotRequired[str]
+    landedTotalVnd: NotRequired[str]
 
 
 class SourcingPreviewLine(TypedDict):
@@ -1123,6 +1132,12 @@ class SourcingPreviewLine(TypedDict):
     proposedAllocations: list[SourcingAllocationItem]
     unallocatedPacks: int
     warnings: list[str]
+    availableBaseUnits: NotRequired[str]
+    baseUnitsPerOrderPack: NotRequired[int]
+    orderUnit: NotRequired[str]
+    otherOpenRequests: NotRequired[int]
+    openOrderedPacks: NotRequired[str]
+    expiringBaseUnits: NotRequired[str]
 
 
 class SourcingPreviewAllocationOverride(TypedDict):
@@ -1136,6 +1151,7 @@ class SourcingPreviewInput(TypedDict):
     strategy: str
     asOfDate: NotRequired[str | None]
     allocations: NotRequired[list[SourcingPreviewAllocationOverride]]
+    budgetVnd: NotRequired[str]
 
 
 class SourcingPlanPreview(TypedDict):
@@ -1151,6 +1167,12 @@ class SourcingPlanPreview(TypedDict):
     totalVnd: str
     supplierCount: int
     warnings: list[str]
+    budgetVnd: NotRequired[str]
+    recommendationHash: NotRequired[str]
+    remainingBudgetVnd: NotRequired[str]
+    requestVersion: NotRequired[int]
+    fastestTotalVnd: NotRequired[str]
+    savingsVnd: NotRequired[str]
 
 
 class CommitSourcingAllocationInput(TypedDict):
@@ -1164,6 +1186,8 @@ class CommitSourcingPlanInput(TypedDict):
     strategy: str
     notes: NotRequired[str | None]
     allocations: list[CommitSourcingAllocationInput]
+    budgetVnd: NotRequired[str]
+    recommendationHash: NotRequired[str]
 
 
 class SourcingPlanSummary(TypedDict):
@@ -1175,6 +1199,8 @@ class SourcingPlanSummary(TypedDict):
     allocationCount: int
     createdBy: str
     createdAt: str
+    budgetVnd: NotRequired[str]
+    recommendationHash: NotRequired[str]
 
 
 class PurchaseOrderLineInput(TypedDict):
@@ -1876,6 +1902,8 @@ class DecisionAllocation(TypedDict):
     skuCode: NotRequired[str]
     qtyPacks: int
     lineTotalVnd: str
+    requestId: NotRequired[str]
+    usableBaseUnits: NotRequired[str]
 
 
 class DecisionShortfall(TypedDict):
@@ -1885,6 +1913,8 @@ class DecisionShortfall(TypedDict):
     allocatedPacks: int
     shortfallPacks: int
     reason: NotRequired[str]
+    requestId: NotRequired[str]
+    usableBaseUnits: NotRequired[str]
 
 
 class ExcludedOfferSummary(TypedDict):
@@ -1931,6 +1961,254 @@ class StartResearchCopilotTurnInput(TypedDict):
     architecture: str
     maxModelTurns: NotRequired[int]
     analysisRequest: NotRequired[AnalysisRequest]
+    goal: NotRequired[str]
+
+
+class TraceStage(TypedDict):
+    stage: str
+    status: str
+    durationMs: int
+    calls: int
+
+
+class TraceAttempt(TypedDict):
+    attemptNo: int
+    generation: int | None
+    outcome: str
+    startedAt: str
+    finishedAt: str | None
+    durationMs: int | None
+    queueWaitMs: int | None
+    errorClass: str | None
+    errorCode: str | None
+    observations: list[TraceStage]
+
+
+class TraceJob(TypedDict):
+    id: str
+    stage: str
+    state: str
+    runId: str
+    traceId: str | None
+    generation: int
+    createdAt: str
+    attempts: list[TraceAttempt]
+    attemptsTruncated: bool
+
+
+class TraceUsage(TypedDict):
+    calls: int
+    inputTokens: int
+    outputTokens: int
+    cacheTokens: int
+    cacheRateBps: int | None
+    estimatedCostMicroUsd: int
+    fallbackCalls: int
+    repairCalls: int
+
+
+class TraceProviderCall(TypedDict):
+    jobId: str | None
+    provider: str
+    model: str
+    status: str
+    latencyMs: int
+    attemptNo: int
+    fallbackUsed: bool
+    repairUsed: bool
+    errorClass: str | None
+    inputTokens: int
+    outputTokens: int
+    cacheTokens: int
+    estimatedCostMicroUsd: int
+
+
+class TraceRow(TypedDict):
+    ordinal: int
+    confidenceBps: int
+    evidenceCount: int
+    decision: str | None
+    reasons: list[str]
+    candidateCount: int
+    topScoreBps: int | None
+    failedGates: list[str]
+    exact: bool
+
+
+class AiTrace(TypedDict):
+    entityType: str
+    entityId: str
+    requestIds: list[str]
+    requestsTruncated: bool
+    jobs: list[TraceJob]
+    jobsTruncated: bool
+    usageVisible: bool
+    usage: TraceUsage
+    providerCalls: list[TraceProviderCall]
+    callsTruncated: bool
+    documentStatus: str | None
+    documentType: str | None
+    pageCount: int | None
+    inputBytes: int | None
+    currentRunId: str | None
+    extractionMethod: str | None
+    parserVersion: str | None
+    modelVersion: str | None
+    confidenceBps: int | None
+    retrievalDegraded: bool | None
+    rowCount: int | None
+    rows: list[TraceRow]
+    rowsTruncated: bool
+    documentReasons: list[str]
+
+
+class QuotePricePoint(TypedDict):
+    day: str
+    priceVnd: str
+    documentId: str
+    rowId: str
+
+
+class SupplierTrackRecord(TypedDict):
+    receipts: int
+    cleanReceipts: int
+    priorPrices: list[QuotePricePoint]
+    priceDeltaVnd: NotRequired[str]
+
+
+class ImpactObservation(TypedDict):
+    caseId: str
+    arm: str
+    confirmed: bool
+    valid: bool
+    reviewSeconds: int
+    procurementSeconds: int
+    checkingSeconds: int
+    correctionSeconds: int
+    aiWaitSeconds: int
+    elapsedSeconds: int
+    rows: int
+    autoMatched: int
+    reviewed: int
+    knownDiscrepancies: int
+    detected: int
+    falsePositives: int
+    rework: int
+    hourlyVnd: int
+    aiVnd: int
+    readySeconds: NotRequired[int]
+    leadSeconds: NotRequired[int]
+
+
+class ImpactReceipt(TypedDict):
+    id: str
+
+
+class ImpactArm(TypedDict):
+    arm: str
+    reviewSeconds: int
+    procurementSeconds: int
+    checkingSeconds: int
+    correctionSeconds: int
+    aiWaitSeconds: int
+    elapsedSeconds: int
+    rows: int
+    autoMatched: int
+    reviewed: int
+    knownDiscrepancies: int
+    detected: int
+    falsePositives: int
+    rework: int
+    attempts: int
+    valid: int
+    readySeconds: int
+    readyCount: int
+    leadSeconds: int
+    leadCount: int
+    aiVnd: int
+    laborVnd: int
+    activeSeconds: int
+    validElapsedSeconds: int
+    minActiveSeconds: int
+    maxActiveSeconds: int
+    missed: int
+
+
+class ImpactReport(TypedDict):
+    documents: int
+    readyDocuments: int
+    documentSeconds: int
+    orders: int
+    receivedOrders: int
+    orderSeconds: int
+    reviews: int
+    resolvedReviews: int
+    reviewSeconds: int
+    rows: int
+    autoMatched: int
+    reviewed: int
+    calls: int
+    cases: int
+    triplets: int
+    estimatedMicroUsd: str
+    allArms: list[ImpactArm]
+    matchedArms: list[ImpactArm]
+
+
+class PortalSubmission(TypedDict):
+    externalId: str
+    supplierCode: str
+    filename: str
+    declaredType: str
+    contentType: str
+    contentBase64: str
+
+
+class PortalDelivery(TypedDict):
+    id: str
+    version: int
+    supplierId: str
+    supplierCode: str
+    claimedCode: str
+    externalId: str
+    filename: str
+    sha256: str
+    status: str
+    conflict: str
+    reason: str
+    createdAt: str
+
+
+class PortalDecision(TypedDict):
+    decision: str
+    reason: str
+
+
+class PortalRecovery(TypedDict):
+    reason: str
+
+
+class PilotRequest(TypedDict):
+    simulateFailure: bool
+    reason: str
+
+
+class PilotReceipt(TypedDict):
+    id: str
+    version: int
+    eventId: str
+    status: str
+    attempts: int
+    totalVnd: str
+    supplierId: str
+    receiptId: str
+    invoiceNo: str
+    invoiceDate: str
+    purchaseOrderId: str
+    netVnd: str
+    taxVnd: str
+    shippingVnd: str
+    currency: str
 
 
 class Client:
@@ -4816,6 +5094,203 @@ class Client:
     ):
         path = "/api/v1/copilot/threads/{threadId}/research-messages".replace(
             "{threadId}", quote(threadId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getAiTrace(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/ai/trace"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listImpactReport(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/reports/impact"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def createImpactObservation(
+        self,
+        body: ImpactObservation,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/reports/impact"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listPortalDeliveries(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/portal-deliveries"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def submitPortalDelivery(
+        self,
+        body: PortalSubmission,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/portal-deliveries"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def retryPortalDelivery(
+        self,
+        documentId: str,
+        body: PortalRecovery,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/portal-deliveries/{documentId}/retry".replace(
+            "{documentId}", quote(documentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def listDeliveryReviews(
+        self,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/delivery-reviews"
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def decideDeliveryReview(
+        self,
+        documentId: str,
+        body: PortalDecision,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/delivery-reviews/{documentId}/decide".replace(
+            "{documentId}", quote(documentId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = json.dumps(body).encode()
+        request = Request(
+            url,
+            method="POST",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def getInvoicePilot(
+        self,
+        invoiceId: str,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/invoices/{invoiceId}/pilot".replace(
+            "{invoiceId}", quote(invoiceId, safe="")
+        )
+        url = self.base + path + ("?" + urlencode(query) if query else "")
+        data = None
+        request = Request(
+            url,
+            method="GET",
+            data=data,
+            headers={"Content-Type": "application/json", **(headers or {})},
+        )
+        with urlopen(request, timeout=10) as response:
+            return json.load(response)
+
+    def runInvoicePilot(
+        self,
+        invoiceId: str,
+        body: PilotRequest,
+        *,
+        headers: dict[str, str] | None = None,
+        query: dict[str, str] | None = None,
+    ):
+        path = "/api/v1/invoices/{invoiceId}/pilot".replace(
+            "{invoiceId}", quote(invoiceId, safe="")
         )
         url = self.base + path + ("?" + urlencode(query) if query else "")
         data = json.dumps(body).encode()

@@ -81,7 +81,7 @@ func (r *Runner) StartResearch(actor db.Identity, tenant, thread, turn, requestI
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 			var err error
-			outcome, locale, packet, err = r.executeResearch(ctx, actor, tenant, thread, turn, requestID, traceparent, in)
+			outcome, locale, packet, err = r.executeResearch(ctx, actor, tenant, thread, turn, requestID, traceID, traceparent, in)
 			if err != nil {
 				slog.Warn("research copilot turn interrupted", "request_id", requestID)
 			} else {
@@ -96,7 +96,7 @@ func (r *Runner) StartResearch(actor db.Identity, tenant, thread, turn, requestI
 	}()
 }
 
-func (r *Runner) executeResearch(ctx context.Context, actor db.Identity, tenant, thread, turn, requestID, traceparent string, in ResearchTurnInput) (string, string, json.RawMessage, error) {
+func (r *Runner) executeResearch(ctx context.Context, actor db.Identity, tenant, thread, turn, requestID, traceID, traceparent string, in ResearchTurnInput) (string, string, json.RawMessage, error) {
 	var row q.GetCopilotMessageRow
 	var allowed []string
 	err := r.store.InTenant(ctx, actor, tenant, "copilot.read", false,
@@ -122,10 +122,12 @@ func (r *Runner) executeResearch(ctx context.Context, actor db.Identity, tenant,
 	if in.MaxModelTurns != nil && *in.MaxModelTurns >= 1 && *in.MaxModelTurns <= 5 {
 		maxTurns = *in.MaxModelTurns
 	}
-	grant, err := signGrant(r.grantKey, TurnGrant{
-		TenantID: tenant, ActorID: actor.ID, ThreadID: thread, TurnID: turn, Expires: row.Deadline.Time.Unix(),
-		Tools: allowed,
-	})
+	bound := TurnGrant{TenantID: tenant, ActorID: actor.ID, ThreadID: thread, TurnID: turn, Expires: row.Deadline.Time.Unix(), Tools: allowed, Scope: in.AnalysisRequest}
+	if in.Architecture == "D0" {
+		outcome, err := r.completeWeekly(ctx, actor, bound, requestID, traceID, in, nil)
+		return outcome, row.Locale, nil, err
+	}
+	grant, err := signGrant(r.grantKey, bound)
 	if err != nil {
 		return "GAP", row.Locale, nil, err
 	}
@@ -176,7 +178,11 @@ func (r *Runner) executeResearch(ctx context.Context, actor db.Identity, tenant,
 	switch output.Data.Outcome {
 	case "BOUNDARY", "CLARIFY", "READ_RESULTS", "GAP", "PROPOSAL", "DECISION_PACKET":
 		if output.Data.ModelTurns >= 0 && output.Data.ModelTurns <= maxTurns && output.Data.ToolCalls <= 6 {
-			return output.Data.Outcome, row.Locale, output.Data.DecisionPacket, nil
+			if output.Data.Outcome == "DECISION_PACKET" || output.Data.Outcome == "PROPOSAL" {
+				outcome, err := r.completeWeekly(ctx, actor, bound, requestID, traceID, in, output.Data.DecisionPacket)
+				return outcome, row.Locale, nil, err
+			}
+			return output.Data.Outcome, row.Locale, nil, nil
 		}
 	}
 	return "GAP", row.Locale, nil, errors.New("invalid research orchestrator outcome")

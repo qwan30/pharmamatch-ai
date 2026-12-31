@@ -155,6 +155,8 @@ for (const [name, scope] of scopes) {
     const now = Date.now()
     const win = process.platform === "win32"
     if (copilot) {
+      const traceCase = join(out, "trace-case.json")
+      writeFileSync(traceCase, "")
       execFileSync(
         "uv",
         [
@@ -162,8 +164,9 @@ for (const [name, scope] of scopes) {
           "--junitxml=" + join(out, "api-tests.xml"),
           "tests/integration/test_wp09_copilot.py",
           "tests/integration/test_wp10_exports.py",
+          "tests/integration/test_p1_trace.py",
         ],
-        { windowsHide: true, stdio: "inherit", env: { ...env, PYTEST_ADDOPTS: "" } },
+        { windowsHide: true, stdio: "inherit", env: { ...env, PYTEST_ADDOPTS: "", PM_P1_TRACE_CASE: traceCase } },
       )
       const suite = read(join(out, "api-tests.xml"))
       assert(!suite.includes("<skipped"), "Verification requires every Copilot and export scenario")
@@ -173,6 +176,8 @@ for (const [name, scope] of scopes) {
       assert.match(suite, /name="test_all_ten_copilot_tools_and_rbac_boundary"/)
       assert.match(suite, /name="test_at35[^"]+\[CSV\]"/)
       assert.match(suite, /name="test_at35[^"]+\[XLSX\]"/)
+      assert.match(suite, /name="test_redacted_document_job_and_request_trace"/)
+      assert.match(suite, /name="test_ambiguous_request_is_not_a_cross_document_join"/)
       // Core replenishes the shared synthetic administrator's 30-request burst at two per second.
       await new Promise(done => setTimeout(done, 15000))
     } else if (documents) {
@@ -244,6 +249,8 @@ for (const [name, scope] of scopes) {
       }
       await new Promise((done) => setTimeout(done, 65000))
     } else if (review) {
+      const reviewCase = join(out, "review-case.json")
+      writeFileSync(reviewCase, "")
       execFileSync(
         "uv",
         [
@@ -254,9 +261,16 @@ for (const [name, scope] of scopes) {
           "pytest",
           "-v",
           "tests/integration/test_wp06_review.py",
+          "tests/integration/test_p0_reliability.py",
+          "--junitxml=" + join(out, "review-api.xml"),
         ],
-        { windowsHide: true, stdio: "inherit", env },
+        { windowsHide: true, stdio: "inherit", env: { ...env, PYTEST_ADDOPTS: "", PM_P0_REVIEW_CASE: reviewCase } },
       )
+      const checks = read(join(out, "review-api.xml"))
+      assert(!checks.includes("<skipped"))
+      assert.match(checks, /name="test_mixed_quote_correction_rematches_without_losing_siblings"/)
+      assert.match(checks, /name="test_unsupported_summary_stays_held"/)
+      assert(read(reviewCase).length > 0)
       for (const fn of [
         "at12-claim-cas-and-rls.log",
         "at13-inv14-correction-and-zero-override.log",
@@ -277,10 +291,18 @@ for (const [name, scope] of scopes) {
           "services/ai",
           "pytest",
           "-v",
+          "--junitxml=" + join(out, "api-tests.xml"),
           "tests/integration/test_wp07_procurement.py",
+          "tests/integration/test_buyer_journey.py",
         ],
-        { windowsHide: true, stdio: "inherit", env },
+        {
+          windowsHide: true, stdio: "inherit",
+          env: { ...env, PYTEST_ADDOPTS: "", PM_BUYER_LOCALE: values.locale, PM_BUYER_HEADED: values.headed ? "1" : "0" },
+        },
       )
+      const suite = read(join(out, "api-tests.xml"))
+      assert(!suite.includes("<skipped"), "Every sourcing scenario must run")
+      assert.match(suite, /name="test_quote_to_reconciled_invoice"/)
       for (const fn of [
         "at15-purchase-list-apply.log",
         "at16-split-sourcing.log",

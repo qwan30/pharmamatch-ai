@@ -157,7 +157,7 @@ def verify_decision_packet(
     if status == FEASIBLE_DISPOSITION:
         total_raw = cleaned.get("totalVnd")
         rem_raw = cleaned.get("remainingBudgetVnd")
-        cap_raw = cleaned.get("budgetCapVnd", 500_000_000)
+        cap_raw = cleaned.get("budgetCapVnd")
         if not allocs or not isinstance(total_raw, str) or not isinstance(rem_raw, str):
             findings.append(
                 {
@@ -167,7 +167,14 @@ def verify_decision_packet(
                 }
             )
             return False, findings, None
-        if int(total_raw) > int(cap_raw):
+        if (
+            not re.fullmatch(r"[0-9]{1,12}", total_raw)
+            or not re.fullmatch(r"[0-9]{1,12}", rem_raw)
+            or type(cap_raw) is not int
+            or not 1 <= cap_raw <= 500_000_000
+            or int(total_raw) + int(rem_raw) != cap_raw
+            or not verified_refs
+        ):
             findings.append(
                 {
                     "code": "BUDGET_CAP_EXCEEDED",
@@ -376,6 +383,24 @@ async def run_research_turn(
             )
         return {"snapshot": snap, "findings": findings}
 
+    def aligned(snapshot: dict[str, Any] | None, result: dict[str, Any] | None) -> bool:
+        if not snapshot or not result:
+            return False
+        packet = cast(dict[str, Any] | None, result.get("packet"))
+        if not isinstance(packet, dict) or packet.get("budgetCapVnd") != cap:
+            return False
+        for key in ("scopeSnapshotHash", "inventoryRevision"):
+            value = snapshot.get(key)
+            if value != result.get(key):
+                return False
+            if packet.get("status") == "FEASIBLE" and (
+                not isinstance(value, str)
+                or not re.fullmatch("[a-f0-9]{64}", value)
+                or value != packet.get(key)
+            ):
+                return False
+        return True
+
     async def _maybe_propose_draft(
         state: ResearchState,
         packet: dict[str, Any] | None,
@@ -437,6 +462,8 @@ async def run_research_turn(
             opt_args["asOf"] = state["as_of"]
         opt_res = await invoke_tool("optimize_weekly_procurement", opt_args)
         packet = cast(dict[str, Any] | None, opt_res.get("packet") if opt_res else None)
+        if not aligned(state["snapshot"], opt_res):
+            packet = None
         refs_out, hrefs_out = collect_refs(packet, state)
         if state["architecture"] in {
             "M1",
@@ -533,6 +560,8 @@ async def run_research_turn(
         if snap_res is not None:
             findings.extend(scan_untrusted_text(snap_res, label="weekly_snapshot"))
         packet = cast(dict[str, Any] | None, opt_res.get("packet") if opt_res else None)
+        if not aligned(snap_res, opt_res):
+            packet = None
         refs_out, hrefs_out = collect_refs(packet, cur)
         await step_model("s1_reason", {"snapshot": snap_res, "packet": packet})
         ok, v_findings, cleaned = verify_decision_packet(

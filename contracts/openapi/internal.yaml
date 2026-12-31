@@ -2582,6 +2582,13 @@
               "null"
             ],
             "minimum": 1
+          },
+          "observations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageObservation"
+            },
+            "maxItems": 6
           }
         },
         "required": [
@@ -3572,6 +3579,13 @@
           },
           "retryable": {
             "type": "boolean"
+          },
+          "observations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageObservation"
+            },
+            "maxItems": 6
           }
         },
         "required": [
@@ -4365,6 +4379,13 @@
             "items": {
               "$ref": "#/components/schemas/RowMatchResult"
             }
+          },
+          "observations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageObservation"
+            },
+            "maxItems": 6
           }
         },
         "required": [
@@ -5450,6 +5471,48 @@
           "readCount",
           "permittedCount",
           "truncated"
+        ]
+      },
+      "StageObservation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "OCR",
+              "EXTRACTION",
+              "EMBEDDING",
+              "RETRIEVAL",
+              "RERANKING",
+              "MATCHING"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUCCEEDED",
+              "FAILED",
+              "DEGRADED",
+              "SKIPPED"
+            ]
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "calls": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          }
+        },
+        "required": [
+          "stage",
+          "status",
+          "durationMs",
+          "calls"
         ]
       }
     }

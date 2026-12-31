@@ -249,3 +249,23 @@ SELECT id, row_id, row_revision_id, sku_id, sku_revision_id, sku_code, sku_revis
 FROM match_candidates
 WHERE match_run_id = $1
 ORDER BY row_id, rank_ordinal ASC;
+
+-- name: LockMatchReviewTasks :many
+SELECT rt.row_revision_id AS task_revision_id, md.row_id, md.row_revision_id, md.decision, md.decision_reason,
+ md.selected_sku_id, md.selected_sku_revision_id, md.reason_codes,
+ (rt.claimed_by IS NOT NULL AND rt.lease_until IS NOT NULL AND rt.lease_until > clock_timestamp())::boolean AS lease_active
+FROM review_tasks rt
+JOIN match_decisions md ON md.tenant_id = rt.tenant_id AND md.row_id = rt.row_id
+ AND md.is_current
+WHERE rt.document_id = $1
+ORDER BY rt.id
+FOR UPDATE OF rt, md;
+
+-- name: CurrentMatchInputRun :one
+SELECT dr.id FROM document_runs dr
+WHERE dr.document_id = sqlc.arg(document_id)::uuid AND dr.is_current AND dr.status = 'QUEUED_FOR_MATCH'
+ AND NOT EXISTS (
+    SELECT 1 FROM jobs j
+    WHERE j.tenant_id = dr.tenant_id AND j.run_id = dr.id AND j.entity_id = dr.document_id
+      AND j.stage = 'MATCH_ROWS' AND j.generation > sqlc.arg(generation)::int
+ );

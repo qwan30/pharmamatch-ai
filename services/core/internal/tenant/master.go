@@ -33,6 +33,8 @@ type Route struct {
 }
 
 var MasterRoutes = []Route{
+	{"GET", "/reports/impact", "listImpactReport", "report.ai.read", "startDate endDate", 200, false},
+	{"POST", "/reports/impact", "createImpactObservation", "evaluation.manage", "", 201, false},
 	{"GET", "/eval-runs", "listEvalRuns", "evaluation.manage", "", 200, false},
 	{"POST", "/eval-runs", "createEvalRun", "evaluation.manage", "", 202, false},
 	{"GET", "/eval-runs/{id}", "getEvalRun", "evaluation.manage", "", 200, false},
@@ -77,6 +79,13 @@ var MasterRoutes = []Route{
 	{"POST", "/catalog/imports/{id}/commit", "commitImport", "catalog.write", "", 200, true},
 	{"POST", "/suppliers/{id}/mappings/{mappingId}/verify", "verifyMapping", "alias.approve", "", 200, true},
 	{"POST", "/offers/compare", "compareOffers", "offer.write", "", 200, false},
+	{"GET", "/portal-deliveries", "listPortalDeliveries", "portal.submit", "", 200, false},
+	{"POST", "/portal-deliveries", "submitPortalDelivery", "portal.submit", "", 201, false},
+	{"POST", "/portal-deliveries/{id}/retry", "retryPortalDelivery", "portal.submit", "", 200, true},
+	{"GET", "/delivery-reviews", "listDeliveryReviews", "review.decide", "", 200, false},
+	{"POST", "/delivery-reviews/{id}/decide", "decideDeliveryReview", "review.decide", "", 200, true},
+	{"GET", "/invoices/{id}/pilot", "getInvoicePilot", "invoice.write", "", 200, false},
+	{"POST", "/invoices/{id}/pilot", "runInvoicePilot", "invoice.write", "", 200, true},
 	{"POST", "/documents/upload-url", "createDocumentUploadUrl", "document.upload", "", 201, false},
 	{"POST", "/documents/{id}/finalize", "finalizeDocument", "document.upload", "", 202, true},
 	{"GET", "/documents", "listDocuments", "document.read", "status declaredType supplierId q", 200, false},
@@ -144,6 +153,7 @@ var MasterRoutes = []Route{
 	{"GET", "/jobs/{id}", "getJob", "job.inspect", "", 200, false},
 	{"POST", "/jobs/{id}/retry", "retryJob", "job.retry", "", 202, true},
 	{"POST", "/jobs/{id}/cancel", "cancelJob", "job.retry", "", 200, true},
+	{"GET", "/ai/trace", "getAiTrace", "job.inspect", "kind id", 200, false},
 	{"GET", "/ai/usage", "listAiUsage", "audit.read", "day stage", 200, false},
 	{"GET", "/copilot/threads", "listCopilotThreads", "copilot.read", "", 200, false},
 	{"POST", "/copilot/threads", "createCopilotThread", "copilot.read", "", 201, false},
@@ -167,6 +177,9 @@ func Master(op string) (Route, bool) {
 	return Route{}, false
 }
 func (m Route) Entity() string {
+	if m.Path == "/reports/impact" {
+		return "impact_observation"
+	}
 	if strings.HasPrefix(m.Path, "/eval-runs") {
 		return "eval_run"
 	}
@@ -224,6 +237,9 @@ func (r Request) master(ctx context.Context, t *db.TenantTx, after string, s *Se
 		return receiving.Run(ctx, t, req, r.Traceparent)
 	case strings.HasPrefix(route.Path, "/inventory/"):
 		return inventory.Run(ctx, t, req, r.Traceparent)
+	case r.Operation == "runInvoicePilot" || r.Operation == "getInvoicePilot":
+		res, err := invoicing.Pilot(ctx, t, req)
+		return res, nil, err
 	case strings.HasPrefix(route.Path, "/invoices"):
 		return invoicing.Run(ctx, t, req, r.Traceparent)
 	case strings.HasPrefix(route.Path, "/purchase-requests") || strings.HasPrefix(route.Path, "/purchase-orders") || route.Path == "/approvals":
@@ -235,7 +251,7 @@ func (r Request) master(ctx context.Context, t *db.TenantTx, after string, s *Se
 	case strings.HasPrefix(route.Path, "/catalog/"):
 		res, err := catalog.Run(ctx, t, req)
 		return res, nil, err
-	case strings.HasPrefix(route.Path, "/documents"):
+	case strings.HasPrefix(route.Path, "/documents"), strings.HasPrefix(route.Path, "/portal-deliveries"), strings.HasPrefix(route.Path, "/delivery-reviews"):
 		return documents.Run(ctx, t, req, documents.RuntimeDeps{
 			Storage:      s.Storage,
 			Signer:       s.Signer,
@@ -246,6 +262,9 @@ func (r Request) master(ctx context.Context, t *db.TenantTx, after string, s *Se
 		})
 	case strings.HasPrefix(route.Path, "/jobs"):
 		res, err := jobs.Run(ctx, t, req)
+		return res, nil, err
+	case r.Operation == "getAiTrace":
+		res, err := jobs.Trace(ctx, t, req)
 		return res, nil, err
 	case strings.HasPrefix(route.Path, "/ai/"):
 		res, err := aiusage.Run(ctx, t, req)

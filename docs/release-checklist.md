@@ -92,8 +92,24 @@ These links point to generated files in the local workspace. They describe the c
 
 Use [the roadmap](plan/03-work-packages-execution-roadmap.md) for dependencies and [the verification plan](plan/05-verification-and-recheck-loop.md) for release gates. The [readiness review](plan/10-plan-recheck.md) records R4 through R7 as resolved on historical branch `feat/full-release-wp03-wp12`, but those historical results are not current release evidence. Current local synthetic evidence now covers the verifier journeys, fault injection, isolated recovery, observability configuration and trace redaction. External Langfuse, manual WCAG review, hosted CI, cloud deployment, private holdout evaluation and licensing, retention and PII approvals remain release gates.
 
+## Matching and extraction verification
+
+Run the [P0 regression set](../services/ai/tests/test_p0_challenge.py) under stub mode and compare input hashes for every case. The [integration journey](../tests/integration/test_p0_reliability.py) tests tenant isolation, blocked confirmation, correction, preservation of another claim and an exclusion, rematching and the persisted offer. The review browser suite saves the original hold and reloaded revision under `artifacts/verify/entity-resolution-review`. The synthetic fixtures cover known failure modes. AT-38 requires separate evidence.
+
+## Budgeted sourcing verification
+
+Use [the buyer plan](plan/25-buyer-sourcing.md) and keep its evidence separate from the earlier WP07–WP08 runs. The [integration suite](../tests/integration/test_budget_sourcing.py) covers permission changes, stale terms, stock and replay. The [linked journey](../tests/integration/test_buyer_journey.py) follows the same source row through draft creation, two receipts, blocked acceptance and final reconciliation. Inspect `artifacts/verify/v2/<locale>/<request-id>/result.json` and `artifacts/verify/procurement-sourcing-approvals/api-tests.xml` for a fresh run. These synthetic checks do not qualify the system for real supplier dispatch or close AT-38.
+
 ## Pending scenarios
 
 | ID | Scope | Status | Owner | First runnable |
 |---|---|---|---|---|
 | AT-38 | Frozen M09 eval run outputs hashes, per-slice metrics/CI, gate status honestly | pending_wp | WP11 | WP11 |
+
+## Admin trace checks
+
+Run the [trace scenarios](../tests/integration/test_p1_trace.py) and [recovery scenario](../tests/integration/test_p1_retry.py) with the local synthetic stack. Verify the WP04 provider fallback against the trace. The browser suite captures desktop and mobile views under `artifacts/verify/procurement-copilot-and-ai-ops`. Check the tenant boundary, masked content, fresh permissions and the second generation after retry.
+
+## P2–P5 synthetic acceptance
+
+Follow the [local guide](plan/28-procurement-intelligence.md). Inspect buyer sourcing evidence under artifacts/verify/v2 and P3–P5 results under artifacts/verify/p2-p5. Confirm explicit draft creation, stale rejection, matched study denominators, held-document isolation and a single local acknowledgment after replay. Keep D0 as default. S1 and M1 results from the stub replay are engineering checks. External identity onboarding, supplier connectivity, accounting certification, real-model comparison, human timing studies, external accessibility review and deployment remain open.

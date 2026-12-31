@@ -57,7 +57,13 @@ def _verify_evidence_coverage(
         row.evidence_ids = valid_ids
         has_observed_value = any(
             v is not None
-            for v in (row.raw_name, row.supplier_sku, row.unit_price_vnd, row.qty_packs)
+            for v in (
+                row.raw_name,
+                row.supplier_sku,
+                row.unit_price_vnd,
+                row.qty_packs,
+                row.line_total_vnd,
+            )
         )
         if has_observed_value and not valid_ids:
             if "EVIDENCE_MISSING" not in row.issues:

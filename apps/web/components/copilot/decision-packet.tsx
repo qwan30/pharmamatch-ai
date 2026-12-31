@@ -1,5 +1,6 @@
 "use client"
 
+import { RequestCheck } from "./weekly"
 import Link from "next/link"
 import { Badge, Status } from "@/components/ui"
 import type { DecisionPacket } from "@/lib/core.generated"
@@ -27,6 +28,7 @@ export function isStaleProposalState(state: string) {
 
 export function DecisionPacketCard({ packet }: { packet: DecisionPacket }) {
   const { t, locale, date } = useApp()
+  const requests = new Set([...packet.allocations, ...(packet.shortfalls ?? [])].map(row => row.requestId))
   const flags = analyzeDecisionPacketFlags(packet)
   const safeRefs = packet.evidenceRefs.filter((ref) => SAFE_EVIDENCE_RE.test(ref.href))
 
@@ -86,19 +88,23 @@ export function DecisionPacketCard({ packet }: { packet: DecisionPacket }) {
           <ul>
             {packet.allocations.map((item) => (
               <li key={item.requestLineId + ":" + item.offerRevisionId}>
-                {(item.skuCode || item.skuId)} × {item.qtyPacks} · {formatVnd(item.lineTotalVnd, locale)}
+                {item.requestId?.slice(0, 8)} · {item.offerRevisionId.slice(0, 8)} · {t("Supplier", "Nhà cung cấp")} {item.supplierId.slice(0, 8)} · {(item.skuCode || item.skuId)} × {item.qtyPacks} · {formatVnd(item.lineTotalVnd, locale)} · {t("Usable base units", "Đơn vị cơ sở khả dụng")} {item.usableBaseUnits ?? "—"}
               </li>
             ))}
           </ul>
         </>
       )}
 
+      {flags.isFeasible && <>
+        <p>{t("Net demand is ranked by share filled per line, then lowest total. Stock is shown separately. Shared revisions combine minimum quantities, discounts, tax and freight once. Recalculate each request with the full cap and current offers before accepting in Buyer.", "Ưu tiên tỷ lệ đáp ứng nhu cầu ròng từng dòng, sau đó chọn tổng tiền thấp nhất. Tồn kho hiển thị riêng. Các dòng chung phiên bản báo giá gộp lượng tối thiểu, chiết khấu, thuế và phí vận chuyển một lần. Tính lại từng yêu cầu với toàn bộ hạn mức và báo giá hiện tại trước khi xác nhận tại Mua hàng.")}</p>
+        {[...requests].map(id => id && <RequestCheck key={id} packet={packet} id={id} />)}
+      </>}
       {packet.shortfalls && packet.shortfalls.length > 0 && (
         <div className="stack">
           <strong>{t("Shortfalls", "Phần còn thiếu")}</strong>
           <ul>
             {packet.shortfalls.map((s) => (
-              <li key={s.requestLineId}>{s.skuId}: {s.allocatedPacks}/{s.requestedPacks} ({t("short", "thiếu")} {s.shortfallPacks})</li>
+              <li key={s.requestLineId}>{s.requestId?.slice(0, 8)} · {s.skuId.slice(0, 8)}: {s.allocatedPacks}/{s.requestedPacks} ({t("short", "thiếu")} {s.shortfallPacks})</li>
             ))}
           </ul>
         </div>
@@ -109,7 +115,9 @@ export function DecisionPacketCard({ packet }: { packet: DecisionPacket }) {
           <strong>{t("Reasons & Next steps", "Lý do và bước tiếp theo")}</strong>
           <ul>
             {packet.reasons.map((r) => <li key={r}>{r}</li>)}
-            {packet.nextSteps.map((step) => <li key={step}>{step}</li>)}
+            <li>{packet.status === "FORBIDDEN" ? t("Check warehouse and read access.", "Kiểm tra kho và quyền đọc.") :
+              packet.status === "CLARIFY" ? t("Select an open request and quote week.", "Chọn yêu cầu đang mở và tuần báo giá.") :
+              t("Check applied quotes, delivery dates, availability, freight and budget, then narrow the scope and retry.", "Kiểm tra báo giá đã áp dụng, ngày giao, lượng hàng, phí vận chuyển và ngân sách, rồi thu hẹp phạm vi và thử lại.")}</li>
           </ul>
         </div>
       )}

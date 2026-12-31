@@ -7,6 +7,7 @@ import importlib.util
 import json
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -97,6 +98,9 @@ def build_freeze_bundle(
     """Materialize a self-contained freeze.json + review.json bundle compatible with verify_freeze.py."""
     if reviewer_session == executor_session:
         raise ValueError("reviewer_session must differ from executor_session")
+    freeze_path = bundle_dir / "freeze.json"
+    if freeze_path.exists():
+        raise ValueError("Freeze bundle already exists")
     bundle_dir.mkdir(parents=True, exist_ok=True)
 
     staged: dict[str, Path] = {
@@ -130,7 +134,8 @@ def build_freeze_bundle(
         receipt_lines.append(json.dumps(row, sort_keys=True))
     receipts_dest.write_text("\n".join(receipt_lines) + "\n", encoding="utf-8", newline="\n")
     frozen_hashes["pilot_receipts.jsonl"] = sha256_file(receipts_dest)
-    snapshot_rel = _write_pre_freeze_snapshots(bundle_dir, frozen_hashes)
+
+    snapshots_name = _write_pre_freeze_snapshots(bundle_dir, frozen_hashes)
 
     if code_sha is None:
         try:
@@ -165,14 +170,12 @@ def build_freeze_bundle(
         "enforce_pretrained_revision": True,
         "frozen_files": frozen_hashes,
         "original_frozen_files": dict(frozen_hashes),
-        "pre_freeze_snapshots_dir": snapshot_rel,
+        "pre_freeze_snapshots_dir": snapshots_name,
     }
-    freeze_path = bundle_dir / "freeze.json"
     freeze_bytes = (
         json.dumps(freeze_manifest, sort_keys=True, indent=2, ensure_ascii=False).encode("utf-8")
         + b"\n"
     )
-    freeze_path.write_bytes(freeze_bytes)
     manifest_sha = hashlib.sha256(freeze_bytes).hexdigest()
 
     review_payload = {
@@ -189,6 +192,10 @@ def build_freeze_bundle(
         encoding="utf-8",
         newline="\n",
     )
+    with TemporaryDirectory(dir=bundle_dir) as pending:
+        draft = Path(pending) / freeze_path.name
+        draft.write_bytes(freeze_bytes)
+        draft.replace(freeze_path)
     return {"freeze": freeze_path, "review": review_path}
 
 

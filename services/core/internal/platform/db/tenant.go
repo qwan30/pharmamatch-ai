@@ -59,6 +59,9 @@ type Grant struct {
 }
 
 func Permissions(roles []string) []string {
+	if slices.Contains(roles, "SupplierPortal") {
+		return []string{"portal.submit"}
+	}
 	result := []string{}
 	for _, role := range roles {
 		if slices.Contains([]string{"Admin", "Buyer", "Auditor", "Approver", "Reviewer", "Catalog", "Finance", "Warehouse"}, role) {
@@ -212,6 +215,9 @@ func (s *Store) InTenant(ctx context.Context, user Identity, id string, permissi
 		member, e := t.q.CheckMember(ctx, user.ID)
 		if e != nil {
 			return e
+		}
+		if permission == "internal.member" && !slices.Contains(member.Roles, "SupplierPortal") {
+			permission = ""
 		}
 		if !grant.Active || member.Status != "ACTIVE" || permission != "" && !slices.Contains(Permissions(member.Roles), permission) {
 			return denied(t)

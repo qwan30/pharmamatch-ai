@@ -60,7 +60,7 @@ func RunTool(ctx context.Context, tx *db.TenantTx, grant TurnGrant, name, key, r
 		if existing.InputHash != digest {
 			return reply, command.Problem("IDEMPOTENCY_CONFLICT", 409), nil
 		}
-		if !permitted {
+		if _, weekly := researchTools[name]; !permitted || (weekly && !weeklyAccess(db.Permissions(member.Roles))) {
 			if err := RecordToolDenial(ctx, tx, grant, requestID, traceID, "ROLE_CHANGED"); err != nil {
 				return reply, nil, err
 			}
@@ -99,6 +99,8 @@ func RunTool(ctx context.Context, tx *db.TenantTx, grant TurnGrant, name, key, r
 	switch {
 	case !permitted:
 		state, denied = "DENIED", command.Problem("FORBIDDEN", 403)
+	case name == "optimize_weekly_procurement" || name == "get_weekly_procurement_snapshot":
+		reply, err = executeResearchTool(ctx, tx, name, grant.ActorID, input.Arguments, grant.Scope)
 	case name == "propose_purchase_draft":
 		reply, err = proposeDraft(ctx, tx, grant, input.Arguments)
 	default:
@@ -132,7 +134,7 @@ func RunTool(ctx context.Context, tx *db.TenantTx, grant TurnGrant, name, key, r
 	if denied == nil {
 		finished.Sources = reply.SourceRefs
 		finished.ProposalID, _ = reply.Data["proposalId"].(string)
-		if spec.Operation != "" || name == "optimize_weekly_procurement" {
+		if spec.Operation != "" {
 			finished.Result = reply.Data
 		}
 		if name == "optimize_weekly_procurement" && reply.Data != nil {

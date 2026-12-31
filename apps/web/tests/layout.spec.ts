@@ -121,3 +121,39 @@ for (const width of [375, 1440])
       }
     })
   }
+
+for (const lang of ["en", "vi"]) {
+  test("mobile catalog first level stays clickable below the viewport edge " + lang, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.addInitScript((locale) => localStorage.setItem("pm-language", locale), lang)
+    await page.route("**/api/workspace*", async (route) => {
+      const workspace = await (await route.fetch()).json()
+      expect(workspace.session.demo).toBe(true)
+      workspace.session.demo = false
+      workspace.data.permissions = ["catalog.read", "catalog.write"]
+      await route.fulfill({ json: workspace })
+    })
+    await page.route("**/api/events", (route) => route.fulfill({ status: 204 }))
+    await page.route("**/api/master/**", (route) =>
+      route.fulfill({ json: { data: [], meta: { has_more: false } } }),
+    )
+    await page.goto("/catalog/new")
+    const button = (en: string, vi: string) => page.getByRole("button", { name: lang === "en" ? en : vi, exact: true })
+    await button("Add component", "Thêm thành phần").click()
+    await button("Add level", "Thêm cấp").click()
+    await button("Add identifier", "Thêm mã định danh").click()
+    const second = page.locator('[name="pack.levels.1.unit"]')
+    await second.fill("SYN-SECOND")
+    await page.evaluate(() => document.fonts.ready)
+    const remove = button("Remove level 1", "Xóa cấp 1")
+    const x = await remove.evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      window.scrollBy(0, box.top + box.height / 2 - 38)
+      return box.left + box.width / 2
+    })
+    await assertWcag22AA(page, "mobile catalog level controls")
+    await page.mouse.click(x, 38)
+    await expect(second).toHaveCount(0)
+    await expect(page.locator('[name="pack.levels.0.unit"]')).toHaveValue("SYN-SECOND")
+  })
+}

@@ -967,22 +967,24 @@ func (q *Queries) InsertSourcingAllocation(ctx context.Context, arg InsertSourci
 
 const insertSourcingPlan = `-- name: InsertSourcingPlan :one
 INSERT INTO sourcing_plans(
- id, tenant_id, request_id, strategy, status, total_vnd, allocation_count, notes, created_by
+ id, tenant_id, request_id, strategy, status, total_vnd, allocation_count, notes, created_by, budget_vnd, recommendation_hash
 ) VALUES (
- $1, $2, $3, $4, 'COMMITTED', $5, $6, $7, $8
+ $1, $2, $3, $4, 'COMMITTED', $5, $6, $7, $8, $9, $10
 )
 RETURNING id, request_id, strategy, status, total_vnd, allocation_count, created_by, created_at
 `
 
 type InsertSourcingPlanParams struct {
-	ID              string
-	TenantID        string
-	RequestID       string
-	Strategy        string
-	TotalVnd        int64
-	AllocationCount int32
-	Notes           pgtype.Text
-	CreatedBy       string
+	ID                 string
+	TenantID           string
+	RequestID          string
+	Strategy           string
+	TotalVnd           int64
+	AllocationCount    int32
+	Notes              pgtype.Text
+	CreatedBy          string
+	BudgetVnd          pgtype.Int8
+	RecommendationHash pgtype.Text
 }
 
 type InsertSourcingPlanRow struct {
@@ -1006,6 +1008,8 @@ func (q *Queries) InsertSourcingPlan(ctx context.Context, arg InsertSourcingPlan
 		arg.AllocationCount,
 		arg.Notes,
 		arg.CreatedBy,
+		arg.BudgetVnd,
+		arg.RecommendationHash,
 	)
 	var i InsertSourcingPlanRow
 	err := row.Scan(
@@ -1062,14 +1066,44 @@ SELECT
  r.available_qty_snapshot,
  r.lead_days,
  r.valid_from,
- r.valid_to
+ r.valid_to,
+ (r.shipping_vnd IS NULL)::bool AS shipping_unknown,
+ COALESCE(r.source_document_id::text, '')::text AS source_document_id,
+ COALESCE(r.source_row_id::text, '')::text AS source_row_id,
+ (rr.tax_bps IS NULL AND r.confirmed_tax_bps IS NULL)::bool AS tax_unknown,
+ COALESCE(d.status = 'APPLIED' AND d.declared_type = 'SUPPLIER_QUOTE' AND d.supplier_id = o.supplier_id
+   AND dr.is_current AND er.disposition <> 'EXCLUDED'
+   AND md.decision IN ('AUTO_MATCHED','MANUAL_MATCHED')
+   AND md.selected_sku_id = o.sku_id AND md.selected_sku_revision_id = r.sku_revision_id
+   AND rr.unit_price_vnd > 0 AND rr.unit_price_vnd = r.price_vnd_per_order_pack
+   AND COALESCE(rr.tax_bps, r.confirmed_tax_bps) = r.tax_bps
+   AND rr.qty_packs = r.available_qty_snapshot, false)::bool AS verified_quote,
+ (NOT EXISTS(SELECT 1 FROM supplier_warehouses sw WHERE sw.tenant_id=o.tenant_id AND sw.supplier_id=o.supplier_id)
+  OR EXISTS(SELECT 1 FROM supplier_warehouses sw WHERE sw.tenant_id=o.tenant_id AND sw.supplier_id=o.supplier_id
+            AND sw.warehouse_id=$1::uuid))::bool AS warehouse_eligible,
+ (sr.active AND sr.identity_signature NOT IN ('', 'UNKNOWN')
+  AND sr.order_unit = r.order_unit AND sr.base_units_per_order_pack = r.base_units_per_order_pack
+  AND NOT EXISTS(SELECT 1 FROM supplier_sku_mappings m WHERE m.tenant_id=o.tenant_id AND m.supplier_id=o.supplier_id
+     AND m.status='VERIFIED' AND upper(m.supplier_sku_code)=upper(o.offer_key)
+     AND (m.sku_id <> o.sku_id OR m.identity_signature <> sr.identity_signature)))::bool AS gates_passed
 FROM supplier_offers o
 JOIN offer_revisions r ON r.tenant_id = o.tenant_id AND r.id = o.current_revision_id
 JOIN suppliers s ON s.tenant_id = o.tenant_id AND s.id = o.supplier_id
 JOIN product_skus p ON p.tenant_id = o.tenant_id AND p.id = o.sku_id
-WHERE o.sku_id = ANY($1::uuid[])
+JOIN sku_revisions sr ON sr.tenant_id=o.tenant_id AND sr.id=r.sku_revision_id AND sr.sku_id=o.sku_id
+LEFT JOIN documents d ON d.tenant_id=o.tenant_id AND d.id=r.source_document_id
+LEFT JOIN extracted_rows er ON er.tenant_id=d.tenant_id AND er.document_id=d.id AND er.id=r.source_row_id
+LEFT JOIN document_runs dr ON dr.tenant_id=er.tenant_id AND dr.id=er.run_id
+LEFT JOIN row_revisions rr ON rr.tenant_id=er.tenant_id AND rr.row_id=er.id AND rr.revision_no=er.current_revision_no
+LEFT JOIN match_decisions md ON md.tenant_id=er.tenant_id AND md.row_id=er.id AND md.row_revision_id=rr.id AND md.is_current
+WHERE o.sku_id = ANY($2::uuid[])
 ORDER BY o.sku_id ASC, r.price_vnd_per_order_pack ASC, r.lead_days ASC, o.id ASC
 `
+
+type ListCandidateOffersForSkusParams struct {
+	WarehouseID string
+	SkuIds      []string
+}
 
 type ListCandidateOffersForSkusRow struct {
 	OfferID               string
@@ -1094,10 +1128,17 @@ type ListCandidateOffersForSkusRow struct {
 	LeadDays              int32
 	ValidFrom             pgtype.Date
 	ValidTo               pgtype.Date
+	ShippingUnknown       bool
+	SourceDocumentID      string
+	SourceRowID           string
+	TaxUnknown            bool
+	VerifiedQuote         bool
+	WarehouseEligible     bool
+	GatesPassed           bool
 }
 
-func (q *Queries) ListCandidateOffersForSkus(ctx context.Context, skuIds []string) ([]ListCandidateOffersForSkusRow, error) {
-	rows, err := q.db.Query(ctx, listCandidateOffersForSkus, skuIds)
+func (q *Queries) ListCandidateOffersForSkus(ctx context.Context, arg ListCandidateOffersForSkusParams) ([]ListCandidateOffersForSkusRow, error) {
+	rows, err := q.db.Query(ctx, listCandidateOffersForSkus, arg.WarehouseID, arg.SkuIds)
 	if err != nil {
 		return nil, err
 	}
@@ -1128,6 +1169,13 @@ func (q *Queries) ListCandidateOffersForSkus(ctx context.Context, skuIds []strin
 			&i.LeadDays,
 			&i.ValidFrom,
 			&i.ValidTo,
+			&i.ShippingUnknown,
+			&i.SourceDocumentID,
+			&i.SourceRowID,
+			&i.TaxUnknown,
+			&i.VerifiedQuote,
+			&i.WarehouseEligible,
+			&i.GatesPassed,
 		); err != nil {
 			return nil, err
 		}
@@ -1904,21 +1952,24 @@ func (q *Queries) ListPurchaseRequests(ctx context.Context, arg ListPurchaseRequ
 }
 
 const listSourcingPlansByRequest = `-- name: ListSourcingPlansByRequest :many
-SELECT id, request_id, strategy, status, total_vnd, allocation_count, created_by, created_at
+SELECT id, request_id, strategy, status, total_vnd, allocation_count, created_by, created_at,
+ COALESCE(budget_vnd::text, '')::text AS budget_vnd, COALESCE(recommendation_hash, '')::text AS recommendation_hash
 FROM sourcing_plans
 WHERE request_id = $1
 ORDER BY created_at DESC, id DESC
 `
 
 type ListSourcingPlansByRequestRow struct {
-	ID              string
-	RequestID       string
-	Strategy        string
-	Status          string
-	TotalVnd        int64
-	AllocationCount int32
-	CreatedBy       string
-	CreatedAt       pgtype.Timestamptz
+	ID                 string
+	RequestID          string
+	Strategy           string
+	Status             string
+	TotalVnd           int64
+	AllocationCount    int32
+	CreatedBy          string
+	CreatedAt          pgtype.Timestamptz
+	BudgetVnd          string
+	RecommendationHash string
 }
 
 func (q *Queries) ListSourcingPlansByRequest(ctx context.Context, requestID string) ([]ListSourcingPlansByRequestRow, error) {
@@ -1939,6 +1990,61 @@ func (q *Queries) ListSourcingPlansByRequest(ctx context.Context, requestID stri
 			&i.AllocationCount,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.BudgetVnd,
+			&i.RecommendationHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSourcingStock = `-- name: ListSourcingStock :many
+SELECT il.sku_id, il.id AS lot_id, il.disposition, il.expiry_date::text AS expiry_date,
+ il.version AS lot_version, COALESCE(sb.version,0)::bigint AS balance_version,
+ COALESCE(sb.physical_base_units,0)::bigint AS physical_base_units
+FROM inventory_lots il
+LEFT JOIN stock_balances sb ON sb.tenant_id=il.tenant_id AND sb.lot_id=il.id
+WHERE il.warehouse_id=$1::uuid AND il.sku_id=ANY($2::uuid[])
+ORDER BY il.id
+`
+
+type ListSourcingStockParams struct {
+	WarehouseID string
+	SkuIds      []string
+}
+
+type ListSourcingStockRow struct {
+	SkuID             string
+	LotID             string
+	Disposition       string
+	ExpiryDate        string
+	LotVersion        int64
+	BalanceVersion    int64
+	PhysicalBaseUnits int64
+}
+
+func (q *Queries) ListSourcingStock(ctx context.Context, arg ListSourcingStockParams) ([]ListSourcingStockRow, error) {
+	rows, err := q.db.Query(ctx, listSourcingStock, arg.WarehouseID, arg.SkuIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSourcingStockRow{}
+	for rows.Next() {
+		var i ListSourcingStockRow
+		if err := rows.Scan(
+			&i.SkuID,
+			&i.LotID,
+			&i.Disposition,
+			&i.ExpiryDate,
+			&i.LotVersion,
+			&i.BalanceVersion,
+			&i.PhysicalBaseUnits,
 		); err != nil {
 			return nil, err
 		}

@@ -197,3 +197,36 @@ func TestInventoryPriorityFactsAggregatesUsableAndNearExpiryLots(t *testing.T) {
 		t.Fatalf("unexpected near-expiry facts: %+v", nearExpiry)
 	}
 }
+
+func TestWeeklyPartialSharedRevision(t *testing.T) {
+	req := testWeeklyBaseReq()
+	req.DemandLines[0].RemainingPacks = 3
+	line := req.DemandLines[0]
+	line.RequestID = "pr-2"
+	line.RequestLineID = "rl-2"
+	req.DemandLines = append(req.DemandLines, line)
+	req.Offers[0].Moq = 4
+	req.BudgetCapVnd = 203000000
+	packet := OptimizeWeeklyProcurement(context.Background(), req)
+	if packet.DraftEligible || len(packet.Allocations) != 2 || *packet.TotalVnd != "203000000" {
+		t.Fatalf("%+v", packet)
+	}
+	req.Offers[0].PriceVndPerOrderPack = 0
+	if got := OptimizeWeeklyProcurement(context.Background(), req); got.Status == "FEASIBLE" {
+		t.Fatal("free quote accepted")
+	}
+}
+
+func TestWeeklyUnusedPairDoesNotLoseFreight(t *testing.T) {
+	req := testWeeklyBaseReq()
+	req.DemandLines[0].MandatoryMinPacks = 0
+	line := req.DemandLines[0]
+	line.RequestID = "pr-2"
+	line.RequestLineID = "rl-2"
+	req.DemandLines = append(req.DemandLines, line)
+	req.BudgetCapVnd = 54500000
+	packet := OptimizeWeeklyProcurement(context.Background(), req)
+	if packet.DraftEligible || packet.Scope.RequestID != nil || len(packet.Allocations) != 1 || packet.Allocations[0].LineTotalVnd != "54500000" {
+		t.Fatalf("%+v", packet)
+	}
+}
