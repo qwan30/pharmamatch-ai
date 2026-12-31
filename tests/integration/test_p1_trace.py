@@ -89,6 +89,7 @@ def test_redacted_document_job_and_request_trace():
             "runId": None,
             "callId": call_id,
             "attemptNo": n,
+            "attemptCount": n,
             "stage": "DOCUMENT_EXTRACT",
             "provider": "stub",
             "model": "stub-extract-v1",
@@ -100,7 +101,9 @@ def test_redacted_document_job_and_request_trace():
             "latencyMs": 8,
             "estimatedCostMicroUsd": 15,
             "fallbackUsed": n == 2,
+            "fallbackReason": "PROVIDER_429" if n == 2 else None,
             "repairUsed": False,
+            "policyVersion": "provider-policy-v1",
             "errorCode": "PROVIDER_429" if n == 1 else None,
         }
         api_request("POST", "/internal/v1/ai/usage", token=token, body=payload)
